@@ -1,0 +1,18 @@
+{
+  "name": "tramo-sendmail",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servico HTTP de envio de e-mail do Tramo: recebe a chave de acesso, a string de conexao SMTP, o HTML e o destinatario, e entrega por SMTP com nodemailer.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "html-to-text": "10.0.1",
+    "nodemailer": "10.2.1"
+  }
+}

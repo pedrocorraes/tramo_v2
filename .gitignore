@@ -1,0 +1,17 @@
+# Segredos (cada parte tem o seu .gitignore; esta regra cobre o repositorio inteiro)
+.env
+.env.*
+!.env.example
+
+node_modules/
+
+# Backups (tools/backup.ps1)
+backups/
+
+# bancos PGlite de trabalho da ferramenta v1-sync (api/db/tools/v1-sync)
+api/db/tools/v1-sync/db_*/
+api/db/tools/v1-sync/tmpdb/
+
+# Ferramenta de teste do Bling: tokens e o endereco de retorno colado (segredos)
+api/tramo-admin/tools/.bling-tokens.json
+api/tramo-admin/tools/bling-retorno.txt

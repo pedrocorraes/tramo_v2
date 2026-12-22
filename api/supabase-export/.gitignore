@@ -1,0 +1,4 @@
+# Saidas da exportacao: contem estrutura e contagens reais do banco de producao
+# (e, com -IncludeData, dados de clientes e hashes de senha). NUNCA versionar.
+out/
+out-data/

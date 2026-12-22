@@ -1,0 +1,45 @@
+{
+  "trilha": {
+    "nome": "Primeiros Passos",
+    "descricao": "Do primeiro acesso ao primeiro projeto rodando, em 12 passos.",
+    "passos": [
+      "comece-o-tramo",
+      "comece-primeiro-acesso",
+      "perfil-meu-perfil",
+      "config-dados",
+      "equipe-adicionar",
+      "clientes-cadastrar",
+      "comece-categoria-e-template",
+      "projetos-criar",
+      "projetos-equipe",
+      "central-distribuir",
+      "comece-dia-a-dia",
+      "celular-usar-e-instalar"
+    ]
+  },
+  "modulos": [
+    { "id": "comece", "nome": "Primeiros Passos", "descricao": "Os artigos que só a trilha usa." },
+    { "id": "dia", "nome": "Seu dia no Tramo", "descricao": "O que vale para todos, em qualquer tela." },
+    { "id": "celular", "nome": "No celular", "descricao": "Usar e instalar o Tramo no telefone." },
+    { "id": "projetos", "nome": "Projetos", "descricao": "Criar, acompanhar e encerrar projetos." },
+    { "id": "tarefas", "nome": "Tarefas e Minhas Tarefas", "descricao": "A janela da tarefa, os status e o cronômetro." },
+    { "id": "central", "nome": "Central de Tarefas", "descricao": "Distribuir o trabalho entre as pessoas." },
+    { "id": "calendario", "nome": "Calendário", "descricao": "Agendar e ver a agenda da equipe." },
+    { "id": "cronogramas", "nome": "Cronogramas", "descricao": "O cronograma do projeto e o Cronograma Geral, só leitura." },
+    { "id": "briefings", "nome": "Briefings", "descricao": "Preencher, imprimir e os modelos." },
+    { "id": "clientes", "nome": "Clientes e fornecedores", "descricao": "Cadastro, abas e contatos." },
+    { "id": "equipe", "nome": "Equipe", "descricao": "Pessoas, papéis, capacidade e desempenho." },
+    { "id": "escritorio", "nome": "Escritório", "descricao": "Os setores e o trabalho que não é de projeto." },
+    { "id": "financeiro", "nome": "Financeiro e relatórios", "descricao": "Receitas, despesas, categorias e relatórios." },
+    { "id": "pipeline", "nome": "Pipeline e propostas", "descricao": "Do primeiro contato ao contrato fechado." },
+    { "id": "metricas", "nome": "Métricas", "descricao": "Os números comerciais do escritório." },
+    { "id": "templates", "nome": "Processos e Templates", "descricao": "Os modelos de processo, de obra e o funil." },
+    { "id": "obra", "nome": "Obra e diário", "descricao": "Etapas, diário e a obra no portal." },
+    { "id": "arquivos", "nome": "Arquivos", "descricao": "Os arquivos do projeto." },
+    { "id": "portal", "nome": "Portal do cliente e do construtor", "descricao": "O que o convidado vê e como convidar." },
+    { "id": "config", "nome": "Configurações", "descricao": "Dados do escritório, logo, cor e assinatura." },
+    { "id": "planos", "nome": "Planos", "descricao": "O que entra em cada plano." },
+    { "id": "conceitos", "nome": "Conceitos", "descricao": "O porquê das coisas, sem passo a passo." },
+    { "id": "faq", "nome": "Perguntas frequentes", "descricao": "Respostas curtas, com o link do artigo completo." }
+  ]
+}

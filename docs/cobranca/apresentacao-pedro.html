@@ -1,0 +1,638 @@
+<meta charset="utf-8">
+<title>Assinaturas do Tramo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Apresentação ilustrada, em linguagem simples, de como o Tramo vai cobrar a assinatura dos escritórios. Mostra planos, formas de pagar, atraso, cancelamento, guarda dos dados e as etapas do que será construído. Termina com as decisões a tomar e um botão para copiar as respostas.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap">
+<style>
+/* Layout: uma coluna de "pranchas" de desenho sobre papel quadriculado. No tema escuro vira planta azul. */
+:root{
+  --papel:#edf1f6; --folha:#ffffff; --tinta:#1a2839; --tinta-2:#4a5b72; --traco:#c3cfdd;
+  --azul:#1f4fbf; --azul-suave:#e3ebfd; --sobre-azul:#ffffff;
+  --verde:#1a6e44; --verde-suave:#e0f2e8;
+  --amarelo:#855600; --amarelo-suave:#fceec9;
+  --vermelho:#a92f27; --vermelho-suave:#fbe3e1;
+  --grade:rgba(31,79,191,.07);
+  --f-titulo:"Bricolage Grotesque","Segoe UI",sans-serif;
+  --f-texto:"Atkinson Hyperlegible","Segoe UI",sans-serif;
+  --f-nota:"Architects Daughter","Segoe Print",cursive;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --papel:#0d1a30; --folha:#132440; --tinta:#e9eff9; --tinta-2:#aebdd6; --traco:#2e466e;
+    --azul:#8cb0ff; --azul-suave:#1d345e; --sobre-azul:#0b1630;
+    --verde:#72d3a2; --verde-suave:#12392f;
+    --amarelo:#f0c367; --amarelo-suave:#3a3018;
+    --vermelho:#ff9a90; --vermelho-suave:#452329;
+    --grade:rgba(140,176,255,.08);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --papel:#0d1a30; --folha:#132440; --tinta:#e9eff9; --tinta-2:#aebdd6; --traco:#2e466e;
+  --azul:#8cb0ff; --azul-suave:#1d345e; --sobre-azul:#0b1630;
+  --verde:#72d3a2; --verde-suave:#12392f;
+  --amarelo:#f0c367; --amarelo-suave:#3a3018;
+  --vermelho:#ff9a90; --vermelho-suave:#452329;
+  --grade:rgba(140,176,255,.08);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{
+  margin:0; background-color:var(--papel); color:var(--tinta);
+  background-image:linear-gradient(var(--grade) 1px,transparent 1px),linear-gradient(90deg,var(--grade) 1px,transparent 1px);
+  background-size:22px 22px;
+  font-family:var(--f-texto); font-size:17px; line-height:1.55;
+}
+.pagina{max-width:940px; margin:0 auto; padding-block:24px 56px; padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(16px,env(safe-area-inset-right,0px)); display:flex; flex-direction:column; gap:22px}
+h1,h2,h3{font-family:var(--f-titulo); line-height:1.12; margin:0; text-wrap:balance}
+h1{font-size:clamp(2.1rem,7vw,3.7rem); font-weight:800; letter-spacing:-.02em}
+h2{font-size:clamp(1.5rem,4.4vw,2.1rem); font-weight:800}
+h3{font-size:1.15rem; font-weight:600}
+p{margin:0; max-width:66ch}
+ul{margin:0; padding-left:1.15em}
+li{margin:.18em 0}
+a{color:var(--azul)}
+:focus-visible{outline:3px solid var(--azul); outline-offset:2px}
+
+.folha{background:var(--folha); border:2px solid var(--tinta); border-radius:4px; padding:clamp(18px,4vw,34px); display:flex; flex-direction:column; gap:18px; scroll-margin-top:12px; min-width:0}
+.prancha{font-family:var(--f-nota); color:var(--azul); font-size:1rem; margin-bottom:-12px}
+.nota{font-family:var(--f-nota); color:var(--tinta-2); font-size:1rem}
+.suave{color:var(--tinta-2)}
+
+/* capa com carimbo de prancha */
+.capa{gap:20px}
+.carimbo{display:grid; grid-template-columns:repeat(4,1fr); border:1.5px solid var(--tinta); font-size:.82rem}
+.carimbo div{padding:6px 10px; border-left:1.5px solid var(--tinta); min-width:0}
+.carimbo div:first-child{border-left:0}
+.carimbo span{display:block; color:var(--tinta-2); font-size:.72rem}
+.carimbo b{font-weight:700}
+@media (max-width:620px){.carimbo{grid-template-columns:1fr 1fr}.carimbo div:nth-child(3){border-left:0}.carimbo div:nth-child(n+3){border-top:1.5px solid var(--tinta)}}
+.chamada{font-size:1.2rem}
+.indice{display:flex; flex-wrap:wrap; gap:8px}
+.indice a{text-decoration:none; border:1.5px solid var(--traco); border-radius:999px; padding:5px 13px; font-size:.92rem; color:var(--tinta)}
+.indice a:hover{border-color:var(--azul); color:var(--azul)}
+.indice a.forte{background:var(--azul); border-color:var(--azul); color:var(--sobre-azul); font-weight:700}
+
+/* três ideias */
+.fluxo{display:flex; align-items:stretch; gap:6px}
+.no{flex:1; min-width:0; border:2px solid var(--tinta); border-radius:14px; padding:14px 12px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:6px}
+.no svg{width:44px; height:44px; fill:none; stroke:var(--azul); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
+.no b{font-family:var(--f-titulo); font-size:1.05rem}
+.no small{color:var(--tinta-2); font-size:.85rem; line-height:1.35}
+.seta{align-self:center; text-align:center; font-family:var(--f-nota); font-size:.85rem; color:var(--azul); width:64px; flex:none}
+.seta i{display:block; font-style:normal; font-size:1.6rem; line-height:1}
+@media (max-width:760px){.fluxo{flex-direction:column}.seta{width:auto}.seta i{transform:rotate(90deg)}}
+.ideias{display:grid; grid-template-columns:repeat(2,1fr); gap:14px}
+.ideias>div{background:var(--azul-suave); border-radius:10px; padding:14px; min-width:0}
+@media (max-width:700px){.ideias{grid-template-columns:1fr}}
+
+/* jornada */
+.jornada{display:grid; grid-template-columns:repeat(5,1fr); border:3px solid var(--tinta); margin:0; padding:0; list-style:none; counter-reset:c}
+.jornada li{counter-increment:c; margin:0; padding:14px 11px; border-left:3px solid var(--tinta); position:relative; min-width:0; font-size:.92rem; line-height:1.42}
+.jornada li:first-child{border-left:0}
+.jornada li::before{content:counter(c); display:inline-grid; place-items:center; width:28px; height:28px; border-radius:50%; background:var(--azul); color:var(--sobre-azul); font-weight:700; margin-bottom:8px}
+.jornada li:not(:last-child)::after{content:""; position:absolute; right:-3px; top:18px; width:3px; height:26px; background:var(--folha); z-index:1}
+.jornada b{display:block; font-family:var(--f-titulo); font-size:1.02rem; margin-bottom:4px}
+@media (max-width:800px){.jornada{grid-template-columns:1fr}.jornada li{border-left:0; border-top:3px solid var(--tinta)}.jornada li:first-child{border-top:0}.jornada li:not(:last-child)::after{display:none}}
+
+/* planos */
+.tres{display:grid; grid-template-columns:repeat(3,1fr); gap:14px}
+@media (max-width:720px){.tres{grid-template-columns:1fr}}
+.plano{border:2px solid var(--tinta); border-radius:4px; padding:16px; display:flex; flex-direction:column; gap:8px; min-width:0}
+.plano .pessoas{font-family:var(--f-titulo); font-size:1.5rem; font-weight:800; color:var(--azul)}
+.plano ul{font-size:.93rem}
+.plano .preco{margin-top:auto; border-top:1.5px dashed var(--traco); padding-top:8px; font-family:var(--f-nota)}
+.rola{overflow-x:auto}
+table{border-collapse:collapse; width:100%; min-width:560px; font-size:.93rem}
+th,td{border:1.5px solid var(--traco); padding:9px 11px; text-align:left; vertical-align:top}
+th{background:var(--azul-suave); font-family:var(--f-titulo); font-weight:600}
+/* no celular cada linha da tabela vira um cartão, sem arrastar para o lado */
+@media (max-width:680px){
+  table.empilha{min-width:0; display:block}
+  .empilha thead{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .empilha tbody,.empilha tr,.empilha td{display:block; width:100%}
+  .empilha tr{border:1.5px solid var(--traco); border-radius:10px; margin-bottom:10px; overflow:hidden}
+  .empilha td{border:0; padding:6px 12px}
+  .empilha td:first-child{background:var(--azul-suave); font-family:var(--f-titulo); font-weight:600}
+  .empilha td[data-rotulo]::before{content:attr(data-rotulo); display:block; font-size:.78rem; font-weight:700; color:var(--tinta-2)}
+}
+
+/* caixas de exemplo */
+.exemplo{border:2px dashed var(--azul); border-radius:10px; padding:14px 16px; display:flex; flex-direction:column; gap:8px}
+.exemplo .rotulo{font-family:var(--f-nota); color:var(--azul)}
+.contas{display:flex; flex-wrap:wrap; gap:8px 22px; font-variant-numeric:tabular-nums}
+.contas div{min-width:0}
+.contas span{display:block; font-size:.8rem; color:var(--tinta-2)}
+.contas b{font-family:var(--f-titulo); font-size:1.35rem}
+
+/* semáforo */
+.linha{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
+.linha li{display:grid; grid-template-columns:128px 1fr; margin:0; min-width:0}
+.linha .quando{padding:12px 14px 12px 0; text-align:right; font-weight:700; font-size:.92rem}
+.linha .oque{border-left:6px solid var(--cor); background:var(--fundo); padding:12px 14px; min-width:0}
+.linha .oque b{display:block; font-family:var(--f-titulo); color:var(--cor); font-size:1.05rem}
+.g{--cor:var(--verde); --fundo:var(--verde-suave)}
+.y{--cor:var(--amarelo); --fundo:var(--amarelo-suave)}
+.r{--cor:var(--vermelho); --fundo:var(--vermelho-suave)}
+@media (max-width:560px){.linha li{grid-template-columns:1fr}.linha .quando{text-align:left; padding:10px 0 4px}}
+
+/* cancelar */
+.duas{display:grid; grid-template-columns:repeat(2,1fr); gap:14px}
+@media (max-width:640px){.duas{grid-template-columns:1fr}}
+.duas>div{border:2px solid var(--traco); border-radius:10px; padding:14px; min-width:0}
+.meses{display:grid; grid-template-columns:repeat(12,1fr); gap:3px}
+.meses i{height:30px; border:1.5px solid var(--tinta-2); background:var(--traco); min-width:0}
+.meses i.volta{background:var(--verde-suave); border-color:var(--verde)}
+.legenda{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:.85rem; color:var(--tinta-2)}
+
+/* gavetas */
+.gavetas{display:flex; flex-direction:column; border:3px solid var(--tinta); border-radius:4px}
+.gaveta{display:grid; grid-template-columns:170px 1fr; gap:14px; align-items:center; padding:14px; border-top:3px solid var(--tinta); position:relative}
+.gaveta:first-child{border-top:0}
+.gaveta strong{font-family:var(--f-titulo); font-size:1.3rem; color:var(--azul); line-height:1.15}
+@media (max-width:560px){.gaveta{grid-template-columns:1fr; gap:4px}}
+
+/* obra */
+.obra{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; align-items:start}
+@media (max-width:720px){.obra{grid-template-columns:1fr}}
+.casa{display:flex; flex-direction:column; gap:6px; align-items:center; position:sticky; top:calc(env(safe-area-inset-top,0px) + 12px)}
+@media (max-width:720px){.casa{position:static}}
+.casa svg{width:100%; height:auto}
+.parte *{fill:none; stroke:var(--tinta-2); stroke-width:2; stroke-dasharray:5 6; stroke-linejoin:round; stroke-linecap:round; opacity:.6}
+.parte.feita *{stroke:var(--tinta); stroke-dasharray:none; opacity:1; stroke-width:2.6}
+.parte.atual *{stroke:var(--azul); fill:var(--azul-suave); stroke-dasharray:none; opacity:1; stroke-width:3.6}
+.parte.atual .fio{fill:none}
+.parte .fio{fill:none}
+.fases{display:flex; flex-direction:column; gap:8px}
+.fase{font:inherit; color:inherit; text-align:left; background:transparent; border:2px solid var(--traco); border-radius:10px; padding:10px 13px; cursor:pointer; display:flex; flex-direction:column; gap:4px; width:100%}
+.fase:hover{border-color:var(--azul)}
+.fase b{font-family:var(--f-titulo); font-size:1.05rem}
+.fase .ver{font-size:.9rem; color:var(--tinta-2)}
+.fase[aria-pressed="true"]{border-color:var(--azul); background:var(--azul-suave)}
+.pronto{background:var(--verde-suave); border-radius:10px; padding:12px 14px}
+
+/* decisões */
+.decisao{border:2px solid var(--tinta); border-radius:4px; padding:16px; margin:0; display:flex; flex-direction:column; gap:11px; min-width:0}
+.decisao.respondida{border-color:var(--verde); box-shadow:inset 0 0 0 2px var(--verde)}
+.decisao .numero{font-family:var(--f-nota); color:var(--azul)}
+.selo{display:inline-block; font-size:.78rem; border-radius:999px; padding:1px 9px; background:var(--amarelo-suave); color:var(--amarelo); font-weight:700; margin-left:6px; font-family:var(--f-texto)}
+.opcao{display:flex; gap:10px; align-items:flex-start; border:1.5px solid var(--traco); border-radius:10px; padding:10px 12px; cursor:pointer; min-width:0}
+.opcao:has(input:checked){border-color:var(--azul); background:var(--azul-suave)}
+.opcao input{margin-top:5px; accent-color:var(--azul); flex:none}
+.opcao span{min-width:0}
+.opcao em{font-style:normal; display:block; font-size:.9rem; color:var(--tinta-2)}
+.sugestao{font-family:var(--f-nota); color:var(--azul); font-size:.9rem; white-space:nowrap}
+textarea,input[type="text"]{font:inherit; color:var(--tinta); background:var(--folha); border:1.5px solid var(--traco); border-radius:8px; padding:8px 10px; width:100%; min-width:0}
+textarea{resize:vertical}
+.campos{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+@media (max-width:560px){.campos{grid-template-columns:1fr}}
+.campos label{display:flex; flex-direction:column; gap:3px; font-size:.9rem; min-width:0}
+.rotulo-com{font-size:.85rem; color:var(--tinta-2); display:flex; flex-direction:column; gap:3px}
+.enviar{position:static; display:flex; flex-direction:column; gap:10px; align-items:flex-start}
+.botao{font:inherit; font-weight:700; background:var(--azul); color:var(--sobre-azul); border:0; border-radius:999px; padding:13px 26px; cursor:pointer}
+.botao:hover{filter:brightness(1.08)}
+.contador{font-family:var(--f-titulo); font-size:1.15rem}
+footer{font-size:.85rem; color:var(--tinta-2); padding-inline:4px}
+/* decisões tomadas e grupos de campos */
+.feitas{list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.feitas li{margin:0; background:var(--verde-suave); border-radius:10px; padding:10px 13px}
+.feitas b{display:block; font-family:var(--f-titulo); color:var(--verde)}
+@media (max-width:640px){.feitas{grid-template-columns:1fr}}
+.campos .grupo{grid-column:1/-1; border-top:1.5px dashed var(--traco); padding-top:10px}
+.campos .grupo h4{margin:0; font-family:var(--f-titulo); font-size:1rem}
+.campos .grupo p{font-size:.88rem}
+.campos label{justify-content:flex-end}
+/* recursos marcados na tela de cadastro */
+.marcas{display:flex; flex-wrap:wrap; gap:6px}
+.marcas span{border:1.5px solid var(--verde); background:var(--verde-suave); border-radius:999px; padding:3px 11px; font-size:.88rem}
+.marcas span.nao{border-color:var(--traco); background:transparent; color:var(--tinta-2)}
+</style>
+
+<div class="pagina">
+
+<header class="folha capa">
+  <div class="carimbo">
+    <div><span>Projeto</span><b>Assinaturas</b></div>
+    <div><span>Etapa</span><b>Estudo para aprovar</b></div>
+    <div><span>Revisão</span><b>03</b></div>
+    <div><span>Data</span><b>12/12/2026</b></div>
+  </div>
+  <h1>Como o Tramo vai cobrar</h1>
+  <p class="chamada">Pedro, esta é a planta antes da obra. Ela mostra o que o escritório vai viver, o que acontece em cada situação, o que já ficou decidido e o que ainda falta você responder. Nada é construído antes do seu ok.</p>
+  <nav class="indice" aria-label="Partes desta apresentação">
+    <a href="#ideias">A ideia</a>
+    <a href="#jornada">A jornada</a>
+    <a href="#planos">Planos</a>
+    <a href="#reajuste">Reajuste</a>
+    <a href="#extras">Puxadinhos</a>
+    <a href="#atraso">Atraso</a>
+    <a href="#cancelar">Cancelamento</a>
+    <a href="#dados">Dados</a>
+    <a href="#obra">A obra</a>
+    <a class="forte" href="#decidir">O que falta responder</a>
+  </nav>
+</header>
+
+<section class="folha" id="ideias">
+  <span class="prancha">Prancha 1</span>
+  <h2>Um caixa, uma tesouraria e um porteiro</h2>
+  <div class="fluxo">
+    <div class="no">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 42V18L24 6l18 12v24z"/><path d="M19 42V28h10v14"/></svg>
+      <b>Escritório</b><small>escolhe o plano e paga</small>
+    </div>
+    <div class="seta"><i aria-hidden="true">→</i>paga</div>
+    <div class="no">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="12" width="38" height="26" rx="3"/><path d="M5 20h38M11 31h10"/></svg>
+      <b>Mercado Pago</b><small>o caixa: recebe o dinheiro</small>
+    </div>
+    <div class="seta"><i aria-hidden="true">→</i>confirma</div>
+    <div class="no">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 6h28v36l-5-3-5 3-4-3-4 3-5-3-5 3z"/><path d="M17 16h14M17 24h14"/></svg>
+      <b>Tesouraria</b><small>sistema novo: planos, preços, cobranças e nota pelo Bling</small>
+    </div>
+    <div class="seta"><i aria-hidden="true">→</i>avisa</div>
+    <div class="no">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 42V8h24v34M6 42h36"/><circle cx="29" cy="26" r="2"/></svg>
+      <b>Tramo</b><small>o porteiro: abre, avisa ou deixa só olhar</small>
+    </div>
+  </div>
+  <div class="ideias">
+    <div><h3>O cartão fica no caixa</h3><p>O número do cartão é digitado na página do Mercado Pago. O Tramo nunca vê.</p></div>
+    <div><h3>Vale o que o caixa confirmar</h3><p>Um "já paguei" não libera nada. A tesouraria pergunta ao caixa.</p></div>
+    <div><h3>Cada um na sua sala</h3><p>A cobrança é um sistema à parte. Se ela parar um dia, o Tramo continua funcionando.</p></div>
+    <div><h3>Ninguém é posto na rua de surpresa</h3><p>Antes de fechar a porta, há lembrete, tolerância e prazo para levar as coisas.</p></div>
+  </div>
+</section>
+
+<section class="folha" id="jornada">
+  <span class="prancha">Prancha 2</span>
+  <h2>A jornada do escritório</h2>
+  <ol class="jornada">
+    <li><b>Teste grátis</b>30 dias com tudo do plano Premium, até 10 pessoas, sem pagar.</li>
+    <li><b>Escolha</b>O Sócio escolhe plano e jeito de pagar. Se escolher antes, os dias de teste que faltam continuam de graça.</li>
+    <li><b>Pagamento</b>Cartão, Pix ou boleto, pelo Mercado Pago. Depois de pago, sai a nota fiscal.</li>
+    <li><b>Em dia</b>Trabalha normalmente. A cobrança fica quieta no canto dela.</li>
+    <li><b>Renovação</b>No cartão, renova sozinho. Nos outros casos, chega um e-mail com o link antes de vencer.</li>
+  </ol>
+  <p class="nota">Depois da renovação, volta para "Em dia". Só o Sócio mexe na assinatura.</p>
+</section>
+
+<section class="folha" id="planos">
+  <span class="prancha">Prancha 3</span>
+  <h2>Três plantas, por mês ou por ano</h2>
+  <div class="tres">
+    <div class="plano">
+      <h3>Basic</h3><div class="pessoas">2 pessoas</div>
+      <ul><li>Horas e ponto</li><li>Cronograma do projeto</li><li>Briefing padrão</li><li>Financeiro do dia a dia</li><li>Obra e arquivos</li></ul>
+      <div class="preco">preço: cadastrado no painel</div>
+    </div>
+    <div class="plano">
+      <h3>Pro</h3><div class="pessoas">5 pessoas</div>
+      <ul><li>Tudo do Basic</li><li>Portal do cliente</li><li>Orçamento, metas e DRE</li><li>Diário de obra</li><li>Fornecedores e cotações</li><li>Cronograma geral e análise de horas</li></ul>
+      <div class="preco">preço: cadastrado no painel</div>
+    </div>
+    <div class="plano">
+      <h3>Premium</h3><div class="pessoas">10 pessoas</div>
+      <ul><li>Tudo do Pro</li><li>Funil de vendas e propostas</li><li>Pré-dimensionamento</li><li>Métricas</li><li>Portal do construtor</li><li>A marca do escritório no sistema</li></ul>
+      <div class="preco">preço: cadastrado no painel</div>
+    </div>
+  </div>
+  <div class="rola">
+    <table class="empilha">
+      <thead><tr><th>Jeito</th><th>Como paga</th><th>Como renova</th><th>Se quiser sair</th></tr></thead>
+      <tbody>
+        <tr><td><b>Mensal</b></td><td>Cartão, Pix ou boleto</td><td>Cartão: sozinho. Pix e boleto: link todo mês.</td><td>Quando quiser. Usa até o fim do mês pago.</td></tr>
+        <tr><td><b>Anual</b><br><span class="suave">com desconto</span></td><td>À vista por cartão, Pix ou boleto. No cartão, o cliente pode parcelar, se quiser.</td><td>À vista no cartão: sozinho. Nos outros casos: link todo ano.</td><td>Antes de 12 meses, há multa.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="exemplo">
+    <span class="rotulo">Parcelamento: quem define as condições é o Tramo</span>
+    <p>Definimos o máximo de parcelas (até 12) e a menor parcela aceita. Os juros são do cliente. Exemplo inventado, com máximo de 12 vezes e parcela mínima de R$ 50:</p>
+    <div class="contas">
+      <div><span>anual de R$ 1.200</span><b>até 12x</b></div>
+      <div><span>anual de R$ 480</span><b>até 9x</b></div>
+      <div><span>anual de R$ 90</span><b>só à vista</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="folha" id="reajuste">
+  <span class="prancha">Prancha 4</span>
+  <h2>Do cadastro ao reajuste</h2>
+  <p>Os planos não ficam presos dentro do programa. O usuário administrador cadastra cada um no painel, com preço e recursos, e só ele pode mudar.</p>
+  <div class="exemplo">
+    <span class="rotulo">A tela de cadastro, com valores inventados</span>
+    <p><b>Plano Basic, versão 1</b></p>
+    <div class="contas">
+      <div><span>por mês</span><b>R$ 50</b></div>
+      <div><span>por ano</span><b>R$ 500</b></div>
+      <div><span>pessoas na equipe</span><b>2</b></div>
+    </div>
+    <div class="marcas"><span>✓ Horas e ponto</span><span>✓ Cronograma do projeto</span><span>✓ Briefing padrão</span><span>✓ Financeiro do dia a dia</span><span class="nao">✗ Portal do cliente</span><span class="nao">✗ Fornecedores</span></div>
+  </div>
+  <ol class="linha">
+    <li class="g"><div class="quando">1. Cadastro</div><div class="oque"><b>O plano ganha uma "foto"</b>Preço e recursos ficam registrados como versão 1.</div></li>
+    <li class="g"><div class="quando">2. Venda</div><div class="oque"><b>O escritório recebe a licença</b>Com a foto do plano que comprou e uma validade.</div></li>
+    <li class="g"><div class="quando">3. Renovação</div><div class="oque"><b>Pagou, a validade anda</b>Mais um mês ou mais um ano, com a mesma foto.</div></li>
+    <li class="y"><div class="quando">4. Reajuste</div><div class="oque"><b>Nasce a versão 2</b>A versão 1 não é alterada. Clientes novos já compram a 2.</div></li>
+    <li class="y"><div class="quando">5. Aviso e troca</div><div class="oque"><b>Quem já assina é avisado</b>Passa para a versão 2 na renovação que vier depois do prazo de aviso.</div></li>
+  </ol>
+  <p>Esta é a minha sugestão do que acontece em cada mudança. Você confirma nas perguntas do fim.</p>
+  <div class="rola">
+    <table class="empilha">
+      <thead><tr><th>Se mudar</th><th>Cliente novo</th><th>Quem já assina</th></tr></thead>
+      <tbody>
+        <tr><td><b>O preço sobe</b></td><td>Já paga o novo.</td><td>Paga o novo na renovação, depois do aviso.</td></tr>
+        <tr><td><b>O preço desce</b></td><td>Já paga o novo.</td><td>Paga o novo na próxima renovação.</td></tr>
+        <tr><td><b>Entra um recurso</b></td><td>Já vem com ele.</td><td>Ganha na hora.</td></tr>
+        <tr><td><b>Sai um recurso</b></td><td>Já compra sem ele.</td><td>Usa até renovar. Nada é apagado.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="exemplo">
+    <span class="rotulo">Exemplo com datas e valores inventados</span>
+    <p>O escritório assina o Basic mensal em 10 de janeiro. Em 1º de março o preço vai de R$ 50 para R$ 60, com aviso de 30 dias. A cobrança de 10 de março ainda é de R$ 50, porque faltam só 9 dias. A de 10 de abril já é de R$ 60.</p>
+  </div>
+  <p class="nota">No plano anual, o preço fica travado até completar os 12 meses. O painel só liga e desliga o que o Tramo já sabe fazer: um recurso novo precisa ser construído antes.</p>
+</section>
+
+<section class="folha" id="extras">
+  <span class="prancha">Prancha 5</span>
+  <h2>Cresceu? Faz um puxadinho</h2>
+  <div class="duas">
+    <div><h3>Mais gente</h3><p>Pacote de 3 pessoas no Pro e de 5 no Premium. No Basic, o caminho é subir de plano.</p></div>
+    <div><h3>Mais espaço</h3><p>Pacote de armazenamento para fotos e arquivos. O tamanho e o preço são cadastrados no painel.</p></div>
+    <div><h3>Comprou no meio do mês</h3><p>Paga só os dias que faltam e usa na hora. Depois vem tudo junto, num vencimento só. Vale o mesmo para subir de plano.</p></div>
+    <div><h3>Quer diminuir</h3><p>No mensal, vale na próxima cobrança. No anual, só depois dos 12 meses. Ninguém da equipe é desligado.</p></div>
+  </div>
+  <div class="exemplo">
+    <span class="rotulo">Conta de exemplo, com valores inventados</span>
+    <p>Um pacote de R$ 60 por mês, comprado quando faltam 15 dias de um mês de 30.</p>
+    <div class="contas">
+      <div><span>paga hoje</span><b>R$ 30,00</b></div>
+      <div><span>nos próximos meses, junto do plano</span><b>+ R$ 60,00</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="folha" id="atraso">
+  <span class="prancha">Prancha 6</span>
+  <h2>E se o pagamento atrasar?</h2>
+  <ol class="linha">
+    <li class="g"><div class="quando">No vencimento</div><div class="oque"><b>Lembrete</b>Chega um e-mail. Tudo funciona.</div></li>
+    <li class="y"><div class="quando">Dias 1 a 7</div><div class="oque"><b>Tolerância</b>Tudo continua funcionando, com um aviso na tela.</div></li>
+    <li class="r"><div class="quando">A partir do 8º dia</div><div class="oque"><b>Só olhar</b>Dá para ver, imprimir e baixar. Não dá para criar nem mudar.</div></li>
+    <li class="r"><div class="quando">30 dias de atraso</div><div class="oque"><b>Aviso de encerramento</b>E-mail formal. Começa a contar o último prazo.</div></li>
+    <li class="r"><div class="quando">Mais 30 dias</div><div class="oque"><b>Hora de fazer as malas</b>Último período para baixar os dados.</div></li>
+    <li class="r"><div class="quando">Depois disso</div><div class="oque"><b>Exclusão</b>Os dados são apagados, depois que uma pessoa nossa confirmar.</div></li>
+  </ol>
+  <p><b>Pagou em qualquer momento antes da exclusão?</b> Volta tudo como estava.</p>
+  <div class="exemplo">
+    <span class="rotulo">Multa de 2% e juros de 1% ao mês, com valores inventados</span>
+    <p>Uma mensalidade de R$ 100 paga 10 dias depois do vencimento.</p>
+    <div class="contas">
+      <div><span>mensalidade</span><b>R$ 100,00</b></div>
+      <div><span>multa</span><b>R$ 2,00</b></div>
+      <div><span>juros</span><b>R$ 0,33</b></div>
+      <div><span>total</span><b>R$ 102,33</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="folha" id="cancelar">
+  <span class="prancha">Prancha 7</span>
+  <h2>Mudou de ideia?</h2>
+  <div class="duas">
+    <div><h3>Nos primeiros 7 dias</h3><p>Vale para a primeira assinatura. Desistiu, devolvemos tudo.</p></div>
+    <div><h3>Plano mensal</h3><p>Cancela quando quiser. Usa até o fim do mês pago. Sem multa e sem devolução.</p></div>
+    <div><h3>Plano anual, antes de 12 meses</h3><p>Devolvemos o que falta usar, menos uma multa de 20% sobre essa parte. Vale também para quem parcelou: a devolução volta pelo cartão.</p></div>
+    <div><h3>Casos especiais</h3><p>Sistema fora do ar por mais de 72 horas seguidas, com aviso ao suporte: sai sem multa. Contestação no cartão sem motivo: conta bloqueada na hora, e o texto permite cobrar o resto do contrato.</p></div>
+  </div>
+  <div class="exemplo">
+    <span class="rotulo">Anual de R$ 1.200 cancelado no 4º mês (valores inventados)</span>
+    <div class="meses" role="img" aria-label="12 meses: 4 usados e 8 ainda por usar">
+      <i></i><i></i><i></i><i></i><i class="volta"></i><i class="volta"></i><i class="volta"></i><i class="volta"></i><i class="volta"></i><i class="volta"></i><i class="volta"></i><i class="volta"></i>
+    </div>
+    <div class="legenda"><span>cinza: 4 meses usados</span><span>verde: 8 meses que faltam</span></div>
+    <div class="contas">
+      <div><span>falta usar</span><b>R$ 800</b></div>
+      <div><span>multa de 20%</span><b>R$ 160</b></div>
+      <div><span>volta para o cliente</span><b>R$ 640</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="folha" id="dados">
+  <span class="prancha">Prancha 8</span>
+  <h2>Por quanto tempo guardamos cada coisa</h2>
+  <div class="gavetas">
+    <div class="gaveta"><strong>Assinatura + 30 dias</strong><div>Projetos, clientes, obra, financeiro e arquivos do escritório.</div></div>
+    <div class="gaveta"><strong>6 meses</strong><div>Registro de quem entrou no sistema e quando. A lei exige.</div></div>
+    <div class="gaveta"><strong>5 anos</strong><div>Notas fiscais e cobranças do próprio Tramo. A lei exige, mesmo depois que o escritório sai.</div></div>
+    <div class="gaveta"><strong>Até 90 dias</strong><div>Cópias de segurança, que vão sendo substituídas sozinhas.</div></div>
+  </div>
+  <p>Antes de apagar, o sistema avisa e oferece o botão <b>baixar tudo</b>, com planilhas e arquivos. Quem só testou e não assinou recebe o aviso e tem os dados apagados 90 dias depois. Se soubermos de uma disputa entre sócios, a exclusão pode ser travada.</p>
+</section>
+
+<section class="folha" id="obra">
+  <span class="prancha">Prancha 9</span>
+  <h2>A obra, etapa por etapa</h2>
+  <p class="pronto"><b>O terreno não está vazio.</b> O sistema já tem o teste de 30 dias, a tolerância de 7 dias, o modo "só olhar" e o limite de pessoas por plano.</p>
+  <div class="obra">
+    <div class="casa">
+      <svg viewBox="0 0 360 250" role="img" aria-label="Desenho de uma casa que vai sendo construída a cada etapa">
+        <line x1="10" y1="224" x2="350" y2="224" stroke="currentColor" stroke-width="2"/>
+        <g class="parte" data-etapa="2"><rect x="60" y="112" width="200" height="92"/><polygon points="44,112 160,44 276,112"/></g>
+        <g class="parte" data-etapa="1"><rect x="50" y="204" width="220" height="20"/></g>
+        <g class="parte" data-etapa="3"><path class="fio" d="M72 204V182H126V124H234V176H214"/><circle cx="72" cy="182" r="4"/><circle cx="214" cy="176" r="4"/></g>
+        <g class="parte" data-etapa="4"><rect x="260" y="148" width="66" height="56"/><polygon points="260,148 293,124 332,148"/></g>
+        <g class="parte" data-etapa="5"><rect x="140" y="148" width="40" height="56"/><rect x="80" y="134" width="34" height="30"/><rect x="206" y="134" width="34" height="30"/><circle cx="160" cy="86" r="13"/><rect x="278" y="162" width="30" height="22"/></g>
+        <g class="parte" data-etapa="6"><circle cx="300" cy="50" r="15"/><path class="fio" d="M315 50H348M336 50V63M347 50V60"/></g>
+      </svg>
+      <span class="nota">Toque em uma etapa para ver a casa subir</span>
+    </div>
+    <div class="fases">
+      <button type="button" class="fase" data-fase="1" aria-pressed="true"><b>1. Fundação: a tesouraria</b><span>O sistema novo, com o cadastro de planos e recursos, preços, parcelamento e as contas de multa e devolução.</span><span class="ver">Você vai ver: o painel de preços e contas de exemplo para conferir.</span></button>
+      <button type="button" class="fase" data-fase="2" aria-pressed="false"><b>2. Paredes: o porteiro e os textos</b><span>A conversa com o Tramo, o aceite dos termos, o botão "baixar tudo", a cópia de segurança protegida e a exclusão com confirmação.</span><span class="ver">Você vai ver: os links dos termos, que hoje não abrem nada, passando a abrir.</span></button>
+      <button type="button" class="fase" data-fase="3" aria-pressed="false"><b>3. Instalações: Mercado Pago e Bling</b><span>Cartão, Pix, boleto, devoluções, e-mails de aviso e nota fiscal.</span><span class="ver">Você vai ver: uma assinatura de teste do começo ao fim.</span></button>
+      <button type="button" class="fase" data-fase="4" aria-pressed="false"><b>4. Puxadinho: pacotes e trocas</b><span>Pacotes de pessoas e de espaço, subir e descer de plano.</span><span class="ver">Você vai ver: o sistema passar a limitar o espaço, coisa que hoje não faz.</span></button>
+      <button type="button" class="fase" data-fase="5" aria-pressed="false"><b>5. Acabamento: as telas</b><span>Tela da assinatura, cobranças, avisos e textos de ajuda.</span><span class="ver">Você vai ver: o que o Sócio do escritório enxerga.</span></button>
+      <button type="button" class="fase" data-fase="6" aria-pressed="false"><b>6. Chaves: a vistoria</b><span>Tudo num ambiente de teste, para aprovar antes de chegar aos clientes.</span><span class="ver">Você vai ver: o conjunto funcionando.</span></button>
+    </div>
+  </div>
+  <p class="suave">Na etapa 3 ainda precisamos confirmar na prática. No Mercado Pago: a cobrança anual, a devolução de parte de uma compra parcelada (e até quando) e o limite de parcelas. No Bling: não achamos um modo de teste, então precisamos combinar como testar a nota sem gerar documento de verdade.</p>
+</section>
+
+<section class="folha" id="decidido">
+  <span class="prancha">Prancha 10</span>
+  <h2>O que já está decidido</h2>
+  <ol class="feitas">
+    <li><b>Planos e recursos</b>Cadastrados no painel, com preço e versão.</li>
+    <li><b>Quem muda valores</b>O usuário administrador do painel.</li>
+    <li><b>Dados da empresa</b>Cadastrados no Bling, no Mercado Pago e no painel, que faz a ligação.</li>
+    <li><b>Chaves</b>Uma do Mercado Pago e uma do Bling.</li>
+    <li><b>Nota fiscal</b>Sai pelo Bling.</li>
+    <li><b>Termos de Uso</b>Vale o texto detalhado. O advogado ainda revisa.</li>
+    <li><b>Projetos e clientes</b>Sem limite em todos os planos.</li>
+    <li><b>Tolerância no atraso</b>7 dias corridos.</li>
+    <li><b>Dados de quem saiu</b>Apagados, depois que uma pessoa nossa confirmar.</li>
+    <li><b>Quem só testou</b>Aviso e exclusão em 90 dias.</li>
+    <li><b>Equipe maior que o plano</b>Precisa subir de plano ou arquivar pessoas.</li>
+    <li><b>Cartão que passa depois</b>Sem multa.</li>
+    <li><b>Inflação</b>Sem correção no atraso.</li>
+    <li><b>Anual parcelado cancelado</b>Devolvemos o que falta, menos 20%.</li>
+  </ol>
+  <p class="suave">Ainda vamos confirmar com o contador: no plano anual, uma nota ou uma por mês; se multa e juros entram na nota; e até quando dá para cancelar uma nota.</p>
+</section>
+
+<section class="folha" id="decidir">
+  <span class="prancha">Prancha 11</span>
+  <h2>O que falta você responder</h2>
+  <p>São quatro quadros curtos: três sobre reajuste e o ok para começar. No fim, copie as respostas e envie. As marcações ficam salvas só neste aparelho.</p>
+  <p class="contador" id="contador" aria-live="polite"></p>
+  <div id="cartoes" style="display:flex;flex-direction:column;gap:14px"></div>
+  <div class="enviar">
+    <button type="button" class="botao" id="copiar">Copiar minhas respostas</button>
+    <p id="aviso" role="status"></p>
+    <textarea id="saida" rows="10" readonly hidden aria-label="Texto das respostas"></textarea>
+  </div>
+</section>
+
+<footer>Feito a partir dos Termos de Uso, da Política de Privacidade e da Política de Retenção, que ainda são rascunhos. Um advogado vai revisar os textos antes de qualquer publicação.</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- a casa ---------- */
+  var botoes = document.querySelectorAll(".fase");
+  var partes = document.querySelectorAll(".parte");
+  function mostrar(n){
+    partes.forEach(function(p){
+      var e = Number(p.getAttribute("data-etapa"));
+      p.classList.toggle("atual", e === n);
+      p.classList.toggle("feita", e < n);
+    });
+    botoes.forEach(function(b){
+      b.setAttribute("aria-pressed", String(Number(b.getAttribute("data-fase")) === n));
+    });
+  }
+  botoes.forEach(function(b){
+    b.addEventListener("click", function(){ mostrar(Number(b.getAttribute("data-fase"))); });
+  });
+  mostrar(1);
+
+  /* nome da coluna em cada célula, usado quando a tabela vira cartões */
+  document.querySelectorAll("table.empilha").forEach(function(t){
+    var nomes = Array.prototype.map.call(t.querySelectorAll("thead th"), function(th){ return th.textContent; });
+    t.querySelectorAll("tbody tr").forEach(function(tr){
+      Array.prototype.forEach.call(tr.children, function(td, i){ if (i) td.setAttribute("data-rotulo", nomes[i]); });
+    });
+  });
+
+  /* ---------- as perguntas ---------- */
+  var perguntas = [
+    {id:"reaj_preco", n:"11A", titulo:"Subiu o preço: quando quem já assina passa a pagar?", advogado:true,
+     contexto:"<p>No plano anual, o preço atual vale até completar os 12 meses em qualquer opção.</p>",
+     opcoes:[
+      ["renovacao","Na renovação, depois do aviso","Todos chegam ao preço novo em algum momento.",true],
+      ["antigo","Nunca: fica no preço antigo","Vale enquanto a pessoa não cancelar."],
+      ["escolher","Escolher a cada reajuste","O administrador decide na hora de publicar."]]},
+    {id:"reaj_recurso", n:"11B", titulo:"Saiu um recurso do plano: e quem já tem?", advogado:true,
+     contexto:"<p>Em nenhuma opção o recurso some no meio de um período já pago, e nada é apagado.</p>",
+     opcoes:[
+      ["renovacao","Usa até renovar, com aviso","Depois passa para a versão nova.",true],
+      ["sempre","Continua com ele enquanto assinar","Mais simpático, mas ficam clientes em versões diferentes."]]},
+    {id:"reaj_aviso", n:"11C", titulo:"Com quantos dias avisamos antes?",
+     contexto:"<p>Vale para preço que sobe e recurso que sai. Os Termos pedem pelo menos 15 dias.</p>",
+     opcoes:[
+      ["trinta","30 dias","Dá tempo de o escritório se planejar.",true],
+      ["quinze","15 dias","O mínimo que os Termos pedem."],
+      ["outro","Outro prazo","Escreva no comentário."]]},
+    {id:"aprovar", n:"13", titulo:"Podemos começar a obra?",
+     contexto:"<p>A primeira etapa só depende do seu ok. Para as seguintes vamos precisar da chave de teste do Mercado Pago, da autorização na conta do Bling e de um endereço de teste para o sistema novo.</p><p>Ao aprovar, você também confirma que as telas de assinatura ficam no sistema novo, abertas por um botão dentro do Tramo, e que o teste de 30 dias e a tolerância continuam controlados pelo Tramo.</p>",
+     opcoes:[
+      ["sim","Aprovado","Começamos."],
+      ["ajustes","Aprovado, com ajustes","Escreva os ajustes no comentário."],
+      ["conversar","Quero conversar antes","Marcamos um papo."]]}
+  ];
+
+  var CHAVE = "tramo-assinaturas-respostas";
+  var respostas = {};
+  try { respostas = JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch (e) { respostas = {}; }
+  function guardar(){ try { localStorage.setItem(CHAVE, JSON.stringify(respostas)); } catch (e) {} }
+  function lida(id){ var r = respostas[id] || {}; return {op:r.op || "", com:r.com || ""}; }
+  function da(id){ return (respostas[id] = lida(id)); }
+
+  function atualizar(){
+    var feitas = 0;
+    perguntas.forEach(function(d){
+      var ok = !!lida(d.id).op;
+      if (ok) feitas++;
+      document.getElementById("d-" + d.id).classList.toggle("respondida", ok);
+    });
+    document.getElementById("contador").textContent = feitas + " de " + perguntas.length + " respondidas";
+  }
+
+  var caixa = document.getElementById("cartoes");
+  perguntas.forEach(function(d){
+    var f = document.createElement("fieldset");
+    f.className = "decisao";
+    f.id = "d-" + d.id;
+    var r = lida(d.id);
+    var html = '<span class="numero">Pergunta ' + d.n + (d.advogado ? '<span class="selo">o advogado também vai olhar</span>' : '') + '</span>' +
+      '<h3>' + d.titulo + '</h3>' + d.contexto;
+    d.opcoes.forEach(function(o){
+      html += '<label class="opcao"><input type="radio" id="' + d.id + '-' + o[0] + '" name="' + d.id + '" value="' + o[0] + '">' +
+        '<span><b>' + o[1] + '</b>' + (o[3] ? ' <span class="sugestao">minha sugestão</span>' : '') + '<em>' + o[2] + '</em></span></label>';
+    });
+    html += '<label class="rotulo-com">Comentário (opcional)<textarea rows="2" id="' + d.id + '-com"></textarea></label>';
+    f.innerHTML = html;
+    f.setAttribute("aria-label", d.titulo);
+    caixa.appendChild(f);
+
+    f.querySelectorAll('input[type="radio"]').forEach(function(el){
+      el.checked = el.value === r.op;
+      el.addEventListener("change", function(){ da(d.id).op = el.value; guardar(); atualizar(); });
+    });
+    var com = f.querySelector("textarea");
+    com.value = r.com;
+    com.addEventListener("input", function(){ da(d.id).com = com.value; guardar(); });
+  });
+  atualizar();
+
+  function montarTexto(){
+    var linhas = ["Assinaturas do Tramo: minhas respostas (revisão 03)", ""];
+    perguntas.forEach(function(d){
+      var r = lida(d.id);
+      var escolhida = d.opcoes.filter(function(o){ return o[0] === r.op; })[0];
+      linhas.push(d.n + ") " + d.titulo);
+      linhas.push("   " + (escolhida ? escolhida[1] : "(sem resposta)"));
+      if (r.com.trim()) linhas.push("   Comentário: " + r.com.trim());
+      linhas.push("");
+    });
+    return linhas.join("\n");
+  }
+
+  document.getElementById("copiar").addEventListener("click", function(){
+    var texto = montarTexto();
+    var saida = document.getElementById("saida");
+    var aviso = document.getElementById("aviso");
+    saida.value = texto;
+    saida.hidden = false;
+    function deuCerto(){ aviso.textContent = "Respostas copiadas. Agora é só colar numa mensagem e enviar."; }
+    function naoDeu(){
+      saida.focus(); saida.select();
+      aviso.textContent = "Não consegui copiar sozinho. O texto abaixo está selecionado: copie e cole numa mensagem.";
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(deuCerto, naoDeu);
+    else naoDeu();
+  });
+})();
+</script>

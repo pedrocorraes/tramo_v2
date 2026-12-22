@@ -1,0 +1,11 @@
+# O contexto de build e a pasta backend/. Fora do Dockerfile so entra o necessario.
+supabase-export
+**/*.dcu
+**/*.o
+**/*.exe
+**/*.rsm
+**/.env
+tramo-api/obj
+tramo-api/bin/Win64
+tramo-api/logs
+sendmail/node_modules

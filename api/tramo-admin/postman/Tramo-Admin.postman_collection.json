@@ -1,0 +1,3966 @@
+{
+  "info": {
+    "name": "Tramo Admin (tramo-admin)",
+    "description": "# Tramo Admin (tramo-admin)\n\nColeção da API administrativa do Tramo: catálogo de planos e pacotes, parâmetros de cobrança, assinaturas, faturas, exceções, a integração com o Tramo e a simulação do Mercado Pago, do Bling e do e-mail. Documentação completa: `api/tramo-admin/README.md` (e o Swagger em `/admin-api/swagger/`, só onde estiver ligado).\n\n## Como usar (3 passos)\n\n**Atalho para o desenvolvimento local:** dê dois cliques em `iniciar-local.cmd` (na mesma pasta desta coleção, no repositório). Ele sobe a `tramo-admin` no seu computador, cria o usuário `postman` e gera um ambiente **já preenchido** (o caminho aparece no fim). Importe esse ambiente em vez do `Tramo-Admin-local` e pule o passo 1 abaixo.\n\n1. **Importe o ambiente** `Tramo-Admin-local` e escolha-o no canto superior direito. Preencha `username` e `password` (o usuário do painel, criado por quem opera o servidor). Para as pastas 6, 9 e 11 preencha também `integration_key`, `integration_secret` e `mp_webhook_secret`: são os mesmos valores de `APP_INTEGRATION__APP_KEY`, `APP_INTEGRATION__SECRET` e `APP_MERCADOPAGO__WEBHOOK_SECRET` do servidor. **Nenhum segredo vai nestes arquivos nem para o repositório.**\n2. Para outro servidor, troque `base_url` no ambiente (homologação: `https://<domínio>`, sem barra no fim).\n3. Rode **1. Entrar › Login**. O token fica guardado e as pastas de painel o usam sozinhas.\n\n## Roteiro completo\n\nRode a coleção inteira (Collection Runner, ou `newman run`) e ela conta a história toda, na ordem: entrar, criar e publicar um plano e um pacote, mexer nos parâmetros, ver as simulações de conta, criar o cliente e o link do Sócio, contratar, pagar, avançar o relógio, ver a licença, as exceções e as filas, cancelar e limpar. Cada pedido confere o que devia acontecer (aba **Tests**).\n\nAs pastas dependem das anteriores: o código do plano, o escritório de teste e o id da fatura ficam guardados em variáveis da coleção. Se parar no meio, o item **14. Terminar** zera tudo para a próxima volta.\n\n## Quem chama, e como se autentica\n\n| Pastas | Quem chama | Como |\n|---|---|---|\n| 1 a 5, 8, 10, 13, 14 | você, no painel | `Bearer` do login (`token`) |\n| 6 e 9 | o **servidor do Tramo** | assinatura HMAC calculada em *Pre-request* (`X-App-Key`, `X-Timestamp`, `X-Signature`) |\n| 7 e 12 (e os itens \"Minha assinatura\" e \"Minhas cobranças\" da 8) | o **Sócio**, pela tela de gestão | `Bearer` da sessão de gestão (`gestao_token`) |\n| 11 | o **Mercado Pago** | `x-signature` calculada em *Pre-request* |\n\n## Cuidados\n\n- **Planos publicados não se apagam.** O plano de exemplo recebe um código novo a cada volta (`exemplo-...`) e sai da venda no fim, mas continua no banco. Prefira o desenvolvimento; na homologação, rode só o que for aproveitar.\n- Toda a cobrança (pastas 6 a 13) responde `503 BILLING-OFF` em **produção**, e as rotas `/sim/...` e `/scheduler/run` respondem `404`. Na homologação a cobrança é simulada e ninguém é cobrado de verdade.\n- Alguns pedidos **gravam de verdade** (regra de parcelamento nova, parâmetros, dados da empresa, troca de senha). Estão marcados na descrição e vêm com valores neutros.\n- Dinheiro é sempre **inteiro em centavos** (`9900` = R$ 99,00). Datas: `AAAA-MM-DD`; instantes em UTC (`2027-01-10T15:00:00Z`).\n- O login aceita 5 tentativas por IP a cada 5 minutos (`429 THROTTLED`).\n- Esta coleção não tem segredo. Os valores digitados no ambiente ficam só no seu Postman (use o tipo *secret*).\n",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:9300",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "gestao_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "plan_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pack_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "office_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "office_cnpj",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "link_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "invoice_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payment_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "exception_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "subscription_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clock_at",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Entrar",
+      "description": "Saúde e login. O login guarda o token na variável `token`, e todas as outras pastas (menos as assinadas) o usam sozinhas.",
+      "item": [
+        {
+          "name": "Saúde (sem login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Responde 200 se a API e o banco estão de pé."
+          },
+          "response": []
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('devolveu o token', () => pm.expect(corpo.data.token).to.be.a('string').and.not.empty);",
+                  "  pm.collectionVariables.set('token', corpo.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Entra com o usuário do painel (`username` e `password` do ambiente) e guarda `data.token` em `token`. São 5 tentativas por IP a cada 5 minutos (`429 THROTTLED`): não fique testando senha."
+          },
+          "response": []
+        },
+        {
+          "name": "Quem sou eu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('traz o usuário', () => pm.expect(corpo.data).to.have.property('username'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Catálogo: plano de exemplo, passo a passo",
+      "description": "Cria um plano, preenche, confere o impacto, publica, põe à venda e depois sobe o preço num rascunho novo. O código do plano vem de `plan_code` (gerado na primeira vez).\n\nPara reaproveitar um plano que já existe, preencha `plan_code` antes. O último item da coleção (\"14. Terminar\") zera `plan_code` para a próxima volta.\n\n**Planos publicados nunca se apagam.** Na homologação, use só o que for aproveitar, ou tire da venda no fim.",
+      "item": [
+        {
+          "name": "Recursos (funções e limites)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('30 recursos', () => pm.expect(corpo.data.length).to.eql(30));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/resources",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "resources"
+              ]
+            },
+            "description": "Os 30 itens que um plano pode ter: 26 funções (`feature`, liga/desliga) e 4 limites (`limit`: max_users, max_guests_client, max_guests_builder, storage_gb)."
+          },
+          "response": []
+        },
+        {
+          "name": "Planos e pacotes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "plan",
+                  "disabled": true,
+                  "description": "plan ou pack"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Criar plano",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// um código novo a cada volta do roteiro (o código de um plano nunca se apaga nem se reaproveita)",
+                  "if (!pm.collectionVariables.get('plan_code')) pm.collectionVariables.set('plan_code', 'exemplo-' + Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [201,409];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{plan_code}}\",\n  \"name\": \"Plano de exemplo (Postman)\",\n  \"kind\": \"plan\",\n  \"sort\": 9000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Nasce com o rascunho 1. O `code` nunca muda. `409 DUP-PLAN` se o código já existe."
+          },
+          "response": []
+        },
+        {
+          "name": "Ver o plano",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('tem rascunho', () => pm.expect(corpo.data.draft).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: ver",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: preencher preços, funções e limites",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Primeira tabela de preços (exemplo do Postman)\",\n  \"prices\": {\n    \"monthly\": 9900,\n    \"annual\": 99000\n  },\n  \"resources\": [\n    {\n      \"key\": \"time_tracking\",\n      \"enabled\": true\n    },\n    {\n      \"key\": \"max_users\",\n      \"value\": 5\n    },\n    {\n      \"key\": \"max_guests_client\",\n      \"value\": 1\n    },\n    {\n      \"key\": \"max_guests_builder\",\n      \"value\": 0\n    },\n    {\n      \"key\": \"storage_gb\",\n      \"value\": 10\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Tudo ou nada. Preços em centavos (`null` retira o ciclo). Função leva `enabled`; limite leva `value` **ou** `unlimited: true`; `unset: true` volta o limite a \"indefinido\". Limite indefinido impede publicar."
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: impacto da publicação",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('pode publicar', () => pm.expect(corpo.data.can_publish).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft/impact",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft",
+                "impact"
+              ]
+            },
+            "description": "O que acontece com quem já assina se publicar agora. Cada mudança traz `effect` (immediately, renewal_after_notice, next_renewal, new_sales_only) e a mensagem pronta em português."
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: publicar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('publicou a versão 1', () => pm.expect(corpo.data.number).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft/publish",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft",
+                "publish"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"policy\": \"renewal\",\n  \"notice_days\": 30,\n  \"note\": \"Primeira tabela (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "`policy`: `renewal` (quem assina chega à versão nova na renovação, depois do aviso) ou `keep_existing`. `notice_days`: 15 a 365. A versão publicada nunca mais muda."
+          },
+          "response": []
+        },
+        {
+          "name": "Pôr à venda",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"on_sale\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Só um plano publicado e `on_sale` aparece no catálogo do Sócio. Aceita também `name`, `sort`, `is_trial_plan` e `bling_skus` (`{monthly, annual}`: o SKU do Bling de cada ciclo, conferido no Bling ao gravar; vazio tira). No simulador, só existe SKU começando por `SIM-`."
+          },
+          "response": []
+        },
+        {
+          "name": "Versões do plano",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/versions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "versions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Uma versão inteira",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/versions/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "versions",
+                "1"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: abrir um novo (cópia da publicada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Só pode haver um rascunho por plano (`409 DRAFT-EXISTS`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: subir o preço mensal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Reajuste de exemplo\",\n  \"prices\": {\n    \"monthly\": 12900\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: impacto (preço que sobe pede aviso)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "const mudanca = corpo.data.changes.find((c) => c.type === 'price');",
+                  "pm.test('o preço que sobe vale na renovação, depois do aviso', () => pm.expect(mudanca && mudanca.effect).to.eql('renewal_after_notice'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft/impact",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft",
+                "impact"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rascunho: descartar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}/draft",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}",
+                "draft"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Publicações feitas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('a primeira publicação está lá', () => pm.expect(corpo.data.length).to.be.at.least(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/publications?plan={{plan_code}}&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "publications"
+              ],
+              "query": [
+                {
+                  "key": "plan",
+                  "value": "{{plan_code}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Cada publicação guarda para sempre o impacto, a política e o aviso."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Catálogo: pacote de exemplo",
+      "description": "Um pacote soma limites a um plano (só limites, nunca \"sem limite\") e precisa de planos de destino. Rode depois da pasta 2.",
+      "item": [
+        {
+          "name": "Criar pacote",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('pack_code')) pm.collectionVariables.set('pack_code', 'pacote-' + Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [201,409];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{pack_code}}\",\n  \"name\": \"+3 usuários (Postman)\",\n  \"kind\": \"pack\",\n  \"sort\": 9001\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pacote: planos de destino",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{pack_code}}/targets",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{pack_code}}",
+                "targets"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plans\": [\n    \"{{plan_code}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Os planos em que o pacote pode ser comprado. `422 NOT-PACK` se o código não é de um pacote."
+          },
+          "response": []
+        },
+        {
+          "name": "Pacote: preencher o rascunho",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{pack_code}}/draft",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{pack_code}}",
+                "draft"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prices\": {\n    \"monthly\": 2900\n  },\n  \"resources\": [\n    {\n      \"key\": \"max_users\",\n      \"value\": 3\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Em pacote o limite é o que ele **soma** ao plano (`max_users: 3` = \"+3 usuários\")."
+          },
+          "response": []
+        },
+        {
+          "name": "Pacote: publicar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{pack_code}}/draft/publish",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{pack_code}}",
+                "draft",
+                "publish"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"policy\": \"renewal\",\n  \"notice_days\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Parâmetros, parcelamento e dados da empresa",
+      "description": "Configurações da cobrança. Alguns pedidos desta pasta **gravam de verdade** (regra de parcelamento, parâmetros, dados da empresa): estão marcados na descrição e, onde dá, vêm com valores que não mudam nada. Confira o corpo antes de enviar.",
+      "item": [
+        {
+          "name": "Regras de parcelamento do anual",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('há uma regra vigente', () => pm.expect(corpo.data.current).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/installment-rules",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "installment-rules"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Regra de parcelamento nova",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/installment-rules",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "installment-rules"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"max_installments\": 12,\n  \"min_installment_cents\": 5000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "**Grava uma regra nova**, a vigente para as vendas daqui para frente (`max_installments` de 1 a 12). `valid_from` (opcional) agenda para uma data, nunca no passado. **Muda o que o Sócio vê no anual parcelado**: sem nenhuma regra só se oferece 1 parcela. Os valores do exemplo (12x, mínimo de R$ 50,00) são só um exemplo: confira antes de enviar."
+          },
+          "response": []
+        },
+        {
+          "name": "Parâmetros de cobrança",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/settings",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "settings"
+              ]
+            },
+            "description": "Cada item traz `label`, `description`, `min`, `max`, `default`, `value` e `is_default`."
+          },
+          "response": []
+        },
+        {
+          "name": "Mudar um parâmetro (aviso padrão de reajuste)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/settings",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "settings"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notice_days_default\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "`{ \"chave\": valor }`; `null` volta ao padrão. Chaves: notice_days_default, reminder_days, keep_existing_default, late_fee_bps, late_interest_monthly_bps, annual_cancel_fee_bps, first_purchase_refund_days, renewal_charge_days_before, prorata_min_cents. Chave que não existe volta `422`."
+          },
+          "response": []
+        },
+        {
+          "name": "Dados da empresa",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/company",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "company"
+              ]
+            },
+            "description": "Traz `missing` (o que falta) e `complete`."
+          },
+          "response": []
+        },
+        {
+          "name": "Dados da empresa: gravar",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// grava de volta o nome fantasia que já está lá (não muda nada). Para gravar de verdade, apague este script e troque o corpo.",
+                  "pm.sendRequest({",
+                  "  url: pm.variables.replaceIn('{{base_url}}/admin-api/v1/company'),",
+                  "  method: 'GET',",
+                  "  header: { Authorization: 'Bearer ' + pm.collectionVariables.get('token') }",
+                  "}, (erro, resposta) => {",
+                  "  const atual = (!erro && resposta.code === 200) ? (resposta.json().data.trade_name || '') : '';",
+                  "  pm.request.body.update(JSON.stringify({ trade_name: atual }));",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,422];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/company",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "company"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trade_name\": \"(preenchido sozinho com o nome atual)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Aceita qualquer subconjunto de: legal_name, trade_name, cnpj (validado), email_contact, email_support, email_privacy, dpo_name, phone, address_street, address_city, address_state, address_zip. Corpo vazio dá `422 VAL-COMPANY`. O script deste item grava de volta o nome fantasia atual; se ele ainda está em branco a API recusa (422) e nada muda."
+          },
+          "response": []
+        },
+        {
+          "name": "Trilha de auditoria",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/audit?limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "audit"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "username",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "action",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "entity",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "entity_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "before_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "id da última linha da página anterior"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Simulações de conta (não gravam nada)",
+      "description": "As contas que o Pedro pode conferir. Cada pedido traz o exemplo do README e confere o resultado.",
+      "item": [
+        {
+          "name": "Parcelas do anual",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('9 parcelas', () => pm.expect(corpo.data.installments).to.eql(9));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/simulacoes/parcelas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "simulacoes",
+                "parcelas"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"total_cents\": 48000,\n  \"max_installments\": 12,\n  \"min_installment_cents\": 5000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "R$ 480,00 em até 12x com mínimo de R$ 50,00: **9 parcelas**."
+          },
+          "response": []
+        },
+        {
+          "name": "Valor proporcional",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('R$ 30,00', () => pm.expect(corpo.data.charged_cents).to.eql(3000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/simulacoes/proporcional",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "simulacoes",
+                "proporcional"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"difference_cents\": 6000,\n  \"days_remaining\": 15,\n  \"cycle_days\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Diferença de R$ 60,00 com 15 de 30 dias: **R$ 30,00**."
+          },
+          "response": []
+        },
+        {
+          "name": "Multa e juros de atraso",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('R$ 102,33', () => pm.expect(corpo.data.total_cents).to.eql(10233));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/simulacoes/atraso",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "simulacoes",
+                "atraso"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_cents\": 10000,\n  \"due_date\": \"2027-01-10\",\n  \"paid_date\": \"2027-01-20\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "R$ 100,00 pagos com 10 dias de atraso: multa 2,00 + juros 0,33 = **R$ 102,33**."
+          },
+          "response": []
+        },
+        {
+          "name": "Devolução do anual cancelado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('devolve R$ 640,00', () => pm.expect(corpo.data.refund_cents).to.eql(64000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/simulacoes/devolucao-anual",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "simulacoes",
+                "devolucao-anual"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"total_cents\": 120000,\n  \"start_date\": \"2027-01-10\",\n  \"cancel_date\": \"2027-04-20\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "R$ 1.200,00 cancelado no 4º mês: saldo 800 − multa 160 = devolve **R$ 640,00**. `first_purchase` e `fee_bps` são opcionais."
+          },
+          "response": []
+        },
+        {
+          "name": "Quando o reajuste vale para quem já assina",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('vale em 10/04', () => pm.expect(corpo.data.effective_date).to.eql('2027-04-10'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/simulacoes/reajuste",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "simulacoes",
+                "reajuste"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"publication_date\": \"2027-03-01\",\n  \"subscription_start\": \"2027-01-10\",\n  \"cycle\": \"monthly\",\n  \"notice_days\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Publicado em 1/3 com 30 dias de aviso: quem renova todo dia 10 muda em **10/04**."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Tramo → admin: cliente e link de gestão (assinadas)",
+      "description": "Estas rotas são chamadas pelo **servidor do Tramo**, não por uma pessoa. A pasta calcula a assinatura sozinha (script em *Pre-request*): HMAC-SHA256 em hexadecimal de `timestamp + \".\" + corpo`, com os cabeçalhos `X-App-Key`, `X-Timestamp` e `X-Signature`.\n\nPrecisa de `integration_key` e `integration_secret` no ambiente (iguais a `APP_INTEGRATION__APP_KEY` e `APP_INTEGRATION__SECRET` do servidor). Sem eles a API responde `503 INTEGRATION-OFF`.\n\nO corpo precisa ficar em **uma linha só**: a assinatura vale para o texto exato que sai. O mesmo pedido assinado não pode ser repetido (`401 INTEGRATION-REPLAY`); cada envio gera uma assinatura nova.\n\nO escritório de teste (`office_id` e `office_cnpj`) nasce na primeira vez e vale até o item \"14. Terminar\".",
+      "item": [
+        {
+          "name": "Criar ou atualizar o cliente (escritório)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('devolveu o escritório', () => pm.expect(corpo.data.tramo_office_id).to.eql(pm.collectionVariables.get('office_id')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/clientes",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"tramo_office_id\":\"{{office_id}}\",\"office_name\":\"Ateliê Exemplo (Postman)\",\"owner_name\":\"Dona Exemplo\",\"owner_email\":\"dona.exemplo@exemplo.test\",\"document\":\"{{office_cnpj}}\",\"phone\":\"11999990000\",\"address\":{\"street\":\"Rua A\",\"number\":\"10\",\"city\":\"Sao Paulo\",\"state\":\"SP\",\"zip\":\"01000000\"}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "O Tramo chama quando um escritório nasce. Repetir com o mesmo `tramo_office_id` atualiza os dados. `document` é CPF ou CNPJ válido; `trial_ends_at` (opcional) é o fim do teste grátis."
+          },
+          "response": []
+        },
+        {
+          "name": "Pedir o link de gestão do Sócio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "pm.test('devolveu o code de 64 caracteres', () => pm.expect(corpo.data.code).to.match(/^[0-9a-f]{64}$/));",
+                  "pm.collectionVariables.set('link_code', corpo.data.code);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sessoes-gestao",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sessoes-gestao"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"tramo_office_id\":\"{{office_id}}\",\"user_name\":\"Sócio Exemplo\",\"user_email\":\"socio.exemplo@exemplo.test\",\"active_users\":3,\"storage_gb_used\":1.5}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Devolve um `code` de uso único (vale 5 minutos) e a `url` da tela de gestão do front. O front troca o código por um token (pasta 7). `active_users` e `storage_gb_used` dizem se a equipe atual cabe no plano."
+          },
+          "response": []
+        }
+      ],
+      "auth": {
+        "type": "noauth"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Assina o pedido como o servidor do Tramo: HMAC-SHA256 (hex) de  timestamp + \".\" + corpo cru.",
+              "const cripto = require('crypto-js');",
+              "const chave = pm.variables.get('integration_key');",
+              "const segredo = pm.variables.get('integration_secret');",
+              "if (!chave || !segredo) {",
+              "  throw new Error('Preencha integration_key e integration_secret no ambiente (os mesmos valores de APP_INTEGRATION__APP_KEY e APP_INTEGRATION__SECRET do servidor).');",
+              "}",
+              "// escritório de teste: o mesmo id e o mesmo CNPJ em toda a coleção, até o item \"Terminar\"",
+              "if (!pm.collectionVariables.get('office_id')) pm.collectionVariables.set('office_id', pm.variables.replaceIn('{{$guid}}'));",
+              "if (!pm.collectionVariables.get('office_cnpj')) {",
+              "  const d = Array.from({ length: 12 }, () => Math.floor(Math.random() * 10));",
+              "  d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 1;",
+              "  const dv = (a) => {",
+              "    const w = a.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];",
+              "    const s = a.reduce((x, v, i) => x + v * w[i], 0) % 11;",
+              "    return s < 2 ? 0 : 11 - s;",
+              "  };",
+              "  d.push(dv(d)); d.push(dv(d));",
+              "  pm.collectionVariables.set('office_cnpj', d.join(''));",
+              "}",
+              "const corpo = (pm.request.body && pm.request.body.raw) ? pm.variables.replaceIn(pm.request.body.raw) : '';",
+              "const ts = String(Math.floor(Date.now() / 1000));",
+              "const assinatura = cripto.HmacSHA256(ts + '.' + corpo, segredo).toString(cripto.enc.Hex);",
+              "pm.request.headers.upsert({ key: 'X-App-Key', value: chave });",
+              "pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });",
+              "pm.request.headers.upsert({ key: 'X-Signature', value: assinatura });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Sócio: sessão e contratação (gestão)",
+      "description": "O que a **tela de gestão** do Tramo faz em nome do Sócio. Troque o `code` (pasta 6) por um token: ele vai em `gestao_token` e vale nas demais rotas desta pasta (e nas de \"Sócio\" das outras).\n\nO `code` vale **uma vez só** e 5 minutos: se vencer, repita \"Pedir o link de gestão\" na pasta 6.",
+      "item": [
+        {
+          "name": "Trocar o code pela sessão do Sócio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "pm.test('devolveu o token de gestão', () => pm.expect(corpo.data.token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('gestao_token', corpo.data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/sessao",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "sessao"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{link_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "`401 LINK-INVALID` se o código já foi usado, venceu ou não existe. O token vale 120 minutos."
+          },
+          "response": []
+        },
+        {
+          "name": "Catálogo: planos à venda e se a equipe cabe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('o plano de exemplo está à venda', () => pm.expect(corpo.data.plans.map((p) => p.code)).to.include(pm.collectionVariables.get('plan_code')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/catalogo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "catalogo"
+              ]
+            },
+            "description": "Cada plano traz preços, parcelas do anual e `fits_team` (a equipe atual cabe)."
+          },
+          "response": []
+        },
+        {
+          "name": "Minha assinatura (antes de contratar: vazia)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('ainda não há assinatura', () => pm.expect(corpo.data).to.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/assinatura",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "assinatura"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Contratar (mensal, Pix)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "pm.test('devolveu a fatura', () => pm.expect(corpo.data.invoice.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('invoice_id', corpo.data.invoice.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/contratar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "contratar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_code\": \"{{plan_code}}\",\n  \"cycle\": \"monthly\",\n  \"payment_method\": \"pix\",\n  \"accept_terms\": true,\n  \"terms_version\": \"termos-2026-12\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cria a assinatura (`pending`), a primeira fatura e o link de pagamento. `cycle`: monthly ou annual. `payment_method`: card, pix ou boleto. `installments` só no anual parcelado no cartão. Erros: `409 ALREADY-SUBSCRIBED`, `422 TERMS-REQUIRED`, `422 TEAM-TOO-BIG`, `502 PROVIDER-ERROR` (a contratação fica salva: peça o link de novo)."
+          },
+          "response": []
+        },
+        {
+          "name": "Minha assinatura",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('está pendente de pagamento', () => pm.expect(corpo.data.status).to.eql('pending'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/assinatura",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "assinatura"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Minhas cobranças",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/cobrancas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "cobrancas"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Gerar ou reaproveitar o link de pagamento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/cobrancas/{{invoice_id}}/pagar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "cobrancas",
+                "{{invoice_id}}",
+                "pagar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Reaproveita o link ainda válido. Fatura vencida traz multa e juros do dia. `409 INVOICE-CLOSED` se a fatura já foi paga ou cancelada."
+          },
+          "response": []
+        },
+        {
+          "name": "Minhas notas fiscais",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/notas-fiscais",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "notas-fiscais"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{gestao_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "8. Pagar e avançar o tempo (simulação)",
+      "description": "Só existe fora de produção (`404` em produção). Aqui o dinheiro, o Mercado Pago, o Bling e o e-mail são de mentira.\n\nOrdem: **pagar a fatura**, ver a licença na fila, **pagar de novo** (abre uma exceção de pagamento em duplicidade, para a pasta 10), **andar o relógio** e **rodar o agendador** (nasce a fatura de renovação). Termine voltando o relógio ao de verdade.",
+      "item": [
+        {
+          "name": "Pagar a fatura (aprova e avisa)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "pm.test('o aviso aplicou o pagamento', () => pm.expect(corpo.data.notice.result).to.eql('applied'));",
+                  "pm.collectionVariables.set('payment_id', corpo.data.payment.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mercadopago/pay",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mercadopago",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"invoice_id\": \"{{invoice_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "O \"cliente\" paga: cria o pagamento aprovado no Mercado Pago simulado e manda o aviso assinado para a própria API, que ativa a assinatura. `amount_cents`, `method` e `installments` são opcionais (o valor padrão é o do link mais recente). Guarda o id do pagamento em `payment_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Minha assinatura (agora ativa)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('ficou ativa', () => pm.expect(corpo.data.status).to.eql('active'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/assinatura",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "assinatura"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gestao_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Fila de licenças deste escritório",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('tem o evento license.created', () => pm.expect(corpo.data.map((e) => e.event_type)).to.include('license.created'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/license-outbox?office={{office_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "license-outbox"
+              ],
+              "query": [
+                {
+                  "key": "office",
+                  "value": "{{office_id}}"
+                },
+                {
+                  "key": "payload",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "1 = traz o corpo do evento"
+                }
+              ]
+            },
+            "description": "Cada mudança grava um evento (`license.created`, `renewed`, `suspended`...). Sem `license_webhook.url` configurada eles ficam na fila (`waiting_url`)."
+          },
+          "response": []
+        },
+        {
+          "name": "Pagar de novo a mesma fatura (abre exceção)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('duplicidade', () => pm.expect(corpo.data.notice.result).to.eql('duplicate_payment'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mercadopago/pay",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mercadopago",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"invoice_id\": \"{{invoice_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Segundo pagamento aprovado da mesma cobrança: a API não ativa nada de novo e abre a exceção `duplicate_payment` (estornável)."
+          },
+          "response": []
+        },
+        {
+          "name": "Relógio da cobrança: ver",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/clock",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "clock"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Relógio: andar 31 dias",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// daqui a 31 dias (só na simulação): a fatura de renovação nasce 10 dias antes do vencimento",
+                  "const d = new Date(Date.now() + 31 * 24 * 3600 * 1000);",
+                  "pm.collectionVariables.set('clock_at', d.toISOString().replace(/\\.\\d+Z$/, 'Z'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('relógio simulado ligado', () => pm.expect(corpo.data.active).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/clock",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "clock"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"at\": \"{{clock_at}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "O relógio da cobrança anda para o futuro (em segundos inteiros). É assim que se testa renovação, atraso e suspensão sem esperar. A assinatura dos pedidos do Tramo continua usando o relógio de verdade. `{ \"at\": null }` volta ao normal."
+          },
+          "response": []
+        },
+        {
+          "name": "Rodar o agendador agora",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('gerou a fatura de renovação', () => pm.expect(corpo.data.renewal_invoices || (corpo.data.summary && corpo.data.summary.renewal_invoices)).to.be.at.least(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/scheduler/run",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "scheduler",
+                "run"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Uma rodada do agendador (renovar, cobrar, suspender, encerrar, notas fiscais, e-mails). `{ \"at\": \"...\" }` (opcional) move o relógio antes. `409 SCHEDULER-BUSY` se já há uma rodada."
+          },
+          "response": []
+        },
+        {
+          "name": "Minhas cobranças (a de renovação nasceu)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('há pelo menos duas faturas', () => pm.expect(corpo.data.length).to.be.at.least(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/cobrancas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "cobrancas"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gestao_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Relógio: voltar ao de verdade",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('relógio de verdade', () => pm.expect(corpo.data.active).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/clock",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "clock"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"at\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "9. Tramo → admin: ler licença, cobranças e notas (assinadas)",
+      "description": "O Tramo consulta a situação de um escritório. Sem corpo: a assinatura cobre só o timestamp. É a mesma assinatura automática da pasta 6.",
+      "item": [
+        {
+          "name": "Licença do escritório",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('licença ativa', () => pm.expect(corpo.data.license.status).to.eql('active'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/licencas/{{office_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "licencas",
+                "{{office_id}}"
+              ]
+            },
+            "description": "A licença inteira: plano, versão, situação, ciclo, validade, limites e funções. É a mesma que sai nos eventos para o Tramo."
+          },
+          "response": []
+        },
+        {
+          "name": "Cobranças do escritório",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/cobrancas/{{office_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "cobrancas",
+                "{{office_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Notas fiscais do escritório",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/notas-fiscais/{{office_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "notas-fiscais",
+                "{{office_id}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "auth": {
+        "type": "noauth"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Assina o pedido como o servidor do Tramo: HMAC-SHA256 (hex) de  timestamp + \".\" + corpo cru.",
+              "const cripto = require('crypto-js');",
+              "const chave = pm.variables.get('integration_key');",
+              "const segredo = pm.variables.get('integration_secret');",
+              "if (!chave || !segredo) {",
+              "  throw new Error('Preencha integration_key e integration_secret no ambiente (os mesmos valores de APP_INTEGRATION__APP_KEY e APP_INTEGRATION__SECRET do servidor).');",
+              "}",
+              "// escritório de teste: o mesmo id e o mesmo CNPJ em toda a coleção, até o item \"Terminar\"",
+              "if (!pm.collectionVariables.get('office_id')) pm.collectionVariables.set('office_id', pm.variables.replaceIn('{{$guid}}'));",
+              "if (!pm.collectionVariables.get('office_cnpj')) {",
+              "  const d = Array.from({ length: 12 }, () => Math.floor(Math.random() * 10));",
+              "  d[8] = 0; d[9] = 0; d[10] = 0; d[11] = 1;",
+              "  const dv = (a) => {",
+              "    const w = a.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];",
+              "    const s = a.reduce((x, v, i) => x + v * w[i], 0) % 11;",
+              "    return s < 2 ? 0 : 11 - s;",
+              "  };",
+              "  d.push(dv(d)); d.push(dv(d));",
+              "  pm.collectionVariables.set('office_cnpj', d.join(''));",
+              "}",
+              "const corpo = (pm.request.body && pm.request.body.raw) ? pm.variables.replaceIn(pm.request.body.raw) : '';",
+              "const ts = String(Math.floor(Date.now() / 1000));",
+              "const assinatura = cripto.HmacSHA256(ts + '.' + corpo, segredo).toString(cripto.enc.Hex);",
+              "pm.request.headers.upsert({ key: 'X-App-Key', value: chave });",
+              "pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });",
+              "pm.request.headers.upsert({ key: 'X-Signature', value: assinatura });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Painel: assinaturas, exceções e filas",
+      "description": "O que cai no colo de quem opera o painel. Usa o `Bearer` do login (pasta 1).",
+      "item": [
+        {
+          "name": "Assinaturas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "const minha = corpo.data.find((s) => s.tramo_office_id === pm.collectionVariables.get('office_id'));",
+                  "pm.test('a assinatura do escritório de teste está na lista', () => pm.expect(minha).to.be.an('object'));",
+                  "if (minha) pm.collectionVariables.set('subscription_id', String(minha.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/subscriptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "subscriptions"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "pending, trialing, active, past_due, suspended, canceled"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "parte do nome do escritório"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Guarda em `subscription_id` a assinatura do escritório de teste."
+          },
+          "response": []
+        },
+        {
+          "name": "Uma assinatura",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/subscriptions/{{subscription_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "subscriptions",
+                "{{subscription_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Exceções abertas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "const minha = corpo.data.find((x) => x.tramo_office_id === pm.collectionVariables.get('office_id'));",
+                  "pm.test('há uma duplicidade de pagamento deste escritório', () => pm.expect(minha && minha.kind).to.eql('duplicate_payment'));",
+                  "if (minha) pm.collectionVariables.set('exception_id', String(minha.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/exceptions?status=open",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "exceptions"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "open"
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true,
+                  "description": "duplicate_payment, amount_mismatch, chargeback, ..."
+                },
+                {
+                  "key": "limit",
+                  "value": "200",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Guarda em `exception_id` a exceção do escritório de teste (a duplicidade criada na pasta 8)."
+          },
+          "response": []
+        },
+        {
+          "name": "Estornar a exceção (devolver o dinheiro)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('exception_id')) pm.collectionVariables.set('exception_id', '0');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,404,409];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "if (pm.response.code === 200) pm.test('estorno concluído', () => pm.expect(corpo.data.refund_status).to.eql('done'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/exceptions/{{exception_id}}/refund",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "exceptions",
+                "{{exception_id}}",
+                "refund"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Só nas exceções de dinheiro (`duplicate_payment`, `amount_mismatch`, `payment_closed_invoice`, `reactivation_conflict`, `payment_reused`, `refund_failed`). Usa chave de idempotência: repetir não estorna duas vezes. `404 EXCEPTION-NOT-FOUND` se não existe; `409 EXCEPTION-CLOSED` se já foi resolvida; `422 EXCEPTION-NO-REFUND` nos tipos que não se resolvem assim."
+          },
+          "response": []
+        },
+        {
+          "name": "Resolver uma exceção (com anotação)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,404];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/exceptions/{{exception_id}}/resolve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "exceptions",
+                "{{exception_id}}",
+                "resolve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Combinei por telefone com o Sócio.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Marca como resolvida **sem mexer em dinheiro**, com uma anotação. Aqui devolve `404 EXCEPTION-NOT-FOUND` porque o estorno acima já resolveu a exceção (a mesma resposta vale para exceção que não existe). Para usar de verdade, ponha o id de uma exceção aberta em `exception_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Fila de licenças",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/license-outbox",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "license-outbox"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "pending, delivered, waiting_url, failed"
+                },
+                {
+                  "key": "office",
+                  "value": "{{office_id}}",
+                  "disabled": true
+                },
+                {
+                  "key": "payload",
+                  "value": "1",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Fila de e-mails",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/email-outbox",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "email-outbox"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Os e-mails simulados (nada sai de verdade). Um e-mail do escritório terminado em `@falha.invalid` simula \"e-mail que não saiu\"."
+          },
+          "response": []
+        },
+        {
+          "name": "Rodadas do agendador",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/scheduler/runs?limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "scheduler",
+                "runs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11. Aviso do Mercado Pago (assinado)",
+      "description": "O Mercado Pago avisa que um pagamento mudou. O aviso **só diz que algo mudou**: a API consulta o pagamento no provedor e decide pelo que vê.\n\nPrecisa de `mp_webhook_secret` no ambiente (igual a `APP_MERCADOPAGO__WEBHOOK_SECRET` do servidor) e de um `payment_id` (vem de \"Pagar a fatura\", na pasta 8). A assinatura é calculada sozinha.",
+      "item": [
+        {
+          "name": "Avisar que o pagamento mudou",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Assina o aviso como o Mercado Pago: x-signature = ts=<segundos>,v1=<HMAC-SHA256 hex de \"id:<data.id>;request-id:<x-request-id>;ts:<ts>;\">",
+                  "const cripto = require('crypto-js');",
+                  "const segredo = pm.variables.get('mp_webhook_secret');",
+                  "if (!segredo) throw new Error('Preencha mp_webhook_secret no ambiente (o mesmo valor de APP_MERCADOPAGO__WEBHOOK_SECRET do servidor).');",
+                  "const id = String(pm.variables.get('payment_id') || '').toLowerCase();",
+                  "if (!id) throw new Error('payment_id está vazio: rode antes \"Pagar a fatura\" (pasta 8) ou \"Criar pagamento aprovado\" (pasta 13).');",
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const rid = cripto.lib.WordArray.random(8).toString();",
+                  "const v1 = cripto.HmacSHA256('id:' + id + ';request-id:' + rid + ';ts:' + ts + ';', segredo).toString(cripto.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'x-signature', value: 'ts=' + ts + ',v1=' + v1 });",
+                  "pm.request.headers.upsert({ key: 'x-request-id', value: rid });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "pm.test('o pagamento já estava aplicado', () => pm.expect(corpo.data.result).to.eql('already_applied'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/webhooks/mercadopago?data.id={{payment_id}}&type=payment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "webhooks",
+                "mercadopago"
+              ],
+              "query": [
+                {
+                  "key": "data.id",
+                  "value": "{{payment_id}}"
+                },
+                {
+                  "key": "type",
+                  "value": "payment"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\":\"payment\",\"action\":\"payment.updated\",\"data\":{\"id\":\"{{payment_id}}\"}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Responde `200` com o `result`: applied, already_applied, pending, failure_recorded, duplicate_payment, amount_mismatch, payment_closed_invoice, payment_reused, reactivation_conflict, chargeback, external_refund, unknown_reference, payment_not_found, type_not_handled ou ignored. Assinatura errada: `401 SIGNATURE`; segredo não configurado: `503 NOT-CONFIGURED`. Todo aviso fica registrado."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "12. Sócio: cancelar",
+      "description": "Dentro dos 7 dias da primeira compra o Sócio desiste: a API devolve tudo e encerra na hora. Depois disso, o mensal cancela no fim do período pago (sem devolução) e o anual devolve o saldo dos meses não iniciados menos a multa de 20%.",
+      "item": [
+        {
+          "name": "Prévia do cancelamento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/cancelamento",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "cancelamento"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gestao_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "O que acontece e quanto volta, sem cancelar."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancelar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/cancelar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "cancelar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gestao_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "**Cancela de verdade** (na simulação, sem efeito fora dela). `404 NO-SUBSCRIPTION` se o escritório não tem assinatura."
+          },
+          "response": []
+        },
+        {
+          "name": "Minha assinatura (depois de cancelar)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/gestao/assinatura",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "gestao",
+                "assinatura"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gestao_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13. Extras da simulação (pagamentos soltos e defeitos do provedor)",
+      "description": "Para testar casos que o roteiro não cobre. O roteiro completo passa por aqui sem mudar nada (cada \"ligar\" vem seguido do \"desligar\").\n\nOs defeitos valem para a **próxima chamada** ao provedor (`uses`): `bling` (nota fiscal), `refund` (estorno) e `checkout` (link de pagamento). `mode`: `fail` (erro) ou `lose` (a resposta se perde). `mode` vazio desliga.",
+      "item": [
+        {
+          "name": "Pagamentos do simulador",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mercadopago/payments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mercadopago",
+                "payments"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Criar pagamento aprovado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "const p = corpo.data.payment || corpo.data;",
+                  "pm.test('devolveu o id do pagamento', () => pm.expect(p.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('payment_id', p.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mercadopago/payments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mercadopago",
+                "payments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reference\": \"{{invoice_id}}\",\n  \"amount_cents\": 9900,\n  \"method\": \"pix\",\n  \"status\": \"approved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cria ou muda um pagamento no simulador **sem avisar** a API. `status`: approved, pending, rejected, charged_back... `reference` é o id da fatura. Para mudar um que já existe, mande também `id`. Guarda o id em `payment_id` (use na pasta 11)."
+          },
+          "response": []
+        },
+        {
+          "name": "Avisar a API do pagamento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,201];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mercadopago/notify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mercadopago",
+                "notify"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_id\": \"{{payment_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "O simulador manda o aviso assinado para a própria API (o caminho do Mercado Pago de verdade). Diferente da pasta 11, quem assina é o servidor."
+          },
+          "response": []
+        },
+        {
+          "name": "Defeito: o próximo estorno falha (ligar)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mode",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mode"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"refund\",\n  \"mode\": \"fail\",\n  \"uses\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "O próximo estorno falha e abre a exceção `refund_failed` (estornável de novo, sem estornar duas vezes). Rode \"desligar\" logo depois se não usar."
+          },
+          "response": []
+        },
+        {
+          "name": "Defeito: desligar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/sim/mode",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "sim",
+                "mode"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"refund\",\n  \"mode\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "14. Terminar",
+      "description": "Tira o plano e o pacote de exemplo da venda, sai e zera as variáveis do roteiro para a próxima volta.",
+      "item": [
+        {
+          "name": "Tirar o plano de exemplo da venda",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,404];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{plan_code}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{plan_code}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"on_sale\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Planos publicados não se apagam: só saem da venda."
+          },
+          "response": []
+        },
+        {
+          "name": "Tirar o pacote de exemplo da venda",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('pack_code')) pm.collectionVariables.set('pack_code', 'sem-pacote');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,404];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/plans/{{pack_code}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "plans",
+                "{{pack_code}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"on_sale\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Trocar a própria senha (só com new_password preenchido)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200,400,422];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/auth/password",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "auth",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"{{new_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "**Troca de verdade.** Preencha `new_password` no ambiente antes (12 a 128 caracteres, com minúscula, maiúscula, número e símbolo). As outras sessões do usuário caem. Sem `new_password` a API recusa (400/422) e nada muda. Depois de trocar, atualize `password` no ambiente."
+          },
+          "response": []
+        },
+        {
+          "name": "Sair (encerra o token do painel)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esperados = [200];",
+                  "pm.test('status ' + esperados.join(' ou '), () => pm.expect(esperados).to.include(pm.response.code));",
+                  "let corpo = null;",
+                  "try { corpo = pm.response.json(); } catch (e) { corpo = null; }",
+                  "pm.test('resposta no formato da API (success)', () => pm.expect(corpo && typeof corpo.success === 'boolean').to.be.true);",
+                  "",
+                  "['token', 'plan_code', 'pack_code', 'office_id', 'office_cnpj', 'link_code', 'gestao_token', 'invoice_id', 'payment_id', 'exception_id', 'subscription_id', 'clock_at']",
+                  "  .forEach((k) => pm.collectionVariables.unset(k));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin-api/v1/auth/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin-api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Encerra o token e zera as variáveis do roteiro (plano, escritório, fatura, tokens)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

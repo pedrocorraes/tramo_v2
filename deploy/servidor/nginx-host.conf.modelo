@@ -1,0 +1,55 @@
+# nginx do HOST para um ambiente do Tramo. O app de deploy (aba Servidor > "Configurar nginx") troca os marcadores
+# __AMBIENTE__, __DOMINIO__, __WEB_PORT__ e __MAILPIT_PORT__ e grava em /etc/nginx/sites-available/tramo-__AMBIENTE__.
+# Depois o certbot (--nginx) acrescenta o TLS e o redirecionamento de http para https neste mesmo arquivo.
+#
+# O que fica aqui: TLS, HSTS, o IP real do visitante e o limite por IP nas rotas de autenticacao.
+# O que fica no container "web": o front, a CSP e o repasse de /api/ para a API.
+# A zona tramo_auth do limit_req esta em /etc/nginx/conf.d/tramo-limites.conf (nginx-limites.conf).
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __DOMINIO__;
+
+    server_tokens off;
+    client_max_body_size 30m;
+
+    # So vale quando a pagina chega por https (o certbot liga); o navegador ignora em http.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # O IP que a API ve e o que ESTE nginx escreve: nunca repassar o X-Forwarded-For que veio do visitante,
+    # senao qualquer um escolhe o proprio IP e o limite por IP deixa de valer.
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-For   $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+
+    # Login, cadastro, esqueci a senha...: limite por IP antes de chegar na API (que tambem limita).
+    location /api/v1/auth/ {
+        limit_req zone=tramo_auth burst=20 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:__WEB_PORT__;
+    }
+
+    # Login da API administrativa: o mesmo limite por IP (a API tambem limita: 5 tentativas em 5 minutos por IP).
+    location /admin-api/v1/auth/ {
+        limit_req zone=tramo_auth burst=20 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:__WEB_PORT__;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:__WEB_PORT__;
+    }
+
+    # __MAILPIT_INICIO__ (so homologacao; o app tira este bloco na producao)
+    location /mailpit/ {
+        proxy_pass http://127.0.0.1:__MAILPIT_PORT__;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+    # __MAILPIT_FIM__
+}

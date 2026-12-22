@@ -1,0 +1,283 @@
+unit AdminManageControllerU;
+
+// Tela de gestao da assinatura, usada pelo Socio do escritorio. O navegador chega com o codigo de uso unico que o servidor
+// do Tramo pediu em POST /sessoes-gestao, troca por uma sessao (POST /gestao/sessao) e usa o token nas demais rotas.
+// O escritorio vem SEMPRE da sessao: nenhuma rota aceita escritorio no corpo ou na rota, entao um Socio nao enxerga
+// nem mexe na assinatura de outro.
+
+interface
+
+uses
+  MVCFramework,
+  MVCFramework.Commons,
+  MVCFramework.Swagger.Commons,
+  AdminBillingU,
+  AdminControllerU,
+  AdminSwaggerU;
+
+type
+  [MVCPath('/admin-api/v1/gestao')]
+  TAdminManageController = class(TAdminBaseController)
+  private
+    function Session: TMgmtSession;
+  public
+    [MVCPath('/sessao')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Troca o c'#$00F3'digo de uso '#$00FA'nico (vindo do link) por uma sess'#$00E3'o. O c'#$00F3'digo vale uma vez s'#$00F3' e poucos minutos. Devolve o token (Bearer) e os dados do escrit'#$00F3'rio.', 'manageExchange')]
+    [MVCSwagParam(plBody, 'body', 'O c'#$00F3'digo do link', TManagementCodeBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'data: token, expires_at, office, user, team')]
+    [MVCSwagResponses(401, 'Link inv'#$00E1'lido, usado ou vencido (LINK-INVALID)', TAdminErrorResponse)]
+    procedure Exchange;
+
+    [MVCPath('/catalogo')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Planos '#$00E0' venda com a vers'#$00E3'o e o pre'#$00E7'o de hoje, parcelas do anual e se a equipe atual cabe em cada plano.', 'manageCatalog')]
+    [MVCSwagResponses(200, 'Planos e formas de pagar')]
+    procedure Catalog;
+
+    [MVCPath('/assinatura')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'A assinatura do escrit'#$00F3'rio (null se nunca contratou): plano, valor, pr'#$00F3'xima cobran'#$00E7'a, troca de plano agendada e a cobran'#$00E7'a em aberto.', 'manageSubscription')]
+    [MVCSwagResponses(200, 'Assinatura ou null')]
+    procedure Subscription;
+
+    [MVCPath('/cupom')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Confere um cupom para o plano e o ciclo escolhidos e mostra o desconto, sem gravar nada: pre'#$00E7'o, desconto, valor da primeira cobran'#$00E7'a, por quantas cobran'#$00E7'as vale e, no anual, as parcelas sobre o valor com desconto.', 'manageCouponCheck')]
+    [MVCSwagParam(plBody, 'body', 'C'#$00F3'digo, plano e ciclo', TCouponCheckBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'data: code, kind, percent ou amount_cents, duration, duration_charges, price_cents, discount_cents, first_charge_cents, installments')]
+    [MVCSwagResponses(422, 'Cupom n'#$00E3'o serve (COUPON-NOT-FOUND, COUPON-INACTIVE, COUPON-NOT-YET, COUPON-EXPIRED, COUPON-EXHAUSTED, COUPON-ALREADY-USED, COUPON-NOT-FOR-PLAN, COUPON-NOT-FOR-CYCLE)', TAdminErrorResponse)]
+    procedure CouponCheck;
+
+    [MVCPath('/contratar')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Contrata um plano. Registra o aceite dos Termos de Uso (vers'#$00E3'o, data, IP e navegador), cria a assinatura e a primeira cobran'#$00E7'a e devolve o link de pagamento.', 'manageContract')]
+    [MVCSwagParam(plBody, 'body', 'Plano, ciclo, forma de pagar e aceite dos termos', TContractBody, ptNotDefined, True)]
+    [MVCSwagResponses(201, 'data: subscription, invoice, checkout')]
+    [MVCSwagResponses(409, 'J'#$00E1' tem assinatura (ALREADY-SUBSCRIBED)', TAdminErrorResponse)]
+    [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-CONTRACT, TERMS-REQUIRED, USERS-OVER-LIMIT) ou cupom que n'#$00E3'o serve (COUPON-...)', TAdminErrorResponse)]
+    procedure Contract;
+
+    [MVCPath('/cobrancas')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Hist'#$00F3'rico de cobran'#$00E7'as do escrit'#$00F3'rio.', 'manageInvoices')]
+    [MVCSwagResponses(200, 'Lista de cobran'#$00E7'as')]
+    procedure Invoices;
+
+    [MVCPath('/cobrancas/($id)/pagar')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Gera (ou reaproveita) o link de pagamento de uma cobran'#$00E7'a em aberto. Se estiver vencida, o valor j'#$00E1' traz multa e juros do dia.', 'managePay')]
+    [MVCSwagParam(plPath, 'id', 'Identificador da cobran'#$00E7'a (UUID)', ptString, True)]
+    [MVCSwagResponses(200, 'data: checkout (link, Pix, boleto), valores')]
+    [MVCSwagResponses(404, 'Cobran'#$00E7'a n'#$00E3'o encontrada (INVOICE-NOT-FOUND)', TAdminErrorResponse)]
+    procedure PayInvoice;
+
+    [MVCPath('/notas-fiscais')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Notas fiscais do escrit'#$00F3'rio.', 'manageTaxInvoices')]
+    [MVCSwagResponses(200, 'Lista de notas')]
+    procedure TaxInvoices;
+
+    [MVCPath('/cancelamento')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Pr'#$00E9'via do cancelamento, sem gravar nada: o que acontece (desist'#$00EA'ncia, fim do per'#$00ED'odo ou devolu'#$00E7''#$00E3'o do anual), at'#$00E9' quando vale e quanto volta.', 'manageCancelPreview')]
+    [MVCSwagResponses(200, 'A pr'#$00E9'via')]
+    procedure CancelPreview;
+
+    [MVCPath('/cancelar')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Cancela a assinatura conforme a pr'#$00E9'via. Quem cancela fica registrado.', 'manageCancel')]
+    [MVCSwagResponses(200, 'O que foi feito')]
+    [MVCSwagResponses(404, 'Sem assinatura para cancelar (NO-SUBSCRIPTION)', TAdminErrorResponse)]
+    procedure Cancel;
+  end;
+
+implementation
+
+uses
+  System.SysUtils,
+  System.JSON,
+  AdminClockU,
+  AdminPaymentU,
+  AdminProviderU,
+  AdminUtilU;
+
+procedure RequireBilling;
+begin
+  if not BillingAvailable then
+    raise EAdminHttp.Create(503, 'BILLING-OFF', Pt('A cobran'#$00E7'a n'#$00E3'o est'#$00E1' ligada neste ambiente.'));
+end;
+
+function TAdminManageController.Session: TMgmtSession;
+var
+  LHeader: string;
+begin
+  RequireBilling;
+  LHeader := Context.Request.Headers['Authorization'];
+  if not LHeader.StartsWith('Bearer ', True) then
+    raise EAdminHttp.Create(401, 'SESSION', Pt('Entre novamente.'));
+  if not ManagementSession(Trim(Copy(LHeader, 8, MaxInt)), Result) then
+    raise EAdminHttp.Create(401, 'SESSION', Pt('Entre novamente.'));
+  { so o escritorio vai para a linha de acesso (nunca o token) }
+  Context.Data['admin_user'] := 'socio:' + Copy(Result.OfficeId, 1, 8);
+end;
+
+{ Quem esta agindo, para o historico: nome e e-mail que o Tramo informou ao abrir a sessao. }
+function ActorOf(const ASession: TMgmtSession): string;
+begin
+  Result := Trim(ASession.UserName);
+  if ASession.UserEmail <> '' then
+    Result := Trim(Result + ' <' + ASession.UserEmail + '>');
+  if Result = '' then
+    Result := 'socio';
+  Result := Copy(Result, 1, 200);
+end;
+
+procedure TAdminManageController.Exchange;
+var
+  LBody, LData: TJSONObject;
+  LCode: string;
+begin
+  LBody := nil;
+  try
+    try
+      RequireBilling;
+      LBody := ReadBody;
+      LCode := Trim(JStr(LBody, 'code'));
+      if (Length(LCode) < 32) or (Length(LCode) > 128) then
+        raise EAdminHttp.Create(401, 'LINK-INVALID', Pt('Link inv'#$00E1'lido ou vencido. Pe'#$00E7'a outro pelo Tramo.'));
+      LData := ExchangeManagementCode(LCode, ClientIp);
+      RenderOk(LData);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminManageController.Catalog;
+begin
+  try
+    RenderDataText(200, ManagementCatalogJson(Session));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminManageController.Subscription;
+begin
+  try
+    RenderDataText(200, SubscriptionSummaryJson(Session.CustomerId));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminManageController.CouponCheck;
+var
+  LBody: TJSONObject;
+  LSession: TMgmtSession;
+begin
+  LBody := nil;
+  try
+    try
+      LSession := Session;
+      LBody := ReadBody;
+      RenderOk(PreviewCoupon(LSession, LBody));
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminManageController.Contract;
+var
+  LBody, LData: TJSONObject;
+  LSession: TMgmtSession;
+begin
+  LBody := nil;
+  try
+    try
+      LSession := Session;
+      LBody := ReadBody;
+      LData := ContractPlan(LSession, LBody, ClientIp, Copy(Context.Request.Headers['User-Agent'], 1, 300));
+      RenderCreated(LData);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminManageController.Invoices;
+begin
+  try
+    RenderDataText(200, InvoicesJson(Session.CustomerId));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminManageController.PayInvoice;
+var
+  LSession: TMgmtSession;
+  LId: string;
+  LData: TJSONObject;
+begin
+  try
+    LSession := Session;
+    LId := NormalizeUuid(Context.Request.Params['id']);
+    if LId = '' then
+      raise EAdminHttp.Create(404, 'INVOICE-NOT-FOUND', Pt('Cobran'#$00E7'a n'#$00E3'o encontrada.'));
+    LData := CreateInvoiceCheckout(LSession.CustomerId, LId, BillingNowUtc);
+    RenderOk(LData);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminManageController.TaxInvoices;
+begin
+  try
+    RenderDataText(200, TaxInvoicesJson(Session.CustomerId));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminManageController.CancelPreview;
+begin
+  try
+    RenderOk(CancellationPreviewJson(Session.CustomerId, BillingNowUtc));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminManageController.Cancel;
+var
+  LSession: TMgmtSession;
+begin
+  try
+    LSession := Session;
+    RenderOk(CancelSubscription(LSession.CustomerId, ActorOf(LSession), BillingNowUtc));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+end.

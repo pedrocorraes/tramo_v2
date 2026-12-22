@@ -1,0 +1,89 @@
+import { lazy, Suspense } from 'react';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
+import { RequireAuth } from './components/RequireAuth';
+import { Esqueleto } from './components/Estados';
+import { AuthProvider } from './lib/auth';
+
+// cada tela é carregada só quando se entra nela
+const Login = lazy(() => import('./pages/Login'));
+const Plans = lazy(() => import('./pages/Plans'));
+const PlanDetail = lazy(() => import('./pages/PlanDetail'));
+const PlanEdit = lazy(() => import('./pages/PlanEdit'));
+const PlanNew = lazy(() => import('./pages/PlanNew'));
+const PlanSetup = lazy(() => import('./pages/PlanSetup'));
+const Subscriptions = lazy(() => import('./pages/Subscriptions'));
+const SubscriptionDetail = lazy(() => import('./pages/SubscriptionDetail'));
+const TestGuide = lazy(() => import('./pages/TestGuide'));
+const Coupons = lazy(() => import('./pages/Coupons'));
+const Users = lazy(() => import('./pages/Users'));
+const CouponDetail = lazy(() => import('./pages/CouponDetail'));
+const Exceptions = lazy(() => import('./pages/Exceptions'));
+const Integrations = lazy(() => import('./pages/Integrations'));
+const IntegrationDetail = lazy(() => import('./pages/IntegrationDetail'));
+const EmailTemplates = lazy(() => import('./pages/EmailTemplates'));
+const EmailTemplateEdit = lazy(() => import('./pages/EmailTemplateEdit'));
+const Audit = lazy(() => import('./pages/Audit'));
+const Settings = lazy(() => import('./pages/Settings'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+
+function Carregando() {
+  return (
+    <div className="space-y-4 p-8" aria-busy="true" aria-label="Carregando">
+      <Esqueleto className="h-6 w-40" />
+      <Esqueleto className="h-24 w-full max-w-xl" />
+    </div>
+  );
+}
+
+function Raiz() {
+  return (
+    <AuthProvider>
+      <Suspense fallback={<Carregando />}>
+        <Outlet />
+      </Suspense>
+    </AuthProvider>
+  );
+}
+
+// Roteador "de dados" (e não o <BrowserRouter>) porque só ele deixa perguntar antes de sair de uma tela com alterações
+// sem salvar (useBlocker, usado no editor de plano).
+const roteador = createBrowserRouter([
+  {
+    element: <Raiz />,
+    children: [
+      { path: '/entrar', element: <Login /> },
+      {
+        element: <RequireAuth />,
+        children: [
+          { index: true, element: <Navigate to="/planos" replace /> },
+          { path: '/planos', element: <Plans /> },
+          { path: '/planos/novo', element: <PlanNew /> },
+          { path: '/planos/:code', element: <PlanDetail /> },
+          { path: '/planos/:code/editar', element: <PlanEdit /> },
+          { path: '/planos/:code/cadastro', element: <PlanSetup /> },
+          { path: '/assinaturas', element: <Subscriptions /> },
+          { path: '/assinaturas/:id', element: <SubscriptionDetail /> },
+          { path: '/testes', element: <TestGuide /> },
+          { path: '/cupons', element: <Coupons /> },
+          { path: '/usuarios', element: <Users /> },
+          { path: '/cupons/:id', element: <CouponDetail /> },
+          { path: '/financeiro', element: <Exceptions /> },
+          // endereço antigo (antes de 21/12/2026 a tela se chamava Pendências)
+          { path: '/pendencias', element: <Navigate to="/financeiro" replace /> },
+          { path: '/integracoes', element: <Integrations /> },
+          { path: '/integracoes/:provider', element: <IntegrationDetail /> },
+          { path: '/emails', element: <EmailTemplates /> },
+          { path: '/emails/:kind', element: <EmailTemplateEdit /> },
+          { path: '/auditoria', element: <Audit /> },
+          { path: '/configuracoes', element: <Settings /> },
+          { path: '*', element: <NotFound /> },
+        ],
+      },
+    ],
+  },
+  // na VPS o painel mora em /painel/ (vite.config.ts, base); no desenvolvimento, na raiz
+], { basename: import.meta.env.BASE_URL.replace(/\/$/, '') || undefined });
+
+export default function App() {
+  return <RouterProvider router={roteador} />;
+}

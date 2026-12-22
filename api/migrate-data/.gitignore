@@ -1,0 +1,6 @@
+# Dados reais, hashes de senha e arquivos de clientes: nunca versionar.
+out/
+.stage/
+rehearsal/out/
+rehearsal/.stage/
+rehearsal/.sim/

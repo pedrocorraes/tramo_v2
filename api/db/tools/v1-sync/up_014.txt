@@ -1,0 +1,87 @@
+tabela nova: ajuda_respostas
+tabela nova: _seed_traco_vivo
+tabela nova: backup_templates_json
+coluna nova: briefings.continued_from uuid
+coluna nova: briefings.continued_from_project_name text
+tabela nova: extracao_matriz
+coluna nova: profiles.pode_corrigir_ponto boolean
+coluna nova: transaction_categories.socio_profile_id uuid
+tabela nova: transaction_category_dre_periods
+tabela nova: work_shift_changes
+constraint nova: ajuda_respostas.ajuda_respostas_artigo_check CHECK (((char_length(artigo) <= 80) AND (artigo ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)))
+constraint nova: ajuda_respostas.ajuda_respostas_observacao_check CHECK (((observacao IS NULL) OR ((char_length(observacao) >= 1) AND (char_length(observacao) <= 1000))))
+constraint nova: ajuda_respostas.ajuda_respostas_office_id_fkey FOREIGN KEY (office_id) REFERENCES offices(id) ON DELETE CASCADE
+constraint nova: ajuda_respostas.ajuda_respostas_pkey PRIMARY KEY (id)
+constraint nova: ajuda_respostas.ajuda_respostas_uma_por_pessoa_key UNIQUE (user_id, artigo)
+constraint nova: ajuda_respostas.ajuda_respostas_user_id_fkey FOREIGN KEY (user_id) REFERENCES profiles(id) ON UPDATE CASCADE ON DELETE SET NULL
+constraint nova: ajuda_respostas.ajuda_respostas_versao_check CHECK (((versao_artigo IS NULL) OR ((char_length(versao_artigo) >= 1) AND (char_length(versao_artigo) <= 40))))
+constraint nova: _seed_traco_vivo._seed_traco_vivo_pkey PRIMARY KEY (key)
+constraint nova: briefings.briefings_continued_from_fkey FOREIGN KEY (continued_from) REFERENCES briefings(id) ON DELETE SET NULL
+constraint nova: transaction_categories.transaction_categories_socio_profile_id_fkey FOREIGN KEY (socio_profile_id) REFERENCES profiles(id) ON UPDATE CASCADE
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_category_id_fkey FOREIGN KEY (category_id) REFERENCES transaction_categories(id) ON DELETE CASCADE
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_created_by_fkey FOREIGN KEY (created_by) REFERENCES profiles(id) ON UPDATE CASCADE ON DELETE SET NULL
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_dia_key UNIQUE (category_id, vale_a_partir_de)
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_linha_check CHECK (((dre_group IS NULL) OR (dre_group = 'remuneracao_socios'::text)))
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_motivo_check CHECK ((motivo = ANY (ARRAY['linha_inicial'::text, 'troca'::text])))
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_office_id_fkey FOREIGN KEY (office_id) REFERENCES offices(id) ON DELETE CASCADE
+constraint nova: transaction_category_dre_periods.transaction_category_dre_periods_pkey PRIMARY KEY (id)
+constraint nova: work_shift_changes.work_shift_changes_action_check CHECK ((action = ANY (ARRAY['incluir'::text, 'alterar'::text, 'apagar'::text])))
+constraint nova: work_shift_changes.work_shift_changes_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES profiles(id) ON UPDATE CASCADE ON DELETE SET NULL
+constraint nova: work_shift_changes.work_shift_changes_office_id_fkey FOREIGN KEY (office_id) REFERENCES offices(id) ON DELETE CASCADE
+constraint nova: work_shift_changes.work_shift_changes_pkey PRIMARY KEY (id)
+constraint nova: work_shift_changes.work_shift_changes_shift_user_id_fkey FOREIGN KEY (shift_user_id) REFERENCES profiles(id) ON UPDATE CASCADE ON DELETE CASCADE
+índice novo: idx_ajuda_respostas_artigo
+índice novo: idx_ajuda_respostas_office
+índice novo: idx_briefings_continued_from
+índice novo: uq_transaction_categories_socio
+índice novo: idx_transaction_category_dre_periods_office
+índice novo: idx_work_shift_changes_pessoa
+função nova: ajuda_minha_resposta(p_artigo text)
+função nova: ajuda_responder(p_artigo text, p_util boolean, p_observacao text, p_versao text)
+função nova: caller_pode_corrigir_ponto()
+função nova: dre_linha_trocar(p_categoria uuid, p_nova text, p_com_historico boolean)
+função nova: fn_aporte_sem_projeto()
+função nova: continue_briefing(p_source_briefing uuid, p_target_project uuid)
+função nova: dia_em_brasilia(p_instante timestamp with time zone)
+função nova: dre_group_na_data(p_categoria uuid, p_data date)
+função nova: fn_office_admin_keys_socio_dre()
+função nova: ensure_socio_aporte(p_root uuid, p_profile uuid)
+função nova: excluir_convite(p_convite uuid, p_novo_responsavel uuid)
+função muda: fn_auto_create_team_finance_category()
+função nova: fn_guard_aportes_socios()
+função muda: fn_offices_seed_default_categories()
+função nova: fn_profiles_aporte_nome()
+função nova: fn_profiles_convite_apagado()
+função nova: fn_profiles_ponto_off()
+função nova: fn_profiles_socio_dre()
+função nova: fn_profiles_socio_dre_reativado()
+função nova: fn_transaction_categories_dre_historico()
+função muda: fn_protect_team_categories()
+função nova: fn_work_shifts_log_delete()
+função nova: fn_task_time_logs_convite()
+função muda: guard_office_admin_keys()
+função muda: guard_profiles_update()
+função muda: guard_work_shifts()
+função mantida como está no FROM (keep-fn): handle_new_user()
+função nova: office_socios()
+função nova: profile_is_socio(p_profile uuid)
+função nova: socio_dre_acertar(p_profile uuid)
+função muda: transfer_ownership(p_new_owner uuid, p_old_owner_new_role text)
+gatilho novo: public.lancamentos.trg_lancamentos_aporte_sem_projeto
+gatilho novo: public.office_admin_keys.trg_office_admin_keys_socio_dre
+gatilho novo: public.orcamentos.trg_orcamentos_aporte_sem_projeto
+gatilho novo: public.profiles.trg_profiles_aporte_nome
+gatilho novo: public.profiles.trg_profiles_convite_apagado
+gatilho novo: public.profiles.trg_profiles_ponto_off
+gatilho novo: public.profiles.trg_profiles_socio_dre
+gatilho novo: public.profiles.trg_profiles_socio_dre_reativado
+gatilho novo: public.task_time_logs.a_guard_task_time_logs_convite
+gatilho novo: public.transaction_categories.a_guard_transaction_categories_dre_historico
+gatilho novo: public.transaction_categories.trg_aportes_socios
+gatilho novo: public.work_shifts.trg_work_shifts_log_delete
+policy muda: profiles.profiles_delete_so_pendente
+policy nova: project_proposals.project_proposals_gestao
+policy nova: projects.projects_proposta_gestao
+policy nova: transaction_category_dre_periods.transaction_category_dre_periods_select
+policy nova: work_shift_changes.work_shift_changes_select
+policy muda: work_shifts.work_shifts_delete

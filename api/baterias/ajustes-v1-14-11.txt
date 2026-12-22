@@ -1,0 +1,361 @@
+# Ajustes da bateria antiga (verify.cjs) as regras do v1 de 14/11/2026 (migration 011; uso em api/baterias/README.md).
+# Aplicados pelo montar-baterias.cjs, depois das trocas dele. Formato de cada bloco:
+#
+#   @@ titulo                 (com [todas] no fim: troca todas as ocorrencias; sem: o trecho tem que aparecer uma vez so)
+#   <trecho antigo, exato, com a indentacao>
+#   ==>
+#   <trecho novo>
+#   @@
+#
+# Se a bateria antiga mudar e um trecho nao for achado, a montagem para com o titulo do bloco.
+
+@@ Bloco 36: a mensagem nova da guarda do valor/hora proprio
+  check('mas nao o proprio valor/hora: so o owner (guarda do banco) -> 422', r.status === 422 && /owner/i.test(r.json.error), r.json);
+==>
+  check('mas nao o proprio valor/hora: so o owner (guarda do banco) -> 422', r.status === 422 && /pr[oó]prios dados de gest/.test(r.json.error), r.json);
+@@
+
+@@ Bloco 31: o colaborador so ve o cliente de um projeto que ele le
+  check('qualquer pessoa do escritorio lista os clientes, com a contagem de projetos', r.status === 200 && !!c1row && c1row.projects === 1 && !(r.json.data || []).some((c) => c.name === 'Do Bruno'), r.json);
+==>
+  check('o colaborador so lista o cliente de um projeto que ele le (Bloco 31): aqui nenhum', r.status === 200 && !c1row && !(r.json.data || []).some((c) => c.name === 'Do Bruno'), r.json);
+  r = await call('GET', '/api/v1/clients', undefined, anaT);
+  const c1own = (r.json.data || []).find((c) => c.id === cl1);
+  check('a gestao lista os clientes do escritorio, com a contagem de projetos', r.status === 200 && !!c1own && c1own.projects === 1 && !(r.json.data || []).some((c) => c.name === 'Do Bruno'), r.json);
+@@
+
+@@ Bloco 13: apagar ata e da gestao
+  r = await call('DELETE', '/api/v1/project-meetings/' + mt1, undefined, convT2);
+  check('o autor apaga a propria ata', r.status === 200, r.json);
+==>
+  r = await call('DELETE', '/api/v1/project-meetings/' + mt1, undefined, convT2);
+  check('o autor (colaborador) nao apaga a propria ata: apagar e da gestao (Bloco 13) -> 403', r.status === 403 && sql(`select count(*) from public.project_meetings where id='${mt1}'`) === '1', r.json);
+  r = await call('DELETE', '/api/v1/project-meetings/' + mt1, undefined, anaT);
+  check('a gestao apaga a ata do colaborador', r.status === 200, r.json);
+@@
+
+@@ Recolher: a mensagem nova da funcao do banco
+  check('colaborador nao recolhe: a funcao do banco recusa, com a mensagem dela -> 403', r.status === 403 && /owner, admin ou manager/.test(r.json.error), r.json);
+==>
+  check('colaborador nao recolhe: a funcao do banco recusa, com a mensagem dela -> 403', r.status === 403 && /n[aã]o pode recolher o projeto/.test(r.json.error), r.json);
+@@
+
+@@ Item 305 e Item 306: o colaborador nao altera o projeto; o Coordenador edita as informacoes dele
+  r = await call('PATCH', '/api/v1/projects/' + pj1, { current_column_id: colGeral1 }, convT2);
+  check('o Kanban pessoal move o projeto de fase: current_column_id vale para qualquer papel', r.status === 200 && r.json.data.current_column_id === colGeral1, r.json);
+==>
+  r = await call('PATCH', '/api/v1/projects/' + pj1, { current_column_id: colGeral1 }, convT2);
+  check('o colaborador nao move o projeto de fase: a policy projects_update e do team para cima (404; a tela segue sem erro, como no v1)', r.status === 404, r.json);
+  r = await call('PATCH', '/api/v1/projects/' + pj1, { current_column_id: colGeral1 }, novoSess.access_token);
+  check('o Coordenador (team) move o projeto de fase pelo Kanban pessoal', r.status === 200 && r.json.data.current_column_id === colGeral1, r.json);
+  r = await call('PATCH', '/api/v1/projects/' + pj1, { observacoes_contratante: 'Do Coordenador' }, novoSess.access_token);
+  check('o Coordenador edita as informacoes do projeto (Item 306)', r.status === 200 && r.json.data.observacoes_contratante === 'Do Coordenador', r.json);
+  r = await call('PATCH', '/api/v1/projects/' + pj1, { budget: 1 }, novoSess.access_token);
+  check('mas nao o Valor Contratado: a guarda do banco recusa (422 so_gestao, com a mensagem) e nada muda', r.status === 422 && r.json.code === 'so_gestao' && /Valor Contratado/.test(r.json.error) && sql(`select budget from public.projects where id='${pj1}'`) !== '1', r.json);
+  await call('PATCH', '/api/v1/projects/' + pj1, { observacoes_contratante: 'Obs' }, anaT);
+@@
+
+@@ Bloco 31: quem nao le o projeto recebe 404 ao criar fase
+  check('quem NAO esta na equipe nao cria fase -> 403', r.status === 403 &&
+==>
+  check('quem NAO esta na equipe nao cria fase -> 403, ou 404 quando nem le o projeto (Bloco 31)', (r.status === 403 || r.status === 404) &&
+@@
+
+@@ Bloco 31: o estado da proposta segue a leitura do projeto
+  check('estado da proposta para qualquer papel (sem o conteudo)', r.status === 200 && r.json.data.status === 'Proposta' && r.json.data.has_proposal === true && r.json.data.closed_at === null && r.json.data.escopo === undefined, r.json);
+==>
+  check('o colaborador fora da equipe nao le o estado da proposta (Bloco 31) -> 404', r.status === 404, r.json);
+  r = await call('GET', `/api/v1/projects/${pj2}/proposal-state`, undefined, novoSess.access_token);
+  check('estado da proposta para o Coordenador (sem o conteudo)', r.status === 200 && r.json.data.status === 'Proposta' && r.json.data.has_proposal === true && r.json.data.closed_at === null && r.json.data.escopo === undefined, r.json);
+@@
+
+@@ Bloco 31: a situacao das propostas segue a leitura do projeto
+  check('situacao das propostas de uma lista de projetos (qualquer papel)', r.status === 200 && r.json.data.length === 1 && r.json.data[0].project_id === pj2 && r.json.data[0].closed_at === null, r.json);
+==>
+  check('o colaborador nao ve a proposta de um projeto que nao le (Bloco 31)', r.status === 200 && r.json.data.length === 0, r.json);
+  r = await call('GET', `/api/v1/proposals/status?project_ids=${pj1},${pj2}`, undefined, novoSess.access_token);
+  check('situacao das propostas de uma lista de projetos (o Coordenador)', r.status === 200 && r.json.data.length === 1 && r.json.data[0].project_id === pj2 && r.json.data[0].closed_at === null, r.json);
+@@
+
+@@ Bloco 31: a visao geral das propostas segue a leitura do projeto
+  r = await call('GET', '/api/v1/proposals/overview', undefined, convT2);
+==>
+  r = await call('GET', '/api/v1/proposals/overview', undefined, convT2);
+  check('a visao geral do colaborador nao traz o projeto que ele nao le (Bloco 31)', r.status === 200 && !r.json.data.projects.some((p) => p.id === pj2) && !r.json.data.proposals.some((p) => p.project_id === pj2), r.json);
+  r = await call('GET', '/api/v1/proposals/overview', undefined, novoSess.access_token);
+@@
+
+@@ Bloco 31: por id o colaborador so le o projeto da equipe ou das tarefas dele
+  check('por id nao exige estar na equipe (a tela so filtra a lista): projeto fechado e aberto a member', r.status === 200, r.json);
+==>
+  check('por id tambem: fora da equipe e sem tarefa no projeto, o colaborador recebe 404 (Bloco 31)', r.status === 404, r.json);
+@@
+
+@@ Item 305: no banco o colaborador nao altera o projeto (a policy esconde a linha); o Coordenador altera as informacoes
+  check('banco: colaborador nao altera o titulo do projeto (guarda 42501 com a mensagem)', !x.ok && /Somente owner, admin ou manager alteram o projeto/.test(x.err), x);
+==>
+  check('banco: colaborador nao altera o titulo do projeto (a policy projects_update e do team para cima: 0 linhas)', x.ok && x.hits === 0, x);
+@@
+
+@@ Item 305: nem arquivar
+  check('banco: nem arquivar', !x.ok && /Somente owner, admin ou manager/.test(x.err), x);
+==>
+  check('banco: nem arquivar', x.ok && x.hits === 0, x);
+@@
+
+@@ Item 305: nem a fase atual
+  check('banco: mas move a fase atual do projeto (Kanban pessoal), a unica coluna liberada', x.ok && x.hits === 1, x);
+==>
+  check('banco: nem a fase atual (o Kanban pessoal do colaborador nao move o projeto)', x.ok && x.hits === 0, x);
+@@
+
+@@ Item 305: nem a fase atual junto de outra coluna
+  check('banco: fase atual junto de outra coluna volta a ser recusado', !x.ok, x);
+==>
+  check('banco: nem a fase atual junto de outra coluna', x.ok && x.hits === 0, x);
+@@
+
+@@ Bloco 8: o Coordenador altera as informacoes do projeto no banco; o que e da gestao a guarda recusa
+  x = asUser(novoId, `UPDATE public.projects SET title = 'Hack' WHERE id = '${pj1}' RETURNING 'hit'`);
+  check('banco: o team tambem nao altera projeto (a policy "Team Edita Projetos" saiu)', !x.ok && /Somente owner, admin ou manager/.test(x.err), x);
+==>
+  x = asUser(novoId, `UPDATE public.projects SET title = 'Hack' WHERE id = '${pj1}' RETURNING 'hit'`);
+  check('banco: o Coordenador (team) altera as informacoes do projeto (Bloco 8)', x.ok && x.hits === 1, x);
+  x = asUser(novoId, `UPDATE public.projects SET archived = true WHERE id = '${pj1}' RETURNING 'hit'`);
+  check('banco: mas nao arquiva: a guarda so_gestao recusa, com a mensagem', !x.ok && /pode mudar isto no projeto: arquivar/.test(x.err), x);
+@@
+
+@@ Bloco 31: criar tarefa em projeto que o colaborador nem le
+  check('colaborador FORA da equipe nao cria tarefa no projeto -> 403 (D10, pela policy)', r.status === 403 &&
+==>
+  check('colaborador FORA da equipe nao cria tarefa no projeto -> 403, ou 422 REF-PROJECT quando nem le o projeto (Bloco 31)', (r.status === 403 || (r.status === 422 && r.json.code === 'REF-PROJECT')) &&
+@@
+
+@@ Data da bateria: a Tarefa A no futuro (com prazo vencido, ir para revisao arquiva o horario e a tira do calendario)
+start_date: '2026-11-03T12:00:00Z', due_date: '2026-11-03T15:00:00Z' }, anaT);
+  const tA = r.json.data && r.json.data.id;
+==>
+start_date: '2030-11-05T12:00:00Z', due_date: '2030-11-05T15:00:00Z' }, anaT);
+  const tA = r.json.data && r.json.data.id;
+@@
+
+@@ Ponto: a mensagem nova da guarda do proprio ponto
+/owner ajusta o pr/.test(r.json.error)
+==>
+/pr[oó]prio ponto/.test(r.json.error)
+@@
+
+@@ Bloco 24: um briefing por projeto (os briefings seguintes vao para projetos proprios)
+  r = await call('POST', '/api/v1/briefings', { project_id: pj1, template_id: 'modelo-local-padrao',
+==>
+  r = await call('POST', '/api/v1/briefings', { project_id: pj1, data: { a: 'segundo' } }, anaT);
+  check('um briefing por projeto (Bloco 24): o segundo -> 409 briefing_existente, com a mensagem', r.status === 409 && r.json.code === 'briefing_existente' && /já tem um briefing/.test(r.json.error), r.json);
+  const pjBf = (nome) => sql(`insert into public.projects (title, nome_project, office_id, user_id, client_id, status) values ('${nome} ${RUN}','${nome} ${RUN}','${anaOffice}','${aid}','${cl1}','Em Andamento') returning id`);
+  const pjBfB = pjBf('Briefing B'), pjBfT = pjBf('Briefing T'), pjBfM = pjBf('Briefing M');
+  sql(`insert into public.project_team_members (project_id, user_id, office_id) values ('${pjBfT}','${novoId}','${anaOffice}'), ('${pjBfM}','${convId}','${anaOffice}')`);
+  r = await call('POST', '/api/v1/briefings', { project_id: pjBfB, template_id: 'modelo-local-padrao',
+@@
+
+@@ Bloco 24: o briefing do Coordenador vai para um projeto em que ele esta na equipe
+  r = await call('POST', '/api/v1/briefings', { project_id: pj1, data: { a: 'do team' } }, teamT);
+==>
+  r = await call('POST', '/api/v1/briefings', { project_id: pjBfT, data: { a: 'do team' } }, teamT);
+@@
+
+@@ Bloco 24: o colaborador tenta num projeto sem briefing em que ele esta na equipe
+  r = await call('POST', '/api/v1/briefings', { project_id: pj1, data: { a: 1 } }, convT2);
+  check('colaborador (member) so le
+==>
+  r = await call('POST', '/api/v1/briefings', { project_id: pjBfM, data: { a: 1 } }, convT2);
+  check('colaborador (member) so le
+@@
+
+@@ Bloco 24: a lista de um projeto tem um briefing
+  check('filtrada por projeto', r.status === 200 && r.json.data.length >= 3 &&
+==>
+  check('filtrada por projeto (um briefing por projeto)', r.status === 200 && r.json.data.length === 1 &&
+@@
+
+@@ Bloco 24: duplicar no mesmo projeto esbarra no um por projeto; as exclusoes usam o briefing do Coordenador
+  const bfCopia = r.json.data && r.json.data.id;
+  check('duplicar: 201, rascunho, "(Copia)" no nome, mesmos dados e modelo, dono = quem duplicou', r.status === 201 && r.json.data.status === 'rascunho' && r.json.data.template_name === 'Briefing v2 (Cópia)' && r.json.data.data.metragem === 150 && r.json.data.template_id === btA && r.json.data.user_id === novoId && r.json.data.project_id === pj1 && r.json.data.visibility.geral.nome === true, r.json);
+==>
+  const bfCopia = bfT;
+  check('duplicar no mesmo projeto -> 409 briefing_existente (Bloco 24; nenhuma tela duplica briefing) e nada nasce', r.status === 409 && r.json.code === 'briefing_existente' && sql(`select count(*) from public.briefings where project_id='${pj1}'`) === '1', r.json);
+@@
+
+@@ Despesa de fornecedor: a categoria so de fornecedores recusa Despesas que nao sao de fornecedor
+  r = await call('PATCH', `${CAT}/${catRen}`, { icone: '', cor: '', link_to_supplier: true }, anaT);
+  check('icone e cor vazios nao apagam; a marca de fornecedor muda', r.status === 200 && r.json.data.icone === 'Circle' && r.json.data.cor === '#3B82F6' && r.json.data.link_to_supplier === true, r.json);
+==>
+  r = await call('PATCH', `${CAT}/${catRen}`, { icone: '', cor: '', link_to_supplier: true }, anaT);
+  check('so de fornecedores com Despesas que nao sao de fornecedor -> 422 com a mensagem do banco, e nada muda', r.status === 422 && /não são fornecedores/.test(r.json.error) && sql(`select coalesce(link_to_supplier, false) from public.transaction_categories where id='${catRen}'`) === 'f', r.json);
+  r = await call('PATCH', `${CAT}/${catRen}`, { icone: '', cor: '', dre_group: 'despesa_operacional' }, anaT);
+  check('icone e cor vazios nao apagam', r.status === 200 && r.json.data.icone === 'Circle' && r.json.data.cor === '#3B82F6', r.json);
+@@
+
+@@ Item 298: as categorias padrao trazem os Aportes dos socios (6 receitas, 5 despesas)
+  check('10 categorias padrao (5 receitas, 5 despesas), sem duplicata', sql(`select count(*) from public.transaction_categories where office_id='${bOffice}'`) === '10' &&
+==>
+  check('11 categorias padrao (6 receitas: 5 da receita bruta e os Aportes, fora da DRE; 5 despesas), sem duplicata', sql(`select count(*) from public.transaction_categories where office_id='${bOffice}'`) === '11' &&
+@@
+
+@@ Item 298: as ordens das receitas vao de 0 a 5
+  check('as ordens seguem a sequencia por tipo (0..4)', sql(`select string_agg(ordem::text, ',' order by ordem) from public.transaction_categories where office_id='${bOffice}' and tipo='receita'`) === '0,1,2,3,4');
+==>
+  check('as ordens seguem a sequencia por tipo (0..5)', sql(`select string_agg(ordem::text, ',' order by ordem) from public.transaction_categories where office_id='${bOffice}' and tipo='receita'`) === '0,1,2,3,4,5');
+@@
+
+@@ Item 298: semear de novo nao muda nada (11 padrao + 1)
+  check('de novo: seeded=false e nada muda (apagar uma categoria padrao e definitivo)', r.status === 200 && r.json.data.seeded === false && sql(`select count(*) from public.transaction_categories where office_id='${bOffice}'`) === '11', r.json);
+==>
+  check('de novo: seeded=false e nada muda (apagar uma categoria padrao e definitivo)', r.status === 200 && r.json.data.seeded === false && sql(`select count(*) from public.transaction_categories where office_id='${bOffice}'`) === '12', r.json);
+@@
+
+@@ Item 298: o fornecedor arquivado nao volta sozinho
+  check('encontrar ou criar um nome arquivado: reaproveita e DESARQUIVA (reactivated)', r.status === 200 && r.json.data.id === supA && r.json.data.reactivated === true && r.json.data.archived === false, r.json);
+==>
+  check('encontrar ou criar um nome arquivado: 409 SUP-ARCHIVED (Item 298: o arquivado nao volta sozinho) e ele continua arquivado', r.status === 409 && r.json.code === 'SUP-ARCHIVED' && sql(`select archived from public.suppliers where id='${supA}'`) === 't', r.json);
+  r = await call('PUT', `${SUP}/${supA}/archived`, { archived: false }, anaT);
+  check('desarquivar no cadastro', r.status === 200 && r.json.data.archived === false, r.json);
+@@
+
+@@ Bloco 2: o fornecedor em uso, pela guarda do banco
+r.status === 409 && r.json.code === 'SUP-IN-USE' && /Arquive-o/.test(r.json.error)
+==>
+r.status === 409 && ['SUP-IN-USE', 'fornecedor_em_uso'].includes(r.json.code) && /arquive-o/i.test(r.json.error)
+@@
+
+@@ Bloco 29: a margem do modelo do sistema e por escritorio
+  check('modelo de SISTEMA -> 422 MARGIN-TEMPLATE-LOCKED e nao muda', r.status === 422 && r.json.code === 'MARGIN-TEMPLATE-LOCKED' && sql(`select expected_margin from public.project_templates where id='${tplSys}'`) === '', r.json);
+==>
+  check('modelo de SISTEMA: a margem fica no escritorio (Bloco 29) e o modelo nao muda', r.status === 200 && Number(r.json.data.expected_margin) === 10 && Number(sql(`select expected_margin from public.office_template_margins where template_id='${tplSys}' and office_id='${anaOffice}'`)) === 10 && sql(`select expected_margin from public.project_templates where id='${tplSys}'`) === '', r.json);
+@@
+
+@@ Categorias em arvore: a categoria do lancamento traz tambem id, parent_id, dre_group e supplier_id
+Object.keys(r.json.data.categoria).sort().join() === 'cor,icone,name'
+==>
+['cor', 'icone', 'name', 'id', 'parent_id'].every((k) => k in r.json.data.categoria)
+@@
+
+@@ Item 298: "todos" na serie nao mexe no ja pago (so com include_paid)
+  check('"todos": a serie inteira (6), ate o ja pago (como o front de hoje)', r.status === 200 && r.json.data.updated_count === 6 && sv() === '888,888,888,888,888,888', [r.json.data && r.json.data.updated_count, sv()]);
+==>
+  check('"todos": a serie sem o ja pago (5; Item 298: o pago so com include_paid)', r.status === 200 && r.json.data.updated_count === 5 && sv() === '50,888,888,888,888,888', [r.json.data && r.json.data.updated_count, sv()]);
+@@
+
+@@ Item 298: na serie a clicada recebe descricao e observacao (so a data fica); janeiro pago intacto
+  check('em serie descricao, observacao e data NAO vao para as outras parcelas (nem para a clicada); o resto vale', r.status === 200 && sv() === '888,888,999,999,999,999' && sql(`select count(*) from public.lancamentos where orcamento_origem_id='${sOrc}' and (descricao <> 'TESTE ${RUN} Serie' or observacao is not null)`) === '0' && sd() === '01-10,02-10,03-10,04-10,05-10,06-10', [sv(), sd()]);
+==>
+  check('em serie a data NAO vai para as parcelas (nem para a clicada); a clicada recebe descricao e observacao (Item 298); o valor vale', r.status === 200 && sv() === '50,888,999,999,999,999' && sql(`select descricao || '|' || coalesce(observacao, '') from public.lancamentos where id='${sRows[2]}'`) === 'Mudei|obs' && sd() === '01-10,02-10,03-10,04-10,05-10,06-10', [sv(), sd()]);
+@@
+
+@@ Bloco 25: tarefa agendada nao fica sem responsavel (o estado seguinte da bateria continua sem responsavel)
+  r = await call('PATCH', '/api/v1/tasks/' + tA, { card_color: null, assignee_id: null }, anaT);
+  check('JSON null limpa a cor e o responsavel', r.status === 200 && r.json.data.card_color === null && r.json.data.assignee_id === null, r.json);
+==>
+  r = await call('PATCH', '/api/v1/tasks/' + tA, { card_color: null }, anaT);
+  check('JSON null limpa a cor', r.status === 200 && r.json.data.card_color === null, r.json);
+  r = await call('PATCH', '/api/v1/tasks/' + tA, { assignee_id: null }, anaT);
+  check('tarefa agendada nao fica sem responsavel (Bloco 25) -> 422 agenda_sem_responsavel, com a mensagem', r.status === 422 && r.json.code === 'agenda_sem_responsavel' && /escolha um respons/.test(r.json.error), r.json);
+  sql(`set session_replication_role = replica; update public.project_tasks set assignee_id = null where id = '${tA}'`);
+@@
+
+@@ Data da bateria: o intervalo das horas termina antes de hoje (o cronometro da bateria grava horas do dia) [todas]
+'2026-11-30T23:59:59-03:00'
+==>
+'2026-11-10T23:59:59-03:00'
+@@
+
+@@ Item 298: idem, nas checagens seguintes [todas]
+'888,888,5,999,999,999'
+==>
+'50,888,5,999,999,999'
+@@
+
+@@ Bloco 5: programacao com pago fica encerrada; sem pago, sai
+  r = await call('DELETE', `${BD}/${bdD1}`, undefined, convT2);
+  check('apagar SEM delete_generated: os 12 lancamentos ficam, soltos (sem programacao)', r.status === 200 && r.json.data.paid_kept_count === 0 && bdRow(bdD1, 'id') === '' && sql(`select count(*) from public.lancamentos where descricao='${bdItem('Apagar 1')}' and orcamento_origem_id is null`) === '12', r.json);
+==>
+  r = await call('DELETE', `${BD}/${bdD1}`, undefined, convT2);
+  check('apagar SEM delete_generated, com um pago: a programacao fica ENCERRADA (Bloco 5) e os 12 lancamentos continuam nela', r.status === 200 && r.json.data.resultado === 'encerrada' && r.json.data.pendentes_apagados === 0 && r.json.data.pagos_mantidos === 1 && bdRow(bdD1, 'ativo') === 'f' && sql(`select count(*) from public.lancamentos where orcamento_origem_id='${bdD1}'`) === '12', r.json);
+  const bdD0 = (await call('POST', BD, bdBody({ item: bdItem('Apagar 0'), recorrente: true, data_inicio: '2043-01-01' }), anaT)).json.data.id;
+  r = await call('DELETE', `${BD}/${bdD0}`, undefined, convT2);
+  check('sem nenhum pago: a programacao sai (excluida) e os 12 lancamentos ficam soltos', r.status === 200 && r.json.data.resultado === 'excluida' && bdRow(bdD0, 'id') === '' && sql(`select count(*) from public.lancamentos where descricao='${bdItem('Apagar 0')}' and orcamento_origem_id is null`) === '12', r.json);
+  r = await call('DELETE', `${BD}/${bdD0}`, undefined, convT2);
+  check('apagar a excluida de novo -> 404', r.status === 404, r.json);
+@@
+
+@@ Bloco 5: com delete_generated, os pendentes saem e a programacao com pago fica encerrada
+  check('apagar COM delete_generated: os 10 nao pagos saem; os 2 pagos ficam soltos e viram paid_kept_count', r.status === 200 && r.json.data.paid_kept_count === 2 && sql(`select count(*) from public.lancamentos where descricao='${bdItem('Apagar 2')}'`) === '2' && sql(`select count(*) from public.lancamentos where descricao='${bdItem('Apagar 2')}' and orcamento_origem_id is null and pago`) === '2', r.json);
+  r = await call('DELETE', `${BD}/${bdD2}`, undefined, convT2);
+  check('apagar de novo -> 404', r.status === 404, r.json);
+==>
+  check('apagar COM delete_generated: os 10 nao pagos saem; os 2 pagos ficam na programacao, que fica encerrada', r.status === 200 && r.json.data.resultado === 'encerrada' && r.json.data.pendentes_apagados === 10 && r.json.data.paid_kept_count === 2 && sql(`select count(*) from public.lancamentos where descricao='${bdItem('Apagar 2')}'`) === '2' && sql(`select count(*) from public.lancamentos where orcamento_origem_id='${bdD2}' and pago`) === '2' && bdRow(bdD2, 'ativo') === 'f', r.json);
+  r = await call('DELETE', `${BD}/${bdD2}`, undefined, convT2);
+  check('apagar a encerrada de novo: continua encerrada e nada mais sai', r.status === 200 && r.json.data.resultado === 'encerrada' && r.json.data.pendentes_apagados === 0 && sql(`select count(*) from public.lancamentos where orcamento_origem_id='${bdD2}'`) === '2', r.json);
+@@
+
+@@ Regra de arquivos do Pedro: o docx de teste precisa ter a pasta word/ do zip do Office
+    docx: (n = 2000) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), randomBytes(n)]),
+==>
+    docx: (n = 2000) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('word/document.xml'), randomBytes(n)]),
+@@
+
+@@ Bloco 13: a mensagem nova de apagar arquivo do projeto
+/só quem enviou/.test(r.json.error)
+==>
+/só owner, admin e manager/.test(r.json.error)
+@@
+
+@@ Bloco 13: quem enviou, sendo colaborador, nao apaga; a gestao apaga
+  r = await call('DELETE', `${PFI}/${fF1.id}`, undefined, convT2);
+  check('quem enviou apaga: a linha e o arquivo saem', r.status === 200 && sql(`select count(*) from public.project_files where id='${fF1.id}'`) === '0' && !onDisk('project-files', fF1.file_path), r.json);
+==>
+  r = await call('DELETE', `${PFI}/${fF1.id}`, undefined, convT2);
+  check('quem enviou, sendo colaborador, tambem nao apaga (Bloco 13: so a gestao) -> 403; linha e arquivo ficam', r.status === 403 && sql(`select count(*) from public.project_files where id='${fF1.id}'`) === '1' && onDisk('project-files', fF1.file_path), r.json);
+  r = await call('DELETE', `${PFI}/${fF1.id}`, undefined, anaT);
+  check('a gestao apaga: a linha e o arquivo saem', r.status === 200 && sql(`select count(*) from public.project_files where id='${fF1.id}'`) === '0' && !onDisk('project-files', fF1.file_path), r.json);
+@@
+
+@@ Bloco 13: a mensagem nova de apagar referencia
+/só quem anexou/.test(r.json.error)
+==>
+/só owner, admin e manager/.test(r.json.error)
+@@
+
+@@ Bloco 13: quem criou o item, sendo colaborador, nao apaga; a gestao apaga
+  r = await call('DELETE', `${PIT}/${it1.id}`, undefined, convT2);
+  check('quem criou apaga: a linha e a foto saem', r.status === 200 && sql(`select count(*) from public.project_items where id='${it1.id}'`) === '0' && !onDisk('project-files', imgPath2), r.json);
+==>
+  r = await call('DELETE', `${PIT}/${it1.id}`, undefined, convT2);
+  check('quem criou, sendo colaborador, nao apaga o item (Bloco 13) -> 403; item e foto ficam', r.status === 403 && onDisk('project-files', imgPath2), r.json);
+  r = await call('DELETE', `${PIT}/${it1.id}`, undefined, anaT);
+  check('a gestao apaga o item: a linha e a foto saem', r.status === 200 && sql(`select count(*) from public.project_items where id='${it1.id}'`) === '0' && !onDisk('project-files', imgPath2), r.json);
+@@
+
+@@ Bloco 13: quem anexou a referencia, sendo colaborador, nao apaga; a gestao apaga
+  r = await call('DELETE', `${PRF}/${ref1.id}`, undefined, convT2);
+  check('quem anexou apaga a referencia: linha e arquivo saem', r.status === 200 && !onDisk('project-files', ref1.url) && sql(`select count(*) from public.project_references where id='${ref1.id}'`) === '0', r.json);
+  r = await call('DELETE', `${PIT}/${it1.id}`, undefined, convT2);
+==>
+  r = await call('DELETE', `${PRF}/${ref1.id}`, undefined, convT2);
+  check('quem anexou, sendo colaborador, nao apaga a referencia (Bloco 13) -> 403; arquivo fica', r.status === 403 && onDisk('project-files', ref1.url), r.json);
+  r = await call('DELETE', `${PRF}/${ref1.id}`, undefined, anaT);
+  check('a gestao apaga a referencia: linha e arquivo saem', r.status === 200 && !onDisk('project-files', ref1.url) && sql(`select count(*) from public.project_references where id='${ref1.id}'`) === '0', r.json);
+  r = await call('DELETE', `${PIT}/${it1.id}`, undefined, anaT);
+@@
+
+@@ Bloco 25: agendar (inicio e prazo) exige responsavel
+  const tL3 = await mk({ content: 'Lote 3', project_id: pL2, column_id: cL2, start_date:
+==>
+  const tL3 = await mk({ content: 'Lote 3', project_id: pL2, column_id: cL2, assignee_id: aid, start_date:
+@@
+
+@@ Seed do sistema (21/11): os modelos de sistema do Tramo entram na lista junto com o de teste
+  check('tela de Modelos (?manage=1): inclui o inativo, sistema primeiro, e cada um com os titulos das fases (real_columns)', r.status === 200 && man.some((t) => t.id === tplInativo) && man[0].id === sysTpl && Array.isArray(man[0].real_columns) && man[0].real_columns[0] === 'Briefing do sistema' && man.find((t) => t.id === tplA).real_columns.length === 0, man.map((t) => [t.name, t.is_system]));
+==>
+  const manSys = man.find((t) => t.id === sysTpl);
+  const manFirstOffice = man.findIndex((t) => !t.is_system);
+  check('tela de Modelos (?manage=1): inclui o inativo, sistema primeiro, e cada um com os titulos das fases (real_columns)', r.status === 200 && man.some((t) => t.id === tplInativo) && !!manSys && manFirstOffice > 0 && man.slice(0, manFirstOffice).every((t) => t.is_system) && !man.slice(manFirstOffice).some((t) => t.is_system) && Array.isArray(manSys.real_columns) && manSys.real_columns[0] === 'Briefing do sistema' && man.find((t) => t.id === tplA).real_columns.length === 0, man.map((t) => [t.name, t.is_system]));
+@@

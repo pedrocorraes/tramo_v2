@@ -1,0 +1,65 @@
+# Ajustes da bateria antiga (verify.cjs) as regras do v1 de 13/12/2026 (migration 014: Blocos 37 e 54 a 62).
+# Aplicados pelo montar-baterias.cjs DEPOIS dos de ajustes-v1-14-11.txt. Mesmo formato (ver o cabecalho daquele arquivo).
+
+@@ Bloco 60: excluir quem ja tem conta e recusado pela excluir_convite, com o codigo
+  check('excluir quem ja tem conta -> 404 (so convite pendente se exclui; conta se arquiva)', r.status === 404, r.json);
+==>
+  check('excluir quem ja tem conta e recusado (Bloco 60: convite_nao_pendente; conta se arquiva)', !r.json.success && r.json.code === 'convite_nao_pendente' && sql(`select count(*) from public.profiles where id='${convId}'`) === '1', r.json);
+@@
+
+@@ Bloco 60: o colaborador e recusado pela funcao (caller_can_manage_role), nao mais escondido pela RLS
+  check('colaborador nao exclui convite: a RLS esconde a linha -> 404, e o convite continua', r.status === 404 && sql(`select count(*) from public.profiles where id='${pid}'`) === '1', r.json);
+==>
+  check('colaborador nao exclui convite (Bloco 60: convite_sem_permissao), e o convite continua', !r.json.success && r.json.code === 'convite_sem_permissao' && sql(`select count(*) from public.profiles where id='${pid}'`) === '1', r.json);
+@@
+
+@@ Bloco 60: a exclusao devolve o que passou (tarefas, itens, para quem)
+  check('owner exclui o convite pendente -> 200', r.status === 200 && r.json.data.deleted === true, r.json);
+==>
+  check('owner exclui o convite pendente -> 200 (Bloco 60: excluir_convite)', r.status === 200 && r.json.data.tarefas === 0 && r.json.data.itens === 0 && sql(`select count(*) from public.profiles where id='${pid}'`) === '0', r.json);
+@@
+
+@@ Bloco 60: a exclusao do manager tambem passa pela funcao
+  check('manager exclui o convite pendente que fez', r.status === 200 && r.json.data.deleted === true, r.json);
+==>
+  check('manager exclui o convite pendente que fez (Bloco 60: excluir_convite)', r.status === 200 && r.json.data.tarefas === 0 && sql(`select count(*) from public.profiles where id='${vgId}'`) === '0', r.json);
+@@
+
+@@ Bloco 37: a proposta so a gestao le; as atas da equipe do projeto sao testadas depois que ele sai de Proposta
+  r = await call('POST', `/api/v1/projects/${projAlfa}/meetings`, { title: '  Reuniao inicial ', date: '2026-10-20T14:00:00-03:00', content: 'Pauta 1' }, convT2);
+==>
+  r = await call('POST', `/api/v1/projects/${projAlfa}/meetings`, { title: 'Na proposta', date: '2026-10-20T14:00:00-03:00', content: 'x' }, convT2);
+  check('Bloco 37: quem esta na equipe nao cria ata enquanto o projeto e Proposta (a proposta e so da gestao)', r.status === 403 && sql(`select count(*) from public.project_meetings where project_id='${projAlfa}'`) === '0', r.json);
+  sql(`update public.projects set status = 'Em Andamento' where id='${projAlfa}'`);
+  r = await call('POST', `/api/v1/projects/${projAlfa}/meetings`, { title: '  Reuniao inicial ', date: '2026-10-20T14:00:00-03:00', content: 'Pauta 1' }, convT2);
+@@
+
+@@ Bloco 37: o Coordenador nao le mais a proposta
+  check('estado da proposta para o Coordenador (sem o conteudo)', r.status === 200 && r.json.data.status === 'Proposta' && r.json.data.has_proposal === true && r.json.data.closed_at === null && r.json.data.escopo === undefined, r.json);
+==>
+  check('Bloco 37: o Coordenador nao le o estado da proposta (so a gestao) -> 404', r.status === 404, r.json);
+  r = await call('GET', `/api/v1/projects/${pj2}/proposal-state`, undefined, anaT);
+  check('estado da proposta para a gestao', r.status === 200 && r.json.data.status === 'Proposta' && r.json.data.has_proposal === true && r.json.data.closed_at === null, r.json);
+@@
+
+@@ Bloco 37: a situacao das propostas so para a gestao
+  check('situacao das propostas de uma lista de projetos (o Coordenador)', r.status === 200 && r.json.data.length === 1 && r.json.data[0].project_id === pj2 && r.json.data[0].closed_at === null, r.json);
+==>
+  check('Bloco 37: o Coordenador nao ve a situacao das propostas', r.status === 200 && r.json.data.length === 0, r.json);
+  r = await call('GET', `/api/v1/proposals/status?project_ids=${pj1},${pj2}`, undefined, anaT);
+  check('situacao das propostas de uma lista de projetos (a gestao)', r.status === 200 && r.json.data.some((x) => x.project_id === pj2 && x.closed_at === null), r.json);
+@@
+
+@@ Bloco 37: a visao geral das propostas do Coordenador nao traz a proposta
+  check('visao geral para o front aplicar a regra de "proposta aberta": projetos (id, status, stage) e propostas', r.status === 200 && r.json.data.projects.some((p) => p.id === pj2 && p.status === 'Proposta') && r.json.data.proposals.some((p) => p.project_id === pj2), r.json);
+==>
+  check('Bloco 37: a visao geral do Coordenador nao traz a proposta', r.status === 200 && !r.json.data.projects.some((p) => p.id === pj2) && !r.json.data.proposals.some((p) => p.project_id === pj2), r.json);
+  r = await call('GET', '/api/v1/proposals/overview', undefined, anaT);
+  check('visao geral para o front aplicar a regra de "proposta aberta": projetos (id, status, stage) e propostas (a gestao)', r.status === 200 && r.json.data.projects.some((p) => p.id === pj2 && p.status === 'Proposta') && r.json.data.proposals.some((p) => p.project_id === pj2), r.json);
+@@
+
+@@ Bloco 57: o briefing do portal traz o nome do projeto de origem (a faixa "Continuacao do briefing de")
+    && Object.keys(r.json.data.briefings[0]).sort().join() === 'created_at,id,template_name', r.json);
+==>
+    && Object.keys(r.json.data.briefings[0]).sort().join() === 'continued_from_project_name,created_at,id,template_name', r.json);
+@@

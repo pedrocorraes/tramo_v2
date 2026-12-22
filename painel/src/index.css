@@ -1,0 +1,130 @@
+@import '@fontsource-variable/schibsted-grotesk';
+@import '@fontsource/barlow-condensed/500.css';
+@import '@fontsource/barlow-condensed/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   Tokens. O painel é só escuro: a "prancheta à noite". O cinza é puxado para o azul-petróleo da marca (nada de cinza
+   neutro), e o único destaque é o azul-petróleo do Tramo, clareado para ter contraste em fundo escuro.
+   Canais "r g b": o Tailwind monta as cores com opacidade a partir deles (tailwind.config.js).
+   --------------------------------------------------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+
+  --ink-950: 7 12 15; /* fundo da página */
+  --ink-900: 12 19 23; /* barra lateral */
+  --ink-850: 16 26 31; /* cartões */
+  --ink-800: 22 34 40; /* cartão em destaque, passar o mouse */
+  --ink-700: 32 48 56; /* linha fina */
+  --ink-600: 48 68 78; /* linha forte, cota de apoio */
+
+  --paper-50: 238 244 246;
+  --paper-100: 228 236 239; /* texto principal */
+  --paper-300: 165 182 189; /* texto de apoio */
+  --paper-500: 122 141 150; /* texto discreto (5,1:1 sobre o cartão) */
+
+  --tramo-300: 150 212 230;
+  --tramo-400: 97 186 212; /* a cor do Tramo no escuro */
+  --tramo-500: 44 142 169;
+  --tramo-600: 40 122 149;
+
+  --ok: 103 212 164;
+  --warn: 233 185 73;
+  --bad: 242 121 109;
+}
+
+@layer base {
+  html {
+    background: rgb(var(--ink-950));
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-ink-950 font-sans text-[15px] leading-relaxed text-paper-100 antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+    min-height: 100dvh;
+  }
+
+  ::selection {
+    background: rgb(var(--tramo-500) / 0.45);
+    color: rgb(var(--paper-50));
+  }
+
+  /* o foco precisa aparecer sempre que se navega pelo teclado */
+  :focus-visible {
+    outline: 2px solid rgb(var(--tramo-400));
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-semibold tracking-tight text-paper-50;
+    text-wrap: balance;
+  }
+
+  /* barras de rolagem no tom da prancheta */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ink-600)) transparent;
+  }
+}
+
+@layer components {
+  /* o carimbo de prancha: rótulo curto, condensado, em caixa-alta */
+  .rotulo {
+    @apply font-label text-[13px] font-semibold uppercase leading-none tracking-[0.14em] text-paper-500;
+  }
+
+  .num {
+    @apply font-mono tabular-nums;
+  }
+
+  .cartao {
+    @apply rounded-xl border border-ink-700 bg-ink-850;
+  }
+
+  .botao {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-colors;
+    @apply disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .botao-primario {
+    @apply botao bg-tramo-400 text-ink-950 hover:bg-tramo-300 active:bg-tramo-400;
+  }
+  .botao-discreto {
+    @apply botao border border-ink-600 bg-transparent text-paper-100 hover:border-paper-500 hover:bg-ink-800;
+  }
+
+  .campo {
+    @apply w-full rounded-lg border border-ink-600 bg-ink-900 px-3.5 py-2.5 text-[15px] text-paper-50 placeholder:text-paper-500;
+    @apply transition-colors hover:border-paper-500 focus:border-tramo-400 focus:outline-none;
+  }
+
+  /* a prancheta quadriculada: grade fina a cada 24px e grade mais forte a cada 120px */
+  .prancheta {
+    background-image:
+      linear-gradient(rgb(var(--tramo-400) / 0.09) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--tramo-400) / 0.09) 1px, transparent 1px),
+      linear-gradient(rgb(var(--tramo-400) / 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--tramo-400) / 0.04) 1px, transparent 1px);
+    background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+    background-position: -1px -1px;
+  }
+}
+
+/* quem pede menos movimento não recebe animação nenhuma */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

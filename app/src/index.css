@@ -1,0 +1,1713 @@
+/* stylelint-disable-next-line at-rule-no-unknown */
+@tailwind base;
+/* stylelint-disable-next-line at-rule-no-unknown */
+@tailwind components;
+/* stylelint-disable-next-line at-rule-no-unknown */
+@tailwind utilities;
+
+/* --- DEFINIÇÃO DE VARIÁVEIS DE TEMA (AGORA COMPLETO) --- */
+:root {
+  /* 1. PRIMARY (A Cor Principal / Brand Color) */
+  --primary-50: #f0f9fc;
+  --primary-100: #e1f3f8;
+  --primary-200: #c3e7f1;
+  --primary-300: #96d4e6;
+  --primary-400: #61bad4;
+  --primary-500: #2c8ea9;
+  /* Main */
+  --primary-600: #287a95;
+  --primary-700: #24677a;
+  --primary-800: #21546b;
+  --primary-900: #1f475a;
+
+  /* 2. SECONDARY (Tons de apoio, geralmente mais neutros/escuros) */
+  --secondary-50: #f6f8f9;
+  --secondary-100: #eef2f3;
+  --secondary-200: #dde4e7;
+  --secondary-300: #c3d1d4;
+  --secondary-400: #a2b5ba;
+  --secondary-500: #415e66;
+  /* Main Secondary */
+  --secondary-600: #3b555d;
+  --secondary-700: #32474e;
+  --secondary-800: #2c3d42;
+  --secondary-900: #263439;
+
+  /* 3. ACCENT (Destaques sutis) */
+  --accent-50: #f8fcfd;
+  --accent-100: #f1f9fb;
+  --accent-200: #e3f2f6;
+  --accent-300: #c1dce3;
+  --accent-400: #9ac6cf;
+  --accent-500: #73b0bb;
+  /* Main Accent */
+  --accent-600: #5a9aa7;
+  --accent-700: #4a8494;
+  --accent-800: #3e6d7a;
+  --accent-900: #365965;
+
+  /* Item 271.27 (V-0): fallback das variáveis que o Tailwind lê (--color-*, em canais r g b). Antes só existiam
+     em tempo de execução (ThemeContext/index.html) — a tela de carregamento ficava sem cor. O escritório sobrescreve. */
+  --color-primary-50: 240 249 252;
+  --color-primary-100: 225 243 248;
+  --color-primary-200: 195 231 241;
+  --color-primary-300: 150 212 230;
+  --color-primary-400: 97 186 212;
+  --color-primary-500: 44 142 169;
+  --color-primary-600: 40 122 149;
+  --color-primary-700: 36 103 122;
+  --color-primary-800: 33 84 107;
+  --color-primary-900: 31 71 90;
+  --color-primary-950: 22 50 63;
+  /* Item 278.2: as 4 prioridades na cor do Tramo (o ThemeContext recalcula pela cor do escritório) */
+  --color-priority-low: 107 176 195;
+  --color-priority-low-fg: 255 255 255;
+  --color-priority-low-ring: 107 176 195;
+  --color-priority-low-edge: 171 210 221;
+  --color-priority-medium: 44 142 169;
+  --color-priority-medium-fg: 255 255 255;
+  --color-priority-medium-ring: 44 142 169;
+  --color-priority-medium-edge: 44 142 169;
+  --color-priority-high: 33 107 127;
+  --color-priority-high-fg: 255 255 255;
+  --color-priority-high-ring: 33 107 127;
+  --color-priority-high-edge: 33 107 127;
+  --color-priority-urgent: 20 64 76;
+  --color-priority-urgent-fg: 255 255 255;
+  --color-priority-urgent-ring: 20 64 76;
+  --color-priority-urgent-edge: 20 64 76;
+  --color-secondary-50: 246 248 249;
+  --color-secondary-100: 238 242 243;
+  --color-secondary-200: 221 228 231;
+  --color-secondary-300: 195 209 212;
+  --color-secondary-400: 162 181 186;
+  --color-secondary-500: 65 94 102;
+  --color-secondary-600: 59 85 93;
+  --color-secondary-700: 50 71 78;
+  --color-secondary-800: 44 61 66;
+  --color-secondary-900: 38 52 57;
+  --color-secondary-950: 27 36 40;
+  --color-accent-50: 248 252 253;
+  --color-accent-100: 241 249 251;
+  --color-accent-200: 227 242 246;
+  --color-accent-300: 193 220 227;
+  --color-accent-400: 154 198 207;
+  --color-accent-500: 115 176 187;
+  --color-accent-600: 90 154 167;
+  --color-accent-700: 74 132 148;
+  --color-accent-800: 62 109 122;
+  --color-accent-900: 54 89 101;
+  --color-accent-950: 38 62 71;
+  --color-success-50: 236 253 245;
+  --color-success-100: 209 250 229;
+  --color-success-200: 167 243 208;
+  --color-success-300: 110 231 183;
+  --color-success-400: 52 211 153;
+  --color-success-500: 16 185 129;
+  --color-success-600: 5 150 105;
+  --color-success-700: 4 120 87;
+  --color-success-800: 6 95 70;
+  --color-success-900: 6 78 59;
+  --color-success-950: 2 44 34;
+  --color-warning-50: 255 251 235;
+  --color-warning-100: 254 243 199;
+  --color-warning-200: 253 230 138;
+  --color-warning-300: 252 211 77;
+  --color-warning-400: 251 191 36;
+  --color-warning-500: 245 158 11;
+  --color-warning-600: 217 119 6;
+  --color-warning-700: 180 83 9;
+  --color-warning-800: 146 64 14;
+  --color-warning-900: 120 53 15;
+  --color-warning-950: 69 26 3;
+  --color-danger-50: 254 242 242;
+  --color-danger-100: 254 226 226;
+  --color-danger-200: 254 202 202;
+  --color-danger-300: 252 165 165;
+  --color-danger-400: 248 113 113;
+  --color-danger-500: 239 68 68;
+  --color-danger-600: 220 38 38;
+  --color-danger-700: 185 28 28;
+  --color-danger-800: 153 27 27;
+  --color-danger-900: 127 29 29;
+  --color-danger-950: 69 10 10;
+  --color-info-50: 240 249 255;
+  --color-info-100: 224 242 254;
+  --color-info-200: 186 230 253;
+  --color-info-300: 125 211 252;
+  --color-info-400: 56 189 248;
+  --color-info-500: 14 165 233;
+  --color-info-600: 2 132 199;
+  --color-info-700: 3 105 161;
+  --color-info-800: 7 89 133;
+  --color-info-900: 12 74 110;
+  --color-info-950: 8 47 73;
+}
+
+/* --- PASSO ZERO DE COR (FA-3.4 / Q-FA3.4): caixas de seleção e botões de opção
+   nativos na cor primária do tema do escritório (--color-primary-500 é gravada
+   em runtime pelo ThemeContext como canais "r g b"; o fallback é o azul-petróleo
+   padrão do Tramo). Vale para o briefing e para o resto do sistema. --- */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: rgb(var(--color-primary-500, 44 142 169));
+}
+
+/* --- ANIMAÇÕES GERAIS --- */
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+/* --- 1. PERSONALIZAÇÃO DA BARRA DE ROLAGEM --- */
+/* Remove a barra nativa do navegador, mantendo a rolagem funcional */
+html,
+body {
+  scrollbar-width: none;
+  /* Firefox */
+  -ms-overflow-style: none;
+  /* IE/Edge antigos */
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
+/* Estilo opcional para áreas que usam scroll interno na interface */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(107, 114, 128, 0.35);
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(75, 85, 99, 0.6);
+}
+
+/* --- ESTILOS DE IMPRESSÃO (COMPLETO) --- */
+.print-mode .hide-on-print {
+  display: none !important;
+}
+
+.print-content {
+  width: 100%;
+}
+
+.print-mode .print-content {
+  display: block;
+}
+
+.hide-on-screen {
+  display: none;
+}
+
+.print-mode .section-content {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.print-mode .space-y-6 > * {
+  margin-bottom: 1.5rem;
+}
+
+@media print {
+  html {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  @page {
+    size: A4;
+    margin: 1.5cm;
+    /* Item 272.17: a numeração do 271.25 (caixa de margem do @page) saiu — dependia da versão do navegador e, no
+       briefing, nunca aparecia (a tela de impressão usa margem 0). O briefing numera as próprias folhas. */
+  }
+
+  @page :first {
+    margin: 1.5cm;
+  }
+
+  body {
+    background: white !important;
+    color: black;
+    font-size: 10pt;
+    line-height: 1.2;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    box-sizing: border-box;
+  }
+
+  /* Hide all links in print */
+  a,
+  a:link,
+  a:visited,
+  a:hover,
+  a:active {
+    text-decoration: none !important;
+    color: inherit !important;
+  }
+
+  a[href]:after,
+  a[href]::after {
+    content: "" !important;
+    display: none !important;
+  }
+
+  /* Remove any auto-generated content */
+  *::before,
+  *::after {
+    content: none !important;
+  }
+
+  /* Restore content for specific elements that need it */
+  .print-header::before,
+  .print-header::after,
+  .print-logo-text::before,
+  .print-logo-text::after {
+    content: normal !important;
+  }
+
+  /* --- ATUALIZAÇÃO: ESCONDER MENU LATERAL, CABEÇALHO E BOTÕES --- */
+  .hide-on-print,
+  nav,
+  aside,
+  header,
+  button,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-wrapper {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .hide-on-screen {
+    display: block !important;
+  }
+
+  .print-header {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2px solid #e0e0e0;
+    padding: 8px 0;
+    margin-bottom: 1rem;
+  }
+
+  .print-header-logo {
+    display: flex;
+    align-items: center;
+  }
+
+  .print-logo-img {
+    max-height: 32px;
+    max-width: 120px;
+    object-fit: contain;
+  }
+
+  .print-header-info {
+    text-align: right;
+    font-size: 9pt;
+    color: #4a5568;
+  }
+
+  .print-project-name {
+    font-weight: 600;
+    color: #1a202c;
+    margin-bottom: 1px;
+  }
+
+  .print-client-name {
+    font-size: 8pt;
+    color: #718096;
+  }
+
+  .print-content {
+    display: block !important;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    background: white;
+    box-sizing: border-box;
+  }
+
+  /* Garante que o conteúdo principal ocupe tudo */
+  main,
+  #root {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+  }
+
+  .print-cover {
+    box-sizing: border-box;
+    min-height: calc(297mm - 3cm);
+    padding: 18mm 12mm 10mm;
+  }
+
+  .print-cover-title {
+    padding-bottom: 10mm;
+    margin-bottom: 10mm;
+    border-bottom: 1px solid #dbe4e8;
+  }
+
+  .print-cover-title svg {
+    color: #2f8f9d !important;
+  }
+
+  .print-cover-block {
+    box-sizing: border-box;
+    padding: 5mm;
+    margin-bottom: 6mm;
+    border: 1px solid #dbe4e8;
+    border-radius: 8px;
+    background: #f8fbfb !important;
+  }
+
+  .print-cover-block h3 {
+    display: flex;
+    align-items: center;
+    gap: 2mm;
+    padding-bottom: 3mm;
+    margin-bottom: 4mm !important;
+    border-bottom: 1px solid #dbe4e8;
+  }
+
+  .print-cover-block .grid {
+    column-gap: 10mm;
+    row-gap: 3mm;
+  }
+
+  .print-cover-block .text-gray-600,
+  .print-cover-block .text-gray-500 {
+    color: #64748b !important;
+  }
+
+  .section-content {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    margin-bottom: 0.5rem !important;
+  }
+
+  .bg-white,
+  .bg-gray-50,
+  .bg-blue-50,
+  .bg-blue-100,
+  .bg-green-50,
+  .bg-red-50,
+  .bg-yellow-50 {
+    background: white !important;
+  }
+
+  .shadow-sm,
+  .shadow,
+  .shadow-md,
+  .shadow-lg {
+    box-shadow: none !important;
+  }
+
+  .border,
+  .border-2,
+  .border-gray-200,
+  .border-gray-300 {
+    border: 1px solid #e0e0e0 !important;
+  }
+
+  .rounded-lg,
+  .rounded {
+    border-radius: 4px !important;
+  }
+
+  h1 {
+    color: black !important;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 0.5rem !important;
+    font-size: 1.5rem !important;
+  }
+
+  h2 {
+    color: black !important;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 0.25rem !important;
+    font-size: 1.2rem !important;
+  }
+
+  h3 {
+    color: black !important;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 0.25rem !important;
+    font-size: 1rem !important;
+  }
+
+  h4,
+  h5,
+  h6 {
+    color: black !important;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 0.25rem !important;
+    font-size: 0.9rem !important;
+  }
+
+  p,
+  li,
+  div {
+    color: black !important;
+    orphans: 2;
+    widows: 2;
+  }
+
+  img {
+    max-width: 100% !important;
+    page-break-inside: avoid;
+  }
+
+  a {
+    color: black !important;
+    text-decoration: none !important;
+  }
+
+  button {
+    display: none !important;
+  }
+
+  .grid-cols-3 {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .gap-x-4 {
+    column-gap: 0.5rem !important;
+  }
+
+  .gap-y-1 {
+    row-gap: 0.2rem !important;
+  }
+
+  .gap-y-2 {
+    row-gap: 0.3rem !important;
+  }
+
+  .gap-3 {
+    gap: 0.3rem !important;
+  }
+
+  .gap-2 {
+    gap: 0.2rem !important;
+  }
+
+  .flex {
+    display: flex !important;
+  }
+
+  .space-y-6 > * {
+    margin-bottom: 0.5rem !important;
+  }
+
+  .space-y-4 > * {
+    margin-bottom: 0.2rem !important;
+  }
+
+  .space-y-3 > * {
+    margin-bottom: 0.15rem !important;
+  }
+
+  .space-y-2 > * {
+    margin-bottom: 0.25rem !important;
+  }
+
+  .space-y-1 > * {
+    margin-bottom: 0.125rem !important;
+  }
+
+  .mb-8 {
+    margin-bottom: 0.3rem !important;
+  }
+
+  .mb-6 {
+    margin-bottom: 0.25rem !important;
+  }
+
+  .mb-4 {
+    margin-bottom: 0.3rem !important;
+  }
+
+  .mb-3 {
+    margin-bottom: 0.25rem !important;
+  }
+
+  .mb-2 {
+    margin-bottom: 0.25rem !important;
+  }
+
+  .p-6 {
+    padding: 0.4rem !important;
+  }
+
+  .p-8 {
+    padding: 0.5rem !important;
+  }
+
+  .p-4 {
+    padding: 0.3rem !important;
+  }
+
+  .p-3 {
+    padding: 0.25rem !important;
+  }
+
+  .p-2\.5 {
+    padding: 0.2rem !important;
+  }
+
+  .p-2 {
+    padding: 0.15rem !important;
+  }
+
+  .w-12 {
+    width: 2rem !important;
+    height: 2rem !important;
+  }
+
+  .h-12 {
+    width: 2rem !important;
+    height: 2rem !important;
+  }
+
+  .w-8 {
+    width: 1.5rem !important;
+  }
+
+  .h-8 {
+    width: 1.5rem !important;
+  }
+
+  .avoid-page-break {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .large-card {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .large-card > *:first-child {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  /* If a large card is too big, allow breaking but keep title with content */
+  @supports (break-inside: avoid) {
+    .large-card {
+      break-inside: auto;
+    }
+
+    .large-card > div:first-child {
+      break-after: avoid;
+    }
+  }
+
+  .print-subcard {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .print-section-card {
+    page-break-before: always !important;
+    page-break-after: avoid !important;
+    page-break-inside: avoid !important;
+    break-before: always !important;
+    break-after: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .print-section-card:first-child {
+    page-break-before: auto !important;
+    break-before: auto !important;
+  }
+
+  .print-cover + .print-section-card {
+    page-break-before: auto !important;
+    break-before: auto !important;
+  }
+
+  .grid-cols-3 .print-subcard {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* ========================================================= */
+  /* --- NOVO: REGRAS ESPECÍFICAS PARA RELATÓRIOS E GRÁFICOS --- */
+  /* ========================================================= */
+
+  /* 1. Lógica de Visibilidade:
+     Se existir um elemento com ID #relatorio-area, escondemos tudo (body *) 
+     e mostramos apenas ele e seus filhos.
+     Isso garante que Sidebar, Menus e Cabeçalhos do sistema sumam.
+  */
+
+  /* Esconde todos os filhos diretos do body... */
+  body > * {
+    visibility: hidden;
+  }
+
+  /* ...Exceto o Root do React (onde o app vive) */
+  body > #root {
+    visibility: visible;
+  }
+
+  /* Dentro do Root, se estivermos imprimindo um relatório, escondemos o layout padrão */
+  #root > * {
+    visibility: hidden;
+  }
+
+  /* E mostramos APENAS a área de relatório ou de briefing */
+  #relatorio-area,
+  #relatorio-area *,
+  .print-content,
+  .print-content * {
+    visibility: visible;
+  }
+
+  /* 2. Posicionamento Absoluto para o Relatório ocupar a folha */
+  #relatorio-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white;
+  }
+
+  /* 3. Correção Crítica para Gráficos (Recharts) não cortarem */
+  .recharts-responsive-container {
+    width: 100% !important;
+    /* Define uma largura máxima segura para A4 */
+    max-width: 180mm !important;
+    height: 350px !important;
+    /* Centraliza */
+    margin: 0 auto !important;
+    overflow: visible !important;
+  }
+
+  /* Remove margens extras do gráfico para caber melhor */
+  .recharts-wrapper {
+    margin: 0 !important;
+  }
+}
+
+/* ============================================================ */
+/* --- REACT BIG CALENDAR - CORREÇÕES VISUAIS DEFINITIVAS --- */
+/* ============================================================ */
+
+/* 1. RESET ESTRUTURAL */
+.rbc-calendar {
+  border: none !important;
+  font-family: inherit;
+}
+
+.rbc-time-view {
+  border: none !important;
+  flex: 1;
+  /* Ocupa altura total */
+}
+
+/* 2. ALINHAMENTO DAS COLUNAS (FIXO E RÍGIDO) */
+
+/* Cabeçalho */
+.rbc-header {
+  border-bottom: 1px solid #e5e7eb !important;
+  /* Linha divisória */
+  border-left: 1px solid #e5e7eb !important;
+  /* Linha vertical */
+
+  /* Centralização do texto */
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 12px 0 !important;
+  /* Espaçamento vertical para o texto */
+
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #374151;
+  text-transform: capitalize;
+  background: white;
+}
+
+.rbc-header:first-child {
+  border-left: none !important;
+}
+
+/* Corpo (Fundo dos dias) */
+.rbc-day-bg {
+  border-left: 1px solid #e5e7eb !important;
+}
+
+.rbc-day-bg:first-child {
+  border-left: none !important;
+}
+
+/* --- TRUQUE FINAL DE ALINHAMENTO --- */
+/* Forçamos o conteúdo a SEMPRE mostrar a barra de rolagem (overflow-y: scroll).
+   Isso garante que a largura do corpo seja sempre fixa, impedindo a "dança" das colunas. */
+.rbc-time-content {
+  overflow-y: scroll !important;
+  /* Sempre mostra scrollbar vertical */
+  border-top: 1px solid #e5e7eb !important;
+}
+
+/* Remove margem automática do cabeçalho */
+.rbc-time-header {
+  margin-right: 0 !important;
+}
+
+/* Ajusta o padding do cabeçalho para ser IGUAL à largura da Scrollbar (14px) */
+/* Usamos !important para sobrescrever o cálculo JS da biblioteca */
+.rbc-time-header.rbc-overflowing {
+  margin-right: 0 !important;
+  padding-right: 14px !important;
+  /* Igual ao ::-webkit-scrollbar width */
+  border-right: 1px solid #e5e7eb !important;
+}
+
+/* Caso a biblioteca não adicione a classe overflowing, forçamos o padding mesmo assim */
+.rbc-time-header {
+  padding-right: 14px !important;
+  border-right: 1px solid #e5e7eb !important;
+}
+
+/* 3. CORES DO DIA ATUAL */
+/* Resolve o problema do contraste: fundo quase branco para destacar as tarefas */
+.rbc-today {
+  background-color: #f8fafc !important;
+  /* Slate-50 */
+}
+
+/* 4. LINHAS HORIZONTAIS */
+.rbc-timeslot-group {
+  border-bottom: 1px solid #f3f4f6 !important;
+  min-height: 60px !important;
+}
+
+.rbc-day-slot .rbc-time-slot {
+  border-top: 1px solid #f9fafb !important;
+}
+
+.rbc-time-view .rbc-time-gutter {
+  border-right: 1px solid #e5e7eb !important;
+}
+
+.rbc-time-header-gutter {
+  border-right: 1px solid #e5e7eb !important;
+}
+
+/* 5. VISUAL DOS EVENTOS (TAREFAS) */
+
+/* Container do evento */
+.rbc-event {
+  border: none !important;
+  padding: 1px !important;
+  min-height: 25px !important;
+  box-shadow: none !important;
+  /* IMPORTANTE: Não definimos background: transparent aqui para permitir a cor inline */
+}
+
+/* Conteúdo do evento */
+.rbc-event-content {
+  height: 100%;
+  display: flex !important;
+  align-items: center !important;
+  /* Centraliza texto verticalmente */
+  padding: 0 8px !important;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 6px;
+  overflow: hidden;
+  line-height: 1.1;
+}
+
+/* Esconde label de horário padrão */
+.rbc-event-label {
+  display: none !important;
+}
+
+/*Concertando margin do calendário */
+.rbc-day-slot .rbc-events-container {
+  margin-right: 0 !important;
+}
+
+/* 6. VISUAL DO DRAG & DROP */
+
+/* Preview (Bloco tracejado azul enquanto arrasta) */
+.rbc-addons-dnd-drag-preview {
+  background-color: rgba(56, 189, 248, 0.2) !important;
+  border: 2px dashed #0ea5e9 !important;
+  position: absolute;
+  z-index: 100;
+  box-sizing: border-box;
+}
+
+/* Item 272.8: fora de um arrasto, nenhuma pré-visualização sobra na tela (a do react-big-calendar às vezes ficava
+   presa na linha de "dia todo" da Semana); a classe é posta pelo GlobalCalendar quando não há arrasto em curso */
+.rbc-drag-idle .rbc-addons-dnd-drag-preview {
+  display: none !important;
+}
+
+/* Evento sendo movido (dentro do calendário) */
+.rbc-addons-dnd-dragged-event {
+  opacity: 0.6 !important;
+  pointer-events: none;
+}
+
+/* Indicador de "Agora" */
+.rbc-current-time-indicator {
+  background-color: #ef4444 !important;
+  height: 2px !important;
+}
+
+/* =========================================================================
+   BRIEFING — DOCUMENTO DE IMPRESSÃO (briefing-v2 E6, tramo_analise_pdf_briefing §3)
+   Vale para a tela de /print/briefing (pré-visualização) e para o papel.
+   Regras com !important porque o bloco genérico de impressão acima também usa.
+   ========================================================================= */
+/* ==========================================================================================================
+   Item 280 (C-JANELAS) — as janelas (modais) no telefone (abaixo de 640 px).
+   Regra geral para TODAS as janelas centradas (o padrão do sistema: `fixed inset-0 … flex items-center
+   justify-center` com a caixa branca como filha): a caixa ocupa a largura toda e no máximo a altura da tela,
+   rola por dentro, e os textos quebram linha (nomes e e-mails longos não saem da caixa). As janelas que já são
+   coluna (cabeçalho + corpo com rolagem + rodapé) continuam assim: só o corpo rola, título e botões ficam à vista.
+   As janelas da lista do Item 280 têm, além disto, ajustes próprios nos componentes.
+   ========================================================================================================== */
+@media (max-width: 639px) {
+  .fixed.inset-0.items-center.justify-center { padding: 0.5rem !important; }
+  .fixed.inset-0.items-center.justify-center > div:not(.fixed):not(.absolute) {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 1rem) !important;
+    overflow-y: auto !important;
+    overflow-wrap: break-word; /* só quebra a palavra maior que a caixa (e-mail, nome comprido); não encolhe botões */
+  }
+  /* caixa que já é coluna com rolagem própria: não ganha rolagem dupla */
+  .fixed.inset-0.items-center.justify-center > div.flex.flex-col:not(.fixed):not(.absolute) { overflow-y: hidden !important; }
+  /* dentro das janelas: cabeçalho e rodapé que são o primeiro e o último filho da coluna ficam sempre à vista */
+  .fixed.inset-0.items-center.justify-center > div.flex.flex-col > .flex-shrink-0:first-child,
+  .fixed.inset-0.items-center.justify-center > div.flex.flex-col > .shrink-0:first-child { position: sticky; top: 0; z-index: 1; }
+  /* janelas grandes (ex.: a da tarefa): a tela inteira, sem borda arredondada */
+  .fixed.inset-0.items-center.justify-center.phone-fullscreen-modal { padding: 0 !important; }
+  .fixed.inset-0.items-center.justify-center.phone-fullscreen-modal > div:not(.fixed):not(.absolute) { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; }
+}
+
+/* Item 283.7: campos de data e hora no iPhone (abaixo de 768 px). O Safari do iPhone desenha o campo nativo com largura
+   mínima própria (ex.: "23 de out. de 2026") e ignora o width: 100% — o campo vazava da caixa. Aqui o campo nunca passa
+   da caixa; os que devem ocupar a largura (w-full / flex-1) perdem o desenho nativo para respeitar a largura, com o
+   valor à esquerda e altura mínima (vazio, o iPhone deixava o campo sem altura). O seletor nativo continua abrindo. */
+@media (max-width: 767px) {
+  input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { min-width: 0; max-width: 100%; }
+  input[type="date"].w-full, input[type="date"].flex-1,
+  input[type="time"].w-full, input[type="time"].flex-1,
+  input[type="datetime-local"].w-full, input[type="datetime-local"].flex-1 { -webkit-appearance: none; appearance: none; min-height: 2.5rem; }
+  input::-webkit-date-and-time-value { text-align: left; min-height: 1.5em; }
+}
+
+/* Item 280 (C-1): a barra do Calendário no telefone — a data em cima, os botões em linha menor */
+@media (max-width: 639px) {
+  .rbc-toolbar { flex-wrap: wrap; gap: 6px; font-size: 13px; margin-bottom: 6px; }
+  .rbc-toolbar .rbc-toolbar-label { width: 100%; order: -1; text-align: center; font-weight: 600; padding: 2px 0; }
+  .rbc-toolbar button { padding: 4px 8px; }
+  /* a tabela da Agenda compacta no telefone */
+  .rbc-agenda-view table.rbc-agenda-table thead > tr > th,
+  .rbc-agenda-view table.rbc-agenda-table tbody > tr > td { padding: 6px 8px; font-size: 13px; }
+  .rbc-agenda-view table.rbc-agenda-table .rbc-agenda-date-cell,
+  .rbc-agenda-view table.rbc-agenda-table .rbc-agenda-time-cell { white-space: normal; }
+}
+
+/* Item 280 (C-1b, e A-2a em todas as larguras): o cabeçalho da Agenda (Data · Hora · Tarefa). A regra geral
+   `.rbc-header { display: flex }` (feita para o cabeçalho dos dias da Semana) vale também para os <th> da Agenda e os
+   empilha um embaixo do outro — aqui eles voltam a ser células de tabela, na mesma linha (desde o A-2a, 20/10/2026,
+   também no computador — decisão do Pedro). */
+.rbc-agenda-view table.rbc-agenda-table thead > tr > th.rbc-header {
+  display: table-cell !important;
+  padding: 6px 8px !important;
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* ==========================================================================================================
+   Item 280 (Fase 4) — modo escuro, DESLIGADO por padrão. Liga com data-theme="dark" no <html> (utils/appearance.ts).
+   Base: tokens de fundo, superfície, texto e borda (claro e escuro). No escuro, as classes neutras mais usadas do
+   sistema (bg-white, bg-gray-*, text-gray-*, border-gray-*…) passam a ler os tokens — assim toda a tela acompanha
+   sem mexer componente por componente. A cor do escritório (--color-primary-*) e as prioridades (--color-priority-*)
+   não mudam: no escuro os tons claros (primary-50/100) viram um véu da cor, e os textos primary-600/700/800 clareiam.
+   Cores com significado (status, receita/despesa, avisos) ficam como estão.
+   ========================================================================================================== */
+:root {
+  --app-bg: 249 250 251;      /* gray-50  */
+  --surface: 255 255 255;     /* white    */
+  --surface-2: 243 244 246;   /* gray-100 */
+  --surface-3: 229 231 235;   /* gray-200 */
+  --text-1: 17 24 39;         /* gray-900 */
+  --text-2: 55 65 81;         /* gray-700 */
+  --text-3: 107 114 128;      /* gray-500 */
+  --text-4: 156 163 175;      /* gray-400 */
+  --border-1: 229 231 235;    /* gray-200 */
+  --border-2: 209 213 219;    /* gray-300 */
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --app-bg: 17 24 39;         /* #111827 */
+  --surface: 31 41 55;        /* #1f2937 */
+  --surface-2: 41 53 72;      /* #293548 */
+  --surface-3: 55 65 81;      /* #374151 */
+  --text-1: 243 244 246;      /* #f3f4f6 — 15,9:1 sobre a superfície */
+  --text-2: 209 213 219;      /* #d1d5db — 11,6:1 */
+  --text-3: 170 178 192;      /* #aab2c0 — 6,6:1 sobre a superfície; 5,6:1 sobre surface-2 (A-6) */
+  --text-4: 156 163 175;      /* #9ca3af — 5,8:1 sobre a superfície; 4,9:1 sobre surface-2 (A-6) */
+  --border-1: 55 65 81;       /* #374151 */
+  --border-2: 75 85 99;       /* #4b5563 */
+  background-color: rgb(var(--app-bg));
+  color: rgb(var(--text-1));
+}
+:root[data-theme="dark"] body { background-color: rgb(var(--app-bg)); color: rgb(var(--text-1)); }
+/* Papel é sempre claro: ao imprimir qualquer tela no escuro, os tokens voltam aos valores do claro */
+@media print {
+  :root[data-theme="dark"] {
+    color-scheme: light;
+    --app-bg: 249 250 251; --surface: 255 255 255; --surface-2: 243 244 246; --surface-3: 229 231 235;
+    --text-1: 17 24 39; --text-2: 55 65 81; --text-3: 107 114 128; --text-4: 156 163 175;
+    --border-1: 229 231 235; --border-2: 209 213 219;
+    background-color: rgb(var(--app-bg)); color: rgb(var(--text-1));
+  }
+}
+
+/* fundos */
+:root[data-theme="dark"] .bg-white { background-color: rgb(var(--surface)); }
+:root[data-theme="dark"] .bg-gray-50, :root[data-theme="dark"] .bg-gray-50\/50, :root[data-theme="dark"] .bg-gray-50\/60,
+:root[data-theme="dark"] .bg-gray-50\/40 { background-color: rgb(var(--app-bg)); }
+:root[data-theme="dark"] .bg-gray-100, :root[data-theme="dark"] .bg-gray-100\/50, :root[data-theme="dark"] .bg-gray-100\/60 { background-color: rgb(var(--surface-2)); }
+:root[data-theme="dark"] .bg-gray-200 { background-color: rgb(var(--surface-3)); }
+:root[data-theme="dark"] .hover\:bg-gray-50:hover, :root[data-theme="dark"] .hover\:bg-gray-100:hover { background-color: rgb(var(--surface-2)); }
+:root[data-theme="dark"] .hover\:bg-gray-200:hover { background-color: rgb(var(--surface-3)); }
+/* textos */
+:root[data-theme="dark"] .text-gray-900, :root[data-theme="dark"] .text-gray-800 { color: rgb(var(--text-1)); }
+:root[data-theme="dark"] .text-gray-700, :root[data-theme="dark"] .text-gray-600, :root[data-theme="dark"] .text-secondary-500,
+:root[data-theme="dark"] .text-secondary-600 { color: rgb(var(--text-2)); }
+:root[data-theme="dark"] .text-gray-500 { color: rgb(var(--text-3)); }
+:root[data-theme="dark"] .text-gray-400, :root[data-theme="dark"] .text-gray-300 { color: rgb(var(--text-4)); }
+:root[data-theme="dark"] .hover\:text-gray-900:hover, :root[data-theme="dark"] .hover\:text-gray-800:hover,
+:root[data-theme="dark"] .hover\:text-gray-700:hover, :root[data-theme="dark"] .hover\:text-gray-600:hover { color: rgb(var(--text-1)); }
+:root[data-theme="dark"] .placeholder-gray-400::placeholder, :root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder { color: rgb(var(--text-4)); }
+/* bordas e divisórias */
+:root[data-theme="dark"] .border-gray-50, :root[data-theme="dark"] .border-gray-100, :root[data-theme="dark"] .border-gray-200,
+:root[data-theme="dark"] .border-gray-200\/60 { border-color: rgb(var(--border-1)); }
+:root[data-theme="dark"] .border-gray-300 { border-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .hover\:border-gray-300:hover { border-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .divide-gray-50 > :not([hidden]) ~ :not([hidden]),
+:root[data-theme="dark"] .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+:root[data-theme="dark"] .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { border-color: rgb(var(--border-1)); }
+:root[data-theme="dark"] .border-white { border-color: rgb(var(--surface)); }
+/* a cor do escritório no escuro: véu nos tons claros, texto mais claro */
+:root[data-theme="dark"] .bg-primary-50 { background-color: rgb(var(--color-primary-500) / 0.16); }
+:root[data-theme="dark"] .bg-primary-100 { background-color: rgb(var(--color-primary-500) / 0.26); }
+:root[data-theme="dark"] .hover\:bg-primary-50:hover { background-color: rgb(var(--color-primary-500) / 0.16); }
+:root[data-theme="dark"] .hover\:bg-primary-100:hover { background-color: rgb(var(--color-primary-500) / 0.3); }
+:root[data-theme="dark"] .text-primary-600, :root[data-theme="dark"] .text-primary-700, :root[data-theme="dark"] .text-primary-800 { color: rgb(var(--color-primary-300)); }
+:root[data-theme="dark"] .hover\:text-primary-700:hover, :root[data-theme="dark"] .hover\:text-primary-800:hover { color: rgb(var(--color-primary-200)); }
+:root[data-theme="dark"] .border-primary-100, :root[data-theme="dark"] .border-primary-200 { border-color: rgb(var(--color-primary-500) / 0.45); }
+:root[data-theme="dark"] .ring-primary-200 { --tw-ring-color: rgb(var(--color-primary-500) / 0.45); }
+/* avisos coloridos claros (âmbar/vermelho/verde-claro) ganham o fundo escuro com um véu da própria cor */
+:root[data-theme="dark"] .bg-amber-50 { background-color: rgb(245 158 11 / 0.14); }
+:root[data-theme="dark"] .bg-red-50, :root[data-theme="dark"] .bg-red-50\/60, :root[data-theme="dark"] .bg-red-50\/40 { background-color: rgb(239 68 68 / 0.14); }
+:root[data-theme="dark"] .bg-green-50 { background-color: rgb(34 197 94 / 0.14); }
+:root[data-theme="dark"] .bg-yellow-100 { background-color: rgb(234 179 8 / 0.2); }
+:root[data-theme="dark"] .bg-green-100 { background-color: rgb(34 197 94 / 0.2); }
+:root[data-theme="dark"] .bg-red-100 { background-color: rgb(239 68 68 / 0.2); }
+:root[data-theme="dark"] .text-amber-800, :root[data-theme="dark"] .text-amber-700 { color: rgb(252 211 77); }
+:root[data-theme="dark"] .text-red-800, :root[data-theme="dark"] .text-red-700 { color: rgb(252 165 165); }
+:root[data-theme="dark"] .text-green-800, :root[data-theme="dark"] .text-green-700 { color: rgb(134 239 172); }
+:root[data-theme="dark"] .text-yellow-800 { color: rgb(253 224 71); }
+:root[data-theme="dark"] .border-amber-200, :root[data-theme="dark"] .border-red-200, :root[data-theme="dark"] .border-green-200 { border-color: rgb(var(--border-2)); }
+/* Calendário (react-big-calendar) */
+/* Item 294 (B): cartão do "A agendar" com a cor da pessoa (2+ pessoas selecionadas) — os dois tons vêm do
+   utils/personCardTint.ts como variáveis; no escuro, o tom escuro da cor */
+.person-card-tint { background-color: rgb(var(--person-tint)); }
+:root[data-theme="dark"] .person-card-tint { background-color: rgb(var(--person-tint-dark)); }
+
+:root[data-theme="dark"] .rbc-calendar { color: rgb(var(--text-1)); }
+:root[data-theme="dark"] .rbc-time-view, :root[data-theme="dark"] .rbc-month-view, :root[data-theme="dark"] .rbc-agenda-view,
+:root[data-theme="dark"] .rbc-time-header-content, :root[data-theme="dark"] .rbc-time-content, :root[data-theme="dark"] .rbc-timeslot-group,
+:root[data-theme="dark"] .rbc-day-slot .rbc-time-slot, :root[data-theme="dark"] .rbc-month-row, :root[data-theme="dark"] .rbc-day-bg,
+:root[data-theme="dark"] .rbc-header, :root[data-theme="dark"] .rbc-time-header, :root[data-theme="dark"] .rbc-time-gutter .rbc-timeslot-group,
+:root[data-theme="dark"] .rbc-agenda-view table.rbc-agenda-table, :root[data-theme="dark"] .rbc-agenda-view table.rbc-agenda-table thead > tr > th,
+:root[data-theme="dark"] .rbc-agenda-view table.rbc-agenda-table tbody > tr > td, :root[data-theme="dark"] .rbc-day-slot .rbc-events-container,
+:root[data-theme="dark"] .rbc-time-header.rbc-overflowing, :root[data-theme="dark"] .rbc-month-view .rbc-date-cell { border-color: rgb(var(--border-1)) !important; }
+:root[data-theme="dark"] .rbc-off-range-bg { background-color: rgb(var(--app-bg)); }
+:root[data-theme="dark"] .rbc-today { background-color: rgb(var(--color-primary-500) / 0.12); }
+:root[data-theme="dark"] .rbc-toolbar button { color: rgb(var(--text-2)); border-color: rgb(var(--border-2)); background-color: rgb(var(--surface)); }
+:root[data-theme="dark"] .rbc-toolbar button:hover, :root[data-theme="dark"] .rbc-toolbar button.rbc-active { background-color: rgb(var(--surface-3)); color: rgb(var(--text-1)); border-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .rbc-label, :root[data-theme="dark"] .rbc-header, :root[data-theme="dark"] .rbc-agenda-view table.rbc-agenda-table thead > tr > th { color: rgb(var(--text-3)); }
+:root[data-theme="dark"] .rbc-show-more { background-color: rgb(var(--surface)); color: rgb(var(--color-primary-300)); }
+/* as regras antigas do Calendário (acima, com fundo branco e !important) perdem para estas no escuro */
+:root[data-theme="dark"] .rbc-header, :root[data-theme="dark"] .rbc-time-header-gutter, :root[data-theme="dark"] .rbc-time-view .rbc-time-gutter,
+:root[data-theme="dark"] .rbc-time-header-content, :root[data-theme="dark"] .rbc-day-bg, :root[data-theme="dark"] .rbc-day-slot { background-color: rgb(var(--surface)) !important; }
+:root[data-theme="dark"] .rbc-today, :root[data-theme="dark"] .rbc-day-bg.rbc-today, :root[data-theme="dark"] .rbc-day-slot.rbc-today,
+:root[data-theme="dark"] .rbc-header.rbc-today { background-color: rgb(var(--color-primary-500) / 0.14) !important; }
+:root[data-theme="dark"] .rbc-off-range-bg { background-color: rgb(var(--app-bg)) !important; }
+/* sobras achadas na varredura: trilhos e toggles claros, e o botão escuro do dia (não pode sumir no fundo escuro) */
+:root[data-theme="dark"] .bg-gray-200\/70, :root[data-theme="dark"] .bg-gray-200\/60, :root[data-theme="dark"] .bg-gray-200\/50, :root[data-theme="dark"] .bg-gray-300 { background-color: rgb(var(--surface-3)); }
+:root[data-theme="dark"] .bg-emerald-50 { background-color: rgb(16 185 129 / 0.16); }
+:root[data-theme="dark"] .border-emerald-300 { border-color: rgb(16 185 129 / 0.5); }
+:root[data-theme="dark"] .bg-gray-800 { background-color: rgb(var(--surface-3)); }
+:root[data-theme="dark"] .hover\:bg-gray-700:hover { background-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .bg-gray-900\/90 { background-color: rgb(var(--surface-3) / 0.96); }
+/* gráficos (recharts) */
+:root[data-theme="dark"] .recharts-cartesian-grid line { stroke: rgb(var(--border-1)); }
+:root[data-theme="dark"] .recharts-text tspan, :root[data-theme="dark"] .recharts-legend-item-text { fill: rgb(var(--text-3)); color: rgb(var(--text-3)); }
+:root[data-theme="dark"] .recharts-default-tooltip { background-color: rgb(var(--surface)) !important; border-color: rgb(var(--border-2)) !important; color: rgb(var(--text-1)); }
+/* Item 299 (parte 11): a faixa da borda esquerda (receita verde, despesa vermelha) — no escuro a cor da borda cinza
+   cobria as quatro bordas e a faixa sumia (é ela que diz receita ou despesa na lista de Categorias) */
+:root[data-theme="dark"] .border-l-4.border-l-green-500 { border-left-color: #22c55e; }
+:root[data-theme="dark"] .border-l-4.border-l-red-500 { border-left-color: #ef4444; }
+/* Item 299 (parte 11): o fundo vermelho-claro ao passar o mouse numa lixeira ficava rosa-claro no escuro */
+:root[data-theme="dark"] .hover\:bg-red-50:hover { background-color: rgb(239 68 68 / 0.14); }
+/* 13/11/2026 (pedido do Pedro): o destaque ao passar o mouse nas listas de Receitas (verde) e nos avisos (âmbar) ficava
+   claro no escuro, com o texto claro por cima — ilegível; agora escuro na cor de cada um, como o vermelho de Despesas */
+:root[data-theme="dark"] .hover\:bg-green-50:hover { background-color: rgb(34 197 94 / 0.14); }
+:root[data-theme="dark"] .hover\:bg-amber-50:hover { background-color: rgb(245 158 11 / 0.14); }
+/* Item 299 (parte 10): o espaço entre as fatias da pizza é o fundo do cartão (o branco do recharts brilhava no escuro) */
+:root[data-theme="dark"] .recharts-pie-sector .recharts-sector { stroke: rgb(var(--surface)); }
+
+/* 13/11/2026 (pedido do Pedro) — as linhas das tabelas dos Relatórios do Financeiro (cliente, projeto, categoria, despesa,
+   item; a aberta e ao passar o mouse), no claro e no escuro. No escuro, a linha do projeto ficava creme com o texto claro
+   (o laranja-claro não tinha versão escura) e as coloridas eram transparentes. Agora cada nível tem a sua cor SÓLIDA — no
+   escuro, a cor do nível misturada à superfície, o mesmo tom das listas de Receitas e Despesas —, a aberta e a do mouse um
+   tom acima, e a 1ª coluna fixa herda a cor da linha (acompanha o destaque; nada aparece por baixo dela ao rolar para o
+   lado). Uso: utils/reportRows.ts. No papel, sempre o claro. */
+.rel-linha { background-color: var(--rel-bg); }
+.rel-linha.rel-aberta, .rel-linha.rel-clicavel:hover { background-color: var(--rel-bg-forte); }
+.rel-par       { --rel-bg: rgb(255 255 255); --rel-bg-forte: rgb(243 244 246); }
+.rel-impar     { --rel-bg: rgb(249 250 251); --rel-bg-forte: rgb(243 244 246); }
+.rel-item      { --rel-bg: rgb(243 244 246); --rel-bg-forte: rgb(229 231 235); }
+.rel-sub       { --rel-bg: rgb(249 250 251); --rel-bg-forte: rgb(243 244 246); }
+.rel-projeto   { --rel-bg: rgb(255 247 237); --rel-bg-forte: rgb(255 237 213); }
+.rel-despesa   { --rel-bg: rgb(254 242 242); --rel-bg-forte: rgb(254 226 226); }
+.rel-resultado { --rel-bg: rgb(var(--color-primary-50)); --rel-bg-forte: rgb(var(--color-primary-100)); }
+.rel-margem    { --rel-bg: color-mix(in srgb, rgb(var(--color-primary-50)) 50%, rgb(255 255 255)); --rel-bg-forte: rgb(var(--color-primary-50)); }
+.rel-aviso     { --rel-bg: rgb(255 251 235); --rel-bg-forte: rgb(254 243 199); }
+/* 13/11/2026 (pedido do Pedro) — os avisos (o do canto de cima, components/ui/Notification.tsx, e as pílulas do rodapé,
+   components/ui/ToastHost.tsx): fundo SÓLIDO (no escuro eles ficavam transparentes e não se liam), a cor pelo tipo, a faixa
+   da esquerda mais forte e o texto com contraste de sobra (7:1 ou mais) no claro e no escuro. */
+.aviso-sucesso { background-color: rgb(220 252 231); border-color: rgb(134 239 172); border-left-color: rgb(22 163 74); color: rgb(20 83 45); }
+.aviso-erro    { background-color: rgb(254 226 226); border-color: rgb(252 165 165); border-left-color: rgb(220 38 38); color: rgb(127 29 29); }
+.aviso-alerta  { background-color: rgb(254 243 199); border-color: rgb(252 211 77); border-left-color: rgb(217 119 6); color: rgb(120 53 15); }
+.aviso-info    { background-color: rgb(255 255 255); border-color: rgb(209 213 219); border-left-color: rgb(var(--color-primary-600)); color: rgb(31 41 55); }
+.aviso-sucesso .aviso-icone { color: rgb(22 163 74); }
+.aviso-erro .aviso-icone    { color: rgb(220 38 38); }
+.aviso-alerta .aviso-icone  { color: rgb(217 119 6); }
+.aviso-info .aviso-icone    { color: rgb(var(--color-primary-600)); }
+:root[data-theme="dark"] .aviso-sucesso { background-color: rgb(20 83 45); border-color: rgb(21 128 61); border-left-color: rgb(74 222 128); color: rgb(240 253 244); }
+:root[data-theme="dark"] .aviso-erro    { background-color: rgb(127 29 29); border-color: rgb(185 28 28); border-left-color: rgb(248 113 113); color: rgb(254 242 242); }
+:root[data-theme="dark"] .aviso-alerta  { background-color: rgb(120 53 15); border-color: rgb(180 83 9); border-left-color: rgb(251 191 36); color: rgb(255 251 235); }
+:root[data-theme="dark"] .aviso-info    { background-color: rgb(var(--surface-3)); border-color: rgb(var(--border-2)); border-left-color: rgb(var(--color-primary-300)); color: rgb(var(--text-1)); }
+:root[data-theme="dark"] .aviso-sucesso .aviso-icone { color: rgb(134 239 172); }
+:root[data-theme="dark"] .aviso-erro .aviso-icone    { color: rgb(252 165 165); }
+:root[data-theme="dark"] .aviso-alerta .aviso-icone  { color: rgb(252 211 77); }
+:root[data-theme="dark"] .aviso-info .aviso-icone    { color: rgb(var(--color-primary-300)); }
+/* nos Relatórios, também: a aba ativa (primary-50 a meia força), o texto da nota da DRE (primary-900) e o fundo laranja dos ícones
+   dos cartões ficavam claros ou escuros demais no escuro */
+:root[data-theme="dark"] .bg-primary-50\/50 { background-color: rgb(var(--color-primary-500) / 0.12); }
+:root[data-theme="dark"] .text-primary-900 { color: rgb(var(--color-primary-200)); }
+:root[data-theme="dark"] .bg-orange-100 { background-color: rgb(249 115 22 / 0.2); }
+@media not print {
+  :root[data-theme="dark"] .rel-linha { border-color: rgb(var(--border-1)); }
+  :root[data-theme="dark"] .rel-par       { --rel-bg: rgb(var(--surface)); --rel-bg-forte: rgb(var(--surface-2)); }
+  :root[data-theme="dark"] .rel-impar     { --rel-bg: rgb(var(--app-bg)); --rel-bg-forte: rgb(var(--surface-2)); }
+  :root[data-theme="dark"] .rel-item      { --rel-bg: rgb(var(--surface-2)); --rel-bg-forte: rgb(var(--surface-3)); }
+  :root[data-theme="dark"] .rel-sub       { --rel-bg: rgb(var(--app-bg)); --rel-bg-forte: rgb(var(--surface-2)); }
+  :root[data-theme="dark"] .rel-projeto   { --rel-bg: color-mix(in srgb, rgb(249 115 22) 16%, rgb(var(--surface))); --rel-bg-forte: color-mix(in srgb, rgb(249 115 22) 26%, rgb(var(--surface))); }
+  :root[data-theme="dark"] .rel-despesa   { --rel-bg: color-mix(in srgb, rgb(239 68 68) 14%, rgb(var(--surface))); --rel-bg-forte: color-mix(in srgb, rgb(239 68 68) 24%, rgb(var(--surface))); }
+  :root[data-theme="dark"] .rel-resultado { --rel-bg: color-mix(in srgb, rgb(var(--color-primary-500)) 16%, rgb(var(--surface))); --rel-bg-forte: color-mix(in srgb, rgb(var(--color-primary-500)) 26%, rgb(var(--surface))); }
+  :root[data-theme="dark"] .rel-margem    { --rel-bg: color-mix(in srgb, rgb(var(--color-primary-500)) 8%, rgb(var(--surface))); --rel-bg-forte: color-mix(in srgb, rgb(var(--color-primary-500)) 18%, rgb(var(--surface))); }
+  :root[data-theme="dark"] .rel-aviso     { --rel-bg: color-mix(in srgb, rgb(245 158 11) 14%, rgb(var(--surface))); --rel-bg-forte: color-mix(in srgb, rgb(245 158 11) 24%, rgb(var(--surface))); }
+}
+
+.print-wrapper {
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 12px 16px 32px;
+  background: #fff;
+  color: #111827;
+  font-size: 10pt;
+  line-height: 1.3;
+  overflow: visible !important;
+}
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+  font-size: 12px;
+  color: #6b7280;
+}
+.print-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgb(var(--color-primary-600, 36 112 134));
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.print-toolbar-button:hover { background: rgb(var(--color-primary-700, 29 90 108)); }
+/* Item 272.17: folhas A4 montadas pelo sistema (utils/printPagination.ts) — cabeçalho, corpo e rodapé com "Página X
+   de Y" em cada folha. Valem igual na tela e no papel (a tela de impressão liga as regras do papel na tela —
+   utils/printEmulation.ts). Medidas: folha 196 × 288 mm (cabe no A4 com folga); corpo 182 × 251 mm; colunas do
+   corpo = páginas (column-gap só separa as cópias). Se mudar alguma medida, manter a soma: 6 + 14 + 4 + 251 + 3 + 10 = 288. */
+.print-wrapper .bp-doc { display: flex; flex-direction: column; align-items: center; }
+.print-wrapper .bp-sheet {
+  width: 196mm;
+  height: 288mm;
+  padding: 6mm 7mm 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #fff;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.print-wrapper .bp-sheet:not(:last-child) { break-after: page; page-break-after: always; }
+.print-wrapper .bp-header {
+  flex: none;
+  height: 14mm;
+  margin: 0 0 4mm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e5e7eb;
+}
+.print-wrapper .bp-header .print-logo-img { max-height: 8mm; max-width: 40mm; width: auto; object-fit: contain; }
+.print-wrapper .bp-header .print-header-info { text-align: right; font-size: 8pt !important; color: #4b5563 !important; }
+.print-wrapper .bp-header .print-project-name { font-weight: 600; color: #111827 !important; margin: 0; }
+.print-wrapper .bp-header .print-client-name { font-size: 7.5pt !important; color: #6b7280 !important; }
+.print-wrapper .bp-body { flex: none; position: relative; width: 182mm; height: 251mm; overflow: hidden; }
+.print-wrapper .bp-flow {
+  width: 182mm;
+  height: 251mm;
+  column-width: 182mm;
+  column-count: 1;
+  column-gap: 10mm;
+  column-fill: auto;
+}
+.print-wrapper .bp-footer {
+  flex: none;
+  height: 10mm;
+  margin: 3mm 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 4mm;
+  align-items: center;
+  border-top: 1px solid #e5e7eb;
+  font-size: 7.5pt !important;
+  color: #6b7280 !important;
+}
+.print-wrapper .bp-footer > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-wrapper .bp-footer-page { text-align: center; color: #374151 !important; font-weight: 600; }
+.print-wrapper .bp-footer-right { text-align: right; }
+.print-wrapper .print-toolbar-button { cursor: pointer; }
+.v-obs-short { display: none; }
+
+/* Capa compacta */
+.print-wrapper .print-cover {
+  min-height: 0 !important;
+  padding: 0 0 4mm !important;
+  margin: 0 0 5mm !important;
+  border-bottom: 2px solid rgb(var(--color-primary-600, 36 112 134)) !important;
+}
+.print-wrapper .print-cover-head { margin-bottom: 3mm; }
+.print-wrapper .print-cover-kicker { margin: 0; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280; }
+.print-wrapper .print-cover-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 18pt !important;
+  font-weight: 700;
+  color: #111827 !important;
+  line-height: 1.15;
+}
+.print-wrapper .print-cover-sub { margin: 0.5mm 0 0; font-size: 9.5pt; color: #4b5563; }
+.print-wrapper .print-cover-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5mm 6mm; }
+.print-wrapper .print-cover-field-wide { grid-column: 1 / -1; }
+.print-wrapper .print-cover-label {
+  display: block;
+  font-size: 7.5pt;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #6b7280 !important;
+}
+.print-wrapper .print-cover-value { display: block; font-size: 9.5pt; color: #111827 !important; margin: 0; }
+.print-wrapper .print-cover-list { margin: 2mm 0; }
+
+/* Setores corridos: título em faixa com a cor do tema; nunca quebra de página antes do setor */
+.print-wrapper .print-sector { margin: 0 0 5mm !important; break-before: auto !important; page-break-before: auto !important; }
+.print-wrapper .print-sector-title {
+  margin: 0 0 3mm !important;
+  padding: 1.5mm 3mm !important;
+  border-radius: 2px;
+  background: rgb(var(--color-primary-600, 36 112 134)) !important;
+  color: #fff !important;
+  font-size: 11.5pt !important;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  break-after: avoid;
+  page-break-after: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+/* Grade dos cards (CardColumns): duas colunas independentes que empilham os cards em
+   sequência; card lg ocupa a linha inteira e reinicia as colunas (rodada 2, item 3b) */
+.print-wrapper .card-cols {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  column-gap: 8mm !important;
+  row-gap: 3mm !important;
+  align-items: start !important;
+}
+.print-wrapper .card-col { display: flex !important; flex-direction: column !important; gap: 3mm !important; min-width: 0; }
+.print-wrapper .card-col-full { grid-column: 1 / -1 !important; min-width: 0; }
+
+/* Card = subtítulo com linha fina; sem borda, sombra ou cantos; quebra só dentro do card */
+.print-wrapper .read-card {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 0 2mm !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.print-wrapper .read-card-lg { break-inside: auto !important; page-break-inside: auto !important; }
+/* Card só de texto corrido ou lista (Observações gerais, listas de recursos) e card com observação longa
+   podem quebrar entre páginas; nestes, o bloco de rótulo/valor e as listas ficam inteiros e só a observação
+   quebra. Título preso às primeiras linhas; mínimo de 3 linhas de cada lado da quebra (rodada 3, E21). */
+.print-wrapper .read-card:not(:has(.v-row)),
+.print-wrapper .read-card:has(.v-obs) { break-inside: auto !important; page-break-inside: auto !important; }
+.print-wrapper .read-card:has(.v-obs) > .grid,
+.print-wrapper .read-card:has(.v-obs) .v-tags,
+.print-wrapper .read-card:has(.v-obs) .v-custom { break-inside: avoid; page-break-inside: avoid; }
+.print-wrapper .read-card > h3,
+.print-wrapper .read-card > h4,
+.print-wrapper .v-obs-title { break-after: avoid; page-break-after: avoid; }
+.print-wrapper .read-card p,
+.print-wrapper .v-obs,
+.print-wrapper .v-tags,
+.print-wrapper .v-custom { orphans: 3; widows: 3; }
+.print-wrapper .v-title { margin: 0 0 1.5mm !important; padding-bottom: 1mm; border-bottom: 1px solid #d1d5db; break-after: avoid; page-break-after: avoid; }
+.print-wrapper .v-title h3 { margin: 0 !important; font-size: 10.5pt !important; font-weight: 700; color: #111827 !important; }
+.print-wrapper .v-title-icon { display: none !important; }
+.print-wrapper .read-card .grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  column-gap: 6mm !important;
+  row-gap: 1.2mm !important;
+  margin: 0 !important;
+}
+.print-wrapper .read-card-lg > .grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+
+/* Pares rótulo/valor: rótulo pequeno em caixa alta EM CIMA, valor normal EMBAIXO; cada par numa
+   célula inteira da grade (2 colunas em meia largura, 3 em largura total); célula com min-width 0 e
+   overflow-wrap para nunca sobrepor; valor longo (v-row-wide) ocupa a linha inteira (rodada 2, item 6) */
+.print-wrapper .v-row {
+  display: flex !important;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2mm;
+  min-width: 0;
+  padding: 0.6mm 0 !important;
+  border: 0 !important;
+  overflow-wrap: anywhere;
+}
+.print-wrapper .v-row-wide { grid-column: 1 / -1; }
+.print-wrapper .v-label {
+  margin: 0 !important;
+  font-size: 7pt !important;
+  font-weight: 600;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b7280 !important;
+}
+.print-wrapper .v-colon { display: none !important; }
+.print-wrapper .v-value { min-width: 0; font-size: 9.5pt !important; line-height: 1.25; color: #111827 !important; overflow-wrap: anywhere; }
+
+.print-wrapper .v-badge { padding: 0 !important; border: 0 !important; border-radius: 0; background: none !important; font-size: 9.5pt !important; font-weight: 400; color: #111827 !important; }
+
+/* Listas em linha separadas por " · " (recursos, materiais, tipos, paisagismo, itens de ambiente…);
+   itens personalizados com * — as listas das telas de leitura usam os ganchos v-tags-title / v-tags-list / v-tag */
+.print-wrapper .v-tags, .print-wrapper .v-custom { display: block; margin: 0.5mm 0 0 !important; padding: 0 !important; border: 0 !important; }
+.print-wrapper .v-tags-title {
+  display: inline !important;
+  margin: 0 2mm 0 0 !important;
+  font-size: 7.5pt !important;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #6b7280 !important;
+}
+.print-wrapper .v-tags-list { display: inline !important; margin: 0 !important; padding: 0 !important; line-height: 1.3 !important; }
+.print-wrapper .v-tag {
+  display: inline !important;
+  line-height: 1.3 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  font-size: 9.5pt !important;
+  font-weight: 400;
+  color: #111827 !important;
+}
+.print-wrapper .v-tag + .v-tag::before { content: " · " !important; color: #9ca3af; }
+.print-wrapper .v-tag-custom .v-custom-mark { color: #6b7280 !important; margin-left: 0.5mm; }
+
+/* Observações: parágrafo em itálico com "Obs.:" */
+.print-wrapper .v-obs { margin: 1mm 0 0 !important; padding: 0 !important; border: 0 !important; }
+.print-wrapper .v-obs-title { display: inline !important; margin: 0 1.5mm 0 0 !important; font-size: 9pt !important; font-weight: 600; font-style: italic; color: #374151 !important; }
+.print-wrapper .v-obs-long { display: none !important; }
+.print-wrapper .v-obs-short { display: inline !important; }
+.print-wrapper .v-obs-text { display: inline !important; padding: 0 !important; background: none !important; border-radius: 0; font-size: 9.5pt !important; font-style: italic; color: #374151 !important; }
+
+/* Sub-blocos (Cubas/Cocção, Closet/Banheiro…) sem caixa */
+.print-wrapper .print-subcard { border: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; margin: 0 0 1.5mm !important; break-inside: avoid; }
+.print-wrapper .print-subcard > h4 { margin: 0 0 0.5mm !important; font-size: 8.5pt !important; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #374151 !important; }
+.print-wrapper .print-subcard > p { margin: 0.5mm 0 0 !important; padding: 0 !important; border: 0 !important; font-size: 9pt !important; font-style: italic; color: #374151 !important; }
+
+/* Setor sem nenhum card e card sem conteúdo não imprimem */
+.print-wrapper .print-sector:not(:has(.read-card)) { display: none !important; }
+
+/* Item 272.17: o bloco do cabeçalho/rodapé fixos (position: fixed + thead/tfoot) saiu — cada folha tem os seus.
+   O que muda entre tela e papel fica na própria tela de impressão (BRIEFING_PRINT_MEDIA_CSS). */
+
+/* ============================================================ */
+/* Item 274.20 (revisado na revisão do lote 274): Calendário — "Ocultar fim de semana" no Mês. A semana começa no
+   domingo (pt-BR). Cada linha do mês (e o cabeçalho) fica com 7/5 da largura, deslocada 1/5 para a esquerda: cada dia
+   ocupa 20% da tela, de segunda a sexta à vista, e domingo/sábado ficam fora da área visível (a vista corta).
+   Tem de ser a LINHA INTEIRA (.rbc-month-row), não só o conteúdo: o calendário acha o dia do clique e o dia de destino
+   do arrasto medindo a linha (.rbc-month-row e .rbc-row-bg) e dividindo por 7 — com a linha deslocada, a conta bate
+   com o que aparece. Na Semana, a vista "work_week" da biblioteca já mostra só seg–sex. */
+.cal-hide-weekends .rbc-month-view {
+  overflow: hidden;
+}
+
+.cal-hide-weekends .rbc-month-view .rbc-month-header,
+.cal-hide-weekends .rbc-month-view .rbc-month-row {
+  width: 140%;
+  margin-left: -20%;
+}
+
+/* ---- A-6 (20/10/2026) — o que o Pedro achou no teste do escuro ---- */
+/* (a) e (c) quadros do setor e do projeto: a coluna (bg-gray-200/80) e as bordas (border-gray-300/50) não estavam remapeadas;
+   o selo de contagem (bg-white/50) e a coluna toda concluída (bg-green-50/80) também */
+:root[data-theme="dark"] .bg-gray-200\/80, :root[data-theme="dark"] .bg-gray-200\/90, :root[data-theme="dark"] .bg-gray-200\/40 { background-color: rgb(var(--surface-3)); }
+:root[data-theme="dark"] .border-gray-300\/50, :root[data-theme="dark"] .border-gray-300\/60, :root[data-theme="dark"] .border-gray-200\/50,
+:root[data-theme="dark"] .border-gray-200\/70, :root[data-theme="dark"] .border-gray-200\/80 { border-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .bg-white\/50, :root[data-theme="dark"] .bg-white\/60, :root[data-theme="dark"] .bg-white\/70,
+:root[data-theme="dark"] .bg-white\/80, :root[data-theme="dark"] .bg-white\/90, :root[data-theme="dark"] .bg-white\/95 { background-color: rgb(var(--surface)); }
+:root[data-theme="dark"] .bg-green-50\/80, :root[data-theme="dark"] .bg-green-50\/50 { background-color: rgb(34 197 94 / 0.16); }
+/* cartão concluído do quadro: cinza da superfície (não o fundo da página) e um pouco menos apagado */
+:root[data-theme="dark"] .bg-gray-50.opacity-60 { background-color: rgb(var(--surface-2)); opacity: 0.85; }
+/* (b) sombras coloridas feitas para o fundo claro (ex.: "Salvar Alterações" da janela da tarefa) */
+:root[data-theme="dark"] .shadow-primary-200, :root[data-theme="dark"] .shadow-green-200 { --tw-shadow-color: rgb(0 0 0 / 0.45); --tw-shadow: var(--tw-shadow-colored); }
+/* (d) Gantt — gantt-task-react 0.3.9 (classes fixas do dist/index.css da versão travada no package-lock) */
+:root[data-theme="dark"] ._2dZTy { fill: rgb(var(--surface)); }                       /* fundo das linhas da grade */
+:root[data-theme="dark"] ._2dZTy:nth-child(even) { fill: rgb(var(--surface-2)); }
+:root[data-theme="dark"] ._3rUKi, :root[data-theme="dark"] ._RuwuK, :root[data-theme="dark"] ._1rLuZ { stroke: rgb(var(--border-1)); }
+:root[data-theme="dark"] ._35nLX { fill: rgb(var(--surface)); stroke: rgb(var(--border-2)); } /* cabeçalho das datas */
+:root[data-theme="dark"] ._9w8d5, :root[data-theme="dark"] ._2q1Kt { fill: rgb(var(--text-2)); }  /* textos do cabeçalho */
+:root[data-theme="dark"] ._3KcaM { fill: rgb(var(--text-1)); }                       /* nome fora da barra */
+:root[data-theme="dark"] ._34SS0:nth-of-type(even) { background-color: rgb(var(--surface-2)); }
+:root[data-theme="dark"] ._3_ygE, :root[data-theme="dark"] ._3ZbQT, :root[data-theme="dark"] ._2eZzQ { border-color: rgb(var(--border-1)); }
+:root[data-theme="dark"] ._3T42e { background: rgb(var(--surface-2)); }              /* dica ao passar o mouse */
+:root[data-theme="dark"] ._29NTg, :root[data-theme="dark"] ._2QjE6 { color: rgb(var(--text-2)); }
+/* (e) o "Testar plano" usa bg-white/90 (remapeado acima) — o texto âmbar já clareia */
+/* (varredura 20/10/2026) textos pretos e cores com significado (vermelho = despesa, verde = receita…) clareiam no escuro;
+   chips cinza (bg-gray-200/100 com text-gray-500/400) usam a superfície mais escura para o texto apagado passar de 4,5:1 */
+:root[data-theme="dark"] .text-black { color: rgb(var(--text-1)); }
+:root[data-theme="dark"] .text-red-600, :root[data-theme="dark"] .text-red-700, :root[data-theme="dark"] .text-red-500 { color: #f87171; }
+:root[data-theme="dark"] .text-green-600, :root[data-theme="dark"] .text-green-700, :root[data-theme="dark"] .text-green-500 { color: #4ade80; }
+:root[data-theme="dark"] .text-emerald-600, :root[data-theme="dark"] .text-emerald-700, :root[data-theme="dark"] .text-emerald-800 { color: #34d399; }
+:root[data-theme="dark"] .text-amber-600, :root[data-theme="dark"] .text-yellow-600, :root[data-theme="dark"] .text-yellow-700 { color: #fbbf24; }
+:root[data-theme="dark"] .text-blue-600, :root[data-theme="dark"] .text-blue-700, :root[data-theme="dark"] .text-sky-700, :root[data-theme="dark"] .text-indigo-600 { color: #60a5fa; }
+:root[data-theme="dark"] .text-orange-600 { color: #fb923c; }
+:root[data-theme="dark"] .bg-gray-200.text-gray-500, :root[data-theme="dark"] .bg-gray-200.text-gray-600,
+:root[data-theme="dark"] .bg-gray-100.text-gray-400, :root[data-theme="dark"] .bg-gray-100.text-gray-500 { background-color: rgb(var(--surface-2)); }
+/* iniciais e selos na cor do escritório: texto um tom mais claro (primary-200) sobre o véu */
+:root[data-theme="dark"] .bg-primary-100.text-primary-700, :root[data-theme="dark"] .bg-primary-100.text-primary-600,
+:root[data-theme="dark"] .bg-primary-50.text-primary-700, :root[data-theme="dark"] .bg-primary-50.text-primary-600 { color: rgb(var(--color-primary-200)); }
+/* véus da cor do escritório com transparência (ex.: aba ativa dos Relatórios, bg-primary-50/50) */
+:root[data-theme="dark"] .bg-primary-50\/50, :root[data-theme="dark"] .bg-primary-50\/40, :root[data-theme="dark"] .bg-primary-50\/60,
+:root[data-theme="dark"] .bg-primary-50\/30, :root[data-theme="dark"] .bg-primary-50\/80, :root[data-theme="dark"] .bg-primary-100\/50,
+:root[data-theme="dark"] .bg-primary-100\/60, :root[data-theme="dark"] .bg-primary-100\/40 { background-color: rgb(var(--color-primary-500) / 0.16); }
+/* véus cinza claros com transparência (ex.: a área das tarefas de cada pessoa na Central) e os selos amarelos */
+:root[data-theme="dark"] .bg-gray-50\/30, :root[data-theme="dark"] .bg-gray-50\/20, :root[data-theme="dark"] .bg-gray-50\/70, :root[data-theme="dark"] .bg-gray-50\/80 { background-color: rgb(var(--app-bg)); }
+:root[data-theme="dark"] .bg-yellow-50, :root[data-theme="dark"] .bg-amber-100, :root[data-theme="dark"] .hover\:bg-amber-100:hover, :root[data-theme="dark"] .bg-yellow-50\/50 { background-color: rgb(245 158 11 / 0.18); }
+:root[data-theme="dark"] .text-amber-900, :root[data-theme="dark"] .text-yellow-900 { color: #fcd34d; }
+
+/* Item 280 — A-2b (20/10/2026): o Mês do celular no estilo do iPhone — barrinhas coloridas por dia, sem texto;
+   o número do dia é um botão (abre a lista das tarefas do dia). Só abaixo de 768 px. */
+@media (max-width: 767px) {
+  /* !important: a regra antiga do calendário (.rbc-event com min-height 25px e padding 1px, também !important) perde aqui */
+  .rbc-month-view .rbc-event.tramo-month-bar { height: 6px !important; min-height: 0 !important; padding: 0 !important; margin: 0 2px 2px !important; border-radius: 3px !important; }
+  .rbc-month-view .rbc-event.tramo-month-bar .rbc-event-content { display: none; }
+  .rbc-month-view .rbc-row-segment { padding: 0 1px 1px; }
+  .rbc-month-view .rbc-show-more { font-size: 10px; line-height: 1.2; padding: 0 4px; }
+  .rbc-month-view .rbc-date-cell { padding: 2px 2px 0; }
+  .rbc-month-view .rbc-date-cell .tramo-month-day { font-size: 13px; padding: 2px 6px; }
+  .rbc-month-view .rbc-header { padding: 6px 0 !important; font-size: 0.7rem; }
+  /* Item 283.1: no Dia e 3 dias, tocar num horário cria a tarefa — o cursor de clique faz o iPhone entregar o toque */
+  .tramo-tap-create .rbc-day-slot { cursor: pointer; }
+}
+
+/* Logo do Tramo no escuro (Item 280, 20/10/2026): duas imagens no TramoLogo; a troca é só CSS no data-theme="dark".
+   A escura (tramo-logo-dark-background.svg) quase não tem margem no desenho e, na mesma caixa, apareceria ~8% maior
+   que a clara — por isso o scale(0.92) uniforme (sem esticar): o tamanho visível fica o mesmo de hoje. */
+.tramo-logo-dark { display: none !important; }
+:root[data-theme="dark"] .tramo-logo-light { display: none !important; }
+:root[data-theme="dark"] .tramo-logo-dark { display: inline !important; transform: scale(0.92); transform-origin: center; }
+/* No cabeçalho as duas imagens são irmãs dentro de um space-x-3: a escura não pode herdar a margem da clara escondida */
+:root[data-theme="dark"] [class*="space-x"] > .tramo-logo-light + .tramo-logo-dark { margin-left: 0 !important; }
+/* Fundo das telas de entrada (login, cadastro, senha): o degradê claro (from-primary-50 to-secondary-50) vira o fundo escuro.
+   Hoje essas telas são sempre claras (ninguém está logado); fica pronto para quando o modo seguir o navegador. */
+:root[data-theme="dark"] .from-primary-50 { --tw-gradient-from: rgb(var(--app-bg)) var(--tw-gradient-from-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+:root[data-theme="dark"] .to-secondary-50 { --tw-gradient-to: rgb(var(--surface)) var(--tw-gradient-to-position); }
+
+/* Item 284.3 — título da coluna dos quadros (Escritório, Quadro do projeto): fundo SÓLIDO, no mesmo tom que a coluna
+   translúcida tinha sobre o quadro (gray-200/80 e green-50/80 sobre o gray-100; no escuro, o verde 16% sobre o
+   surface-2). Antes o título herdava a cor translúcida e "grudava" no alto: numa janela baixa, os cartões apareciam
+   acima e através dele. */
+/* Item 284 (correção 3): a coluna do nome do Pipeline (fixa ao rolar de lado) com fundo SÓLIDO em todos os estados —
+   o véu da linha (primary-50 a 40%) era transparente e, ao tocar na linha no celular ou passar o mouse, as marcas das
+   etapas (andamento e o alfinete) apareciam por trás do nome. O véu agora é uma camada por cima do fundo sólido, no
+   mesmo tom de antes; no escuro, o véu do escuro (primary-500 a 16%) sobre a superfície. */
+.pipeline-name-cell { background-color: #fff; }
+.group:hover > .pipeline-name-cell,
+.group:active > .pipeline-name-cell,
+.group:focus-within > .pipeline-name-cell {
+  background-image: linear-gradient(rgb(var(--color-primary-50) / 0.4), rgb(var(--color-primary-50) / 0.4));
+}
+:root[data-theme="dark"] .pipeline-name-cell { background-color: rgb(var(--surface)); }
+:root[data-theme="dark"] .group:hover > .pipeline-name-cell,
+:root[data-theme="dark"] .group:active > .pipeline-name-cell,
+:root[data-theme="dark"] .group:focus-within > .pipeline-name-cell {
+  background-image: linear-gradient(rgb(var(--color-primary-500) / 0.16), rgb(var(--color-primary-500) / 0.16));
+}
+
+.board-col-head { background-color: #e8eaed; }
+.board-col-head-done { background-color: #f1fbf4; }
+:root[data-theme="dark"] .board-col-head { background-color: rgb(var(--surface-3)); }
+:root[data-theme="dark"] .board-col-head-done { background-color: #284c4c; }
+
+/* Item 284 (correção 4): no celular, todo campo de digitar ou escolher com pelo menos 16 px — abaixo disso o Safari do
+   iPhone dá zoom ao tocar no campo (ex.: a busca do responsável na janela da tarefa, em 12 px) e a tela não volta. Vale
+   para todas as janelas e formulários. Não trava o zoom da tela (o viewport segue sem maximum-scale/user-scalable).
+   Celular = abaixo de 768 px ou tela de toque sem mouse (o iPhone deitado passa de 768 px); no computador nada muda. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  select,
+  textarea,
+  [contenteditable="true"],
+  .ql-editor {
+    font-size: 16px !important;
+  }
+}
+
+/* Pedido do Pedro (12/11/2026): o editor de texto (react-quill, tema "snow") no modo escuro. O tema pinta os ícones da
+   barra (Normal, B, I, U, S, as listas, limpar formatação) em #444 fixo, a lista do "Normal" com fundo branco e as bordas
+   em #ccc — no escuro os ícones sumiam. Vale para todo editor do sistema (as atas do projeto, as dos setores e qualquer
+   outro uso): os ícones no texto secundário; o ativo, o hover e o item escolhido no azul do editor (o #06c do claro),
+   num tom claro (#5aa9ff, 6:1 sobre a superfície) — a cor do escritório no escuro pode ficar parecida com o cinza dos
+   ícones (no Traço Vivo, um bege claro) e o ativo não se distinguia; a lista e as bordas nas cores do tema. No claro
+   nada muda. */
+:root[data-theme="dark"] .ql-toolbar.ql-snow,
+:root[data-theme="dark"] .ql-container.ql-snow { border-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .ql-snow .ql-stroke,
+:root[data-theme="dark"] .ql-snow .ql-stroke-miter { stroke: rgb(var(--text-2)); }
+:root[data-theme="dark"] .ql-snow .ql-fill,
+:root[data-theme="dark"] .ql-snow .ql-stroke.ql-fill { fill: rgb(var(--text-2)); }
+:root[data-theme="dark"] .ql-snow .ql-picker { color: rgb(var(--text-2)); }
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:hover,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:focus,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button.ql-active,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-label:hover,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-label.ql-active,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-item:hover,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-item.ql-selected { color: #5aa9ff; }
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:hover .ql-stroke,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:focus .ql-stroke,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button.ql-active .ql-stroke,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:hover .ql-stroke-miter,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:focus .ql-stroke-miter,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button.ql-active .ql-stroke-miter,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-label:hover .ql-stroke,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-label.ql-active .ql-stroke { stroke: #5aa9ff; }
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:hover .ql-fill,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button:focus .ql-fill,
+:root[data-theme="dark"] .ql-toolbar.ql-snow button.ql-active .ql-fill,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-label:hover .ql-fill,
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-label.ql-active .ql-fill { fill: #5aa9ff; }
+/* a lista aberta (o "Normal"): o rótulo em tom apagado, as opções sobre a superfície do escuro */
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label { color: rgb(var(--text-4)); border-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-label .ql-stroke { stroke: rgb(var(--text-4)); }
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker-options {
+  background-color: rgb(var(--surface-2));
+  box-shadow: rgba(0, 0, 0, 0.5) 0 2px 8px;
+}
+:root[data-theme="dark"] .ql-toolbar.ql-snow .ql-picker.ql-expanded .ql-picker-options { border-color: rgb(var(--border-2)); }
+/* no toque o tema não acende o hover (o dedo "fica" sobre o botão); o mesmo no escuro */
+@media (pointer: coarse) {
+  :root[data-theme="dark"] .ql-toolbar.ql-snow button:hover:not(.ql-active) { color: rgb(var(--text-2)); }
+  :root[data-theme="dark"] .ql-toolbar.ql-snow button:hover:not(.ql-active) .ql-stroke,
+  :root[data-theme="dark"] .ql-toolbar.ql-snow button:hover:not(.ql-active) .ql-stroke-miter { stroke: rgb(var(--text-2)); }
+  :root[data-theme="dark"] .ql-toolbar.ql-snow button:hover:not(.ql-active) .ql-fill { fill: rgb(var(--text-2)); }
+}
+:root[data-theme="dark"] .ql-editor.ql-blank::before { color: rgb(var(--text-4)); }
+:root[data-theme="dark"] .ql-snow .ql-editor blockquote { border-left-color: rgb(var(--border-2)); }
+:root[data-theme="dark"] .ql-snow .ql-editor code,
+:root[data-theme="dark"] .ql-snow .ql-editor pre { background-color: rgb(var(--surface-2)); }
+:root[data-theme="dark"] .ql-snow .ql-tooltip {
+  background-color: rgb(var(--surface));
+  border-color: rgb(var(--border-2));
+  box-shadow: none;
+  color: rgb(var(--text-1));
+}
+
+/* Item 287 (ajuste A, 26/10/2026): cores dos tipos de hora (Projetos, Escritório, Avulsas), tiradas da cor do escritório
+   por utils/hoursTypeColors.ts — as variáveis vêm do elemento de cima (hooks/useHoursTypeColorVars.ts) */
+.ht-project { background-color: rgb(var(--ht-project, 44 142 169)); }
+.ht-office { background-color: rgb(var(--ht-office, 26 85 101)); }
+.ht-avulsa { background-color: rgb(var(--ht-avulsa, 156 163 175)); }
+:root[data-theme="dark"] .ht-project { background-color: rgb(var(--ht-project-dark, 44 142 169)); }
+:root[data-theme="dark"] .ht-office { background-color: rgb(var(--ht-office-dark, 26 85 101)); }
+:root[data-theme="dark"] .ht-avulsa { background-color: rgb(var(--ht-avulsa-dark, 156 163 175)); }
+
+/* ==========================================================================================================
+   Central de Ajuda (Fase 2) — o corpo dos artigos (HTML gerado do Markdown por utils/helpMarkdown.ts). As cores leem
+   os tokens do modo escuro acima; os prints continuam claros (borda fina, cantos arredondados) para não "acender".
+   ========================================================================================================== */
+.ajuda-artigo { color: rgb(var(--text-2)); font-size: 15px; line-height: 1.65; }
+.ajuda-artigo > :first-child { margin-top: 0; }
+.ajuda-artigo h2 { margin: 2rem 0 0.75rem; scroll-margin-top: 1rem; font-size: 1.2rem; font-weight: 700; color: rgb(var(--text-1)); }
+.ajuda-artigo h3 { margin: 1.5rem 0 0.5rem; font-size: 1rem; font-weight: 700; color: rgb(var(--text-1)); }
+.ajuda-artigo p { margin: 0.75rem 0; }
+.ajuda-artigo strong { color: rgb(var(--text-1)); font-weight: 600; }
+.ajuda-artigo a { color: rgb(var(--color-primary-700)); text-decoration: underline; text-decoration-color: rgb(var(--color-primary-300)); text-underline-offset: 2px; }
+.ajuda-artigo a:hover { text-decoration-color: currentColor; }
+:root[data-theme="dark"] .ajuda-artigo a { color: rgb(var(--color-primary-300)); }
+.ajuda-artigo ul, .ajuda-artigo ol { margin: 0.75rem 0; padding-left: 1.5rem; }
+.ajuda-artigo ul { list-style: disc; }
+.ajuda-artigo ol { list-style: decimal; }
+.ajuda-artigo li { margin: 0.3rem 0; }
+.ajuda-artigo li::marker { color: rgb(var(--text-3)); font-weight: 600; }
+.ajuda-artigo code { font-size: 0.9em; padding: 0.1em 0.35em; border-radius: 0.3rem; background: rgb(var(--surface-2)); color: rgb(var(--text-1)); }
+.ajuda-artigo hr { margin: 1.5rem 0; border-color: rgb(var(--border-1)); }
+.ajuda-artigo table { display: block; overflow-x: auto; margin: 1rem 0; border-collapse: collapse; font-size: 0.9rem; max-width: 100%; }
+.ajuda-artigo th, .ajuda-artigo td { padding: 0.4rem 0.6rem; border: 1px solid rgb(var(--border-1)); text-align: left; vertical-align: top; }
+.ajuda-artigo th { background: rgb(var(--surface-2)); color: rgb(var(--text-1)); font-weight: 600; }
+.ajuda-artigo blockquote { margin: 1rem 0; padding: 0.25rem 1rem; border-left: 3px solid rgb(var(--border-2)); color: rgb(var(--text-3)); }
+/* caixas: Dica, Atenção, Quem pode, No celular */
+.ajuda-caixa { margin: 1rem 0; padding: 0.75rem 1rem; border-radius: 0.75rem; border: 1px solid rgb(var(--border-1)); border-left-width: 4px; background: rgb(var(--surface)); }
+.ajuda-caixa__titulo { margin: 0 0 0.25rem !important; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.ajuda-caixa__corpo > :first-child { margin-top: 0; }
+.ajuda-caixa__corpo > :last-child { margin-bottom: 0; }
+.ajuda-caixa--dica { border-left-color: rgb(var(--color-primary-500)); }
+.ajuda-caixa--dica .ajuda-caixa__titulo { color: rgb(var(--color-primary-700)); }
+:root[data-theme="dark"] .ajuda-caixa--dica .ajuda-caixa__titulo { color: rgb(var(--color-primary-300)); }
+.ajuda-caixa--atencao { border-left-color: #f59e0b; }
+.ajuda-caixa--atencao .ajuda-caixa__titulo { color: #b45309; }
+:root[data-theme="dark"] .ajuda-caixa--atencao .ajuda-caixa__titulo { color: #fcd34d; }
+.ajuda-caixa--quem-pode { border-left-color: rgb(var(--text-4)); }
+.ajuda-caixa--quem-pode .ajuda-caixa__titulo { color: rgb(var(--text-3)); }
+.ajuda-caixa--celular { border-left-color: #0ea5e9; }
+.ajuda-caixa--celular .ajuda-caixa__titulo { color: #0369a1; }
+:root[data-theme="dark"] .ajuda-caixa--celular .ajuda-caixa__titulo { color: #7dd3fc; }
+/* prints */
+.ajuda-print { margin: 1rem 0 0.25rem; }
+.ajuda-print img { display: block; max-width: 100%; height: auto; margin: 0 auto; border: 1px solid rgb(var(--border-2)); border-radius: 0.75rem; background: #fff; cursor: zoom-in; }
+.ajuda-print--falta { padding: 1.5rem 1rem; border: 1px dashed rgb(var(--border-2)); border-radius: 0.75rem; text-align: center; font-size: 0.8rem; color: rgb(var(--text-4)); }
+.ajuda-print figcaption, .ajuda-print + p > em:only-child { display: block; margin-top: 0.25rem; font-size: 0.8rem; font-style: italic; color: rgb(var(--text-3)); text-align: center; }
+.ajuda-print figcaption strong, .ajuda-print + p > em:only-child strong { color: rgb(var(--text-2)); }
+/* print de celular (só existe em 390): no tamanho de um celular, centralizado; clique amplia. Dois seguidos, lado a lado */
+.ajuda-print--celular { max-width: 340px; margin-left: auto; margin-right: auto; }
+.ajuda-prints-par { display: flex; justify-content: center; align-items: flex-start; gap: 1rem; margin: 1rem 0 0.25rem; }
+.ajuda-prints-par > .ajuda-print--celular { flex: 1 1 0; min-width: 0; max-width: 320px; margin: 0; }
+@media (max-width: 479px) {
+  .ajuda-prints-par { flex-wrap: wrap; row-gap: 0.5rem; }
+  .ajuda-prints-par > .ajuda-print--celular { flex-basis: 100%; }
+}
+/* na gaveta do "?", tudo um pouco menor */
+.ajuda-artigo--gaveta { font-size: 14px; }
+.ajuda-artigo--gaveta h2 { margin-top: 1.5rem; font-size: 1.05rem; }

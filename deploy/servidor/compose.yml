@@ -1,0 +1,239 @@
+# Tramo na VPS: um ambiente (homologacao ou producao) por pasta, /opt/tramo/<hml|prd>, cada um com o seu .env.
+# O nome do projeto vem do .env (COMPOSE_PROJECT_NAME=tramo-hml ou tramo-prd): volumes, rede e containers ficam separados,
+# e um ambiente nunca enxerga o banco, o Redis ou os arquivos do outro.
+#
+# As imagens tramo-* chegam prontas (o app de deploy monta no Windows e envia); nada e compilado aqui.
+# Postgres, Redis, API e e-mail nao publicam porta nenhuma: so o "web" publica, em 127.0.0.1, para o nginx do host.
+# Uso (a partir da pasta do ambiente): docker compose -f compose.yml up -d   (quem chama e o aplicar.sh)
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tramo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tramo}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - tramo_api_pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --save "" --maxmemory 128mb --maxmemory-policy noeviction --protected-mode yes
+    volumes:
+      - tramo_api_redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  sendmail:
+    image: tramo-sendmail:${VERSAO:?defina VERSAO no .env}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SENDMAIL_API_KEY: ${SENDMAIL_API_KEY:?defina SENDMAIL_API_KEY no .env}
+      EHLO_NAME: ${SENDMAIL_EHLO_NAME:-}
+      DKIM_DOMAIN: ${DKIM_DOMAIN:-}
+      DKIM_SELECTOR: ${DKIM_SELECTOR:-}
+      DKIM_PRIVATE_KEY: ${DKIM_PRIVATE_KEY:-}
+      # Homologacao: o e-mail vai para o Mailpit (rede interna, sem TLS). Producao: deixe vazio (o padrao e recusar).
+      ALLOW_PRIVATE_SMTP: ${SENDMAIL_ALLOW_PRIVATE_SMTP:-false}
+      ALLOW_INSECURE_SMTP: ${SENDMAIL_ALLOW_INSECURE_SMTP:-false}
+      ALLOWED_SMTP_PORTS: ${SENDMAIL_ALLOWED_SMTP_PORTS:-25,465,587,2525}
+
+  api:
+    image: tramo-api:${VERSAO:?defina VERSAO no .env}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sendmail:
+        condition: service_healthy
+    environment:
+      APP_APP__ENVIRONMENT: production
+      APP_DATABASE__HOST: postgres
+      APP_DATABASE__PORT: "5432"
+      APP_DATABASE__DATABASE: ${POSTGRES_DB:-tramo}
+      APP_DATABASE__USERNAME: ${POSTGRES_USER:-tramo}
+      APP_DATABASE__PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DATABASE__APP_PASSWORD: ${DB_APP_PASSWORD:?defina DB_APP_PASSWORD no .env}
+      APP_DATABASE__POOL__MAX: ${DB_POOL_MAX:-20}
+      APP_CACHE__DRIVER: redis
+      APP_CACHE__REDIS__HOST: redis
+      APP_CACHE__REDIS__PASSWORD: ${REDIS_PASSWORD}
+      APP_AUTH__JWT__SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
+      APP_MAIL__URL: http://sendmail:8025
+      APP_MAIL__API_KEY: ${SENDMAIL_API_KEY}
+      APP_MAIL__SMTP: ${MAIL_SMTP:-}
+      APP_MAIL__FROM: ${MAIL_FROM:-}
+      APP_TRAMO__REQUIRE_EMAIL_CONFIRMATION: "true"
+      APP_TRAMO__ALLOW_INVITE_ADOPTION: "true"
+      APP_TRAMO__AUTH_IP_LIMIT: ${AUTH_IP_LIMIT:-30}
+      # O front e a API ficam no mesmo endereco (o "web" repassa /api/), entao o CORS so precisa do proprio dominio.
+      APP_TRAMO__APP_URL: https://${DOMINIO:?defina DOMINIO no .env}
+      APP_TRAMO__CORS_ORIGINS: https://${DOMINIO}
+      APP_TRAMO__PUBLIC_URL: https://${DOMINIO}
+      APP_TRAMO__STORAGE_ROOT: /data/files
+      APP_TRAMO__STORAGE_SECRET: ${STORAGE_SECRET:-}
+      # Cobranca (tramo-admin, Etapa 4). Vazios = a rota de licenca e o botao Assinar respondem 503.
+      # Par com que a tramo-admin ASSINA a licenca que entrega a esta API (o LICENSE_WEBHOOK_* do .env dela)...
+      APP_BILLING__LICENSE_APP_KEY: ${LICENSE_WEBHOOK_APP_KEY:-}
+      APP_BILLING__LICENSE_SECRET: ${LICENSE_WEBHOOK_SECRET:-}
+      APP_BILLING__LICENSE_SECRET_PREVIOUS: ${LICENSE_WEBHOOK_SECRET_PREVIOUS:-}
+      # ...e par com que ESTA API assina os pedidos a tramo-admin (o INTEGRATION_* do .env dela) e onde ela esta.
+      APP_BILLING__ADMIN_URL: http://admin:9300/admin-api/v1
+      APP_BILLING__ADMIN_APP_KEY: ${INTEGRATION_APP_KEY:-}
+      APP_BILLING__ADMIN_SECRET: ${INTEGRATION_SECRET:-}
+      # Log JSON em arquivo (alem do console): e o que o painel de auditoria le. Gira a cada 20 MB, guarda 10.
+      APP_LOGGER__FILE__ENABLED: "true"
+    volumes:
+      - tramo_api_files:/data/files
+      - tramo_api_logs:/var/log/tramo
+
+  # Painel de auditoria (https://<dominio>/auditoria/): le o log JSON da API (SO LEITURA) e guarda num SQLite proprio.
+  # Sem porta publicada (o "web" repassa /auditoria/) e sem depends_on: tem que subir e responder com a API, o banco ou o
+  # Redis fora do ar. Rede propria com o "web" apenas: nao alcanca o Postgres nem o Redis.
+  audit:
+    image: tramo-audit:${VERSAO:?defina VERSAO no .env}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APP_APP__ENVIRONMENT: ${AMBIENTE:-production}
+      # "nome:hash_bcrypt,..." (o TramoDeploy gera em "Usuarios da auditoria"). Vazio = login desligado.
+      APP_AUDIT__USERS: ${AUDIT_USERS:-}
+      APP_AUDIT__RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-30}
+      APP_AUDIT__RETENTION_OK_DAYS: ${AUDIT_RETENTION_OK_DAYS:-7}
+    volumes:
+      - tramo_api_logs:/var/log/tramo:ro
+      - tramo_audit_data:/data
+    networks:
+      - audit
+
+  # API administrativa (https://<dominio>/admin-api/): planos, precos, parcelamento, configuracoes e, nas proximas
+  # etapas, assinaturas e cobranca. Banco proprio ("tramo_admin", papel proprio): o aplicar.sh cria o papel e o banco
+  # (admin-banco.sql) antes de subir. Sem porta publicada (o "web" repassa /admin-api/). Documentacao Swagger so
+  # onde ADMIN_SWAGGER_ENABLED=true (homologacao); em producao as rotas do Swagger nem existem.
+  admin:
+    image: tramo-admin:${VERSAO:?defina VERSAO no .env}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_APP__ENVIRONMENT: ${AMBIENTE:-production}
+      APP_DATABASE__HOST: postgres
+      APP_DATABASE__PORT: "5432"
+      APP_DATABASE__DATABASE: tramo_admin
+      APP_DATABASE__USERNAME: tramo_admin
+      APP_DATABASE__PASSWORD: ${ADMIN_DB_PASSWORD:-}
+      APP_DATABASE__POOL__MAX: "10"
+      # Origens do front do painel que podem chamar a API pelo navegador (separadas por virgula). Vazio = nenhuma.
+      APP_ADMIN__CORS_ORIGINS: ${ADMIN_CORS_ORIGINS:-}
+      APP_ADMIN__SWAGGER_ENABLED: ${ADMIN_SWAGGER_ENABLED:-false}
+      # Atras do nginx o endereco do pedido inclui a porta interna: o "Try it out" do Swagger usa este dominio.
+      APP_ADMIN__SWAGGER_HOST: ${DOMINIO:-}
+      APP_ADMIN__SWAGGER_HTTPS: "true"
+      # Cobranca (Etapa 3: Mercado Pago, Bling e e-mail SIMULADOS). So liga fora de producao; em producao as rotas de
+      # assinatura respondem 503 BILLING-OFF ate a Etapa 5. Valor vazio nao sobrepoe o padrao do arquivo de configuracao.
+      # Os segredos so existem no .env do servidor.
+      APP_BILLING__PROVIDER_MODE: ${BILLING_PROVIDER_MODE:-simulated}
+      APP_INTEGRATION__APP_KEY: ${INTEGRATION_APP_KEY:-}
+      APP_INTEGRATION__SECRET: ${INTEGRATION_SECRET:-}
+      APP_LICENSE_WEBHOOK__URL: ${LICENSE_WEBHOOK_URL:-}
+      APP_LICENSE_WEBHOOK__APP_KEY: ${LICENSE_WEBHOOK_APP_KEY:-}
+      APP_LICENSE_WEBHOOK__SECRET: ${LICENSE_WEBHOOK_SECRET:-}
+      APP_MERCADOPAGO__WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET:-}
+      # Mercado Pago de verdade (Etapa 5) e consulta de SKU no Bling (so leitura): so com os segredos no .env do servidor.
+      APP_MERCADOPAGO__MODE: ${MP_MODE:-sim}
+      APP_MERCADOPAGO__ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
+      APP_MERCADOPAGO__NOTIFICATION_URL: ${MP_NOTIFICATION_URL:-}
+      APP_MERCADOPAGO__RETURN_URL: ${MP_RETURN_URL:-}
+      APP_BLING__CLIENT_ID: ${BLING_CLIENT_ID:-}
+      APP_BLING__CLIENT_SECRET: ${BLING_CLIENT_SECRET:-}
+      APP_BLING__TOKEN_KEY: ${BLING_TOKEN_KEY:-}
+      APP_BLING__LOOKUP: ${BLING_LOOKUP:-sim}
+      APP_MANAGEMENT__FRONT_URL: ${MANAGEMENT_FRONT_URL:-}
+
+  # O front (build do Vite) num nginx, que tambem repassa /api/ para a API, /auditoria/ para o painel e /admin-api/ para
+  # a API administrativa. A CSP vem daqui, junto com o build.
+  web:
+    image: tramo-web:${VERSAO:?defina VERSAO no .env}
+    restart: unless-stopped
+    networks:
+      - default
+      - audit
+    depends_on:
+      - api
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    ports:
+      - "127.0.0.1:${WEB_PORT:?defina WEB_PORT no .env}:8080"
+
+  # Caixa de e-mails da homologacao (COMPOSE_PROFILES=mailpit). Nenhum e-mail sai de verdade. A tela fica em
+  # https://<dominio>/mailpit/, protegida pela senha de MAILPIT_UI_AUTH.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    profiles: ["mailpit"]
+    environment:
+      MP_WEBROOT: /mailpit/
+      MP_UI_AUTH: ${MAILPIT_UI_AUTH:-}
+      MP_MAX_MESSAGES: "2000"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8091}:8025"
+
+networks:
+  audit:
+
+volumes:
+  tramo_api_pgdata:
+  tramo_api_redisdata:
+  tramo_api_files:
+  # Log JSON da API (a API grava, o painel le). Separado por ambiente pelo nome do projeto (tramo-hml / tramo-prd).
+  tramo_api_logs:
+  # Banco do painel (SQLite). Descartavel: fica fora do backup.sh.
+  tramo_audit_data:

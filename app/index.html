@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/tramo-icon.svg" />
+    <!-- Item 284.4: o Tramo pode ser instalado pela tela de início (Android: menu ⋮ → Instalar app; iPhone: Compartilhar →
+         Adicionar à Tela de Início) e abre em tela cheia. Só manifesto e ícones — SEM service worker (nada fica guardado
+         no aparelho, nenhum risco de abrir uma versão velha depois de uma publicação). Nome e ícone: Tramo. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="application-name" content="Tramo" />
+    <meta name="apple-mobile-web-app-title" content="Tramo" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- Item 284 (acerto): o app instalado usa o azul-petróleo do ícone (#29495B, como o manifesto); no navegador comum
+         a barra continua branca, como o cabeçalho do Tramo (o Chrome usa esta meta no lugar da cor do manifesto) -->
+    <meta name="theme-color" content="#29495B" media="(display-mode: standalone)" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>Tramo - Gestão de Escritório de Arquitetura</title>
+    <meta
+      name="description"
+      content="Sistema completo para gestão de escritórios de arquitetura com controle de projetos, clientes e briefings"
+    />
+    <style>
+      @media print {
+        @page {
+          margin: 1.5cm 0;
+        }
+        @page :first {
+          margin: 1.5cm 0;
+        }
+        body {
+          margin: 0 1.5cm;
+        }
+        a[href]:after {
+          content: "" !important;
+        }
+      }
+    </style>
+    <script>
+      // Item 271.11 (BUG-15): aplica a marca do escritório guardada no navegador (@tramo:brand) ANTES de o app
+      // montar, para a tela não piscar com a cor padrão do Tramo. O banco sobrescreve assim que o app carrega.
+      (function () {
+        try {
+          var raw = localStorage.getItem('@tramo:brand');
+          if (!raw) return;
+          var cache = JSON.parse(raw);
+          var vars = cache && cache.vars;
+          if (!vars) return;
+          var root = document.documentElement;
+          for (var k in vars) {
+            if (Object.prototype.hasOwnProperty.call(vars, k) && /^--color-/.test(k)) root.style.setProperty(k, vars[k]);
+          }
+        } catch (e) { /* sem cache, segue o padrão */ }
+      })();
+      // Item 280 (Fase 4): o modo de cor escolhido pela pessoa (@tramo:appearance) antes de o app montar — sem piscar.
+      // Sem escolha, é o claro de sempre.
+      (function () {
+        try {
+          // impressão, portal do convidado e telas de entrada ficam sempre claros (utils/appearance.ts, isAlwaysLightPath)
+          var path = location.pathname || '';
+          var light = ['/print', '/guest', '/login', '/register', '/forgot-password', '/reset-password', '/invite'];
+          for (var i = 0; i < light.length; i++) { if (path.indexOf(light[i]) === 0) return; }
+          var mode = localStorage.getItem('@tramo:appearance');
+          var dark = mode === 'dark' || (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        } catch (e) { /* segue o claro */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

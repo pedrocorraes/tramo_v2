@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
+import { listAudit, type RegistroDeAuditoria } from '../lib/api';
+import { dataHora } from '../lib/format';
+import { useTitulo } from '../lib/titulo';
+import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
+
+/** O nome de cada ação, como quem usa o painel fala. */
+const ACAO: Record<string, string> = {
+  login: 'Entrou no painel',
+  logout: 'Saiu do painel',
+  login_failed: 'Senha errada ao entrar',
+  login_throttled: 'Entrada bloqueada por tentativas demais',
+  password_changed: 'Trocou a senha',
+  password_wrong_current: 'Errou a senha atual ao trocar',
+  password_throttled: 'Troca de senha bloqueada por tentativas demais',
+  user_created: 'Usuário criado no servidor',
+  password_reset: 'Senha redefinida no servidor',
+  'plan.create': 'Criou plano ou pacote',
+  'plan.update': 'Mudou ajustes do plano',
+  'plan.targets': 'Mudou os planos de um pacote',
+  'draft.create': 'Abriu rascunho',
+  'draft.update': 'Editou rascunho',
+  'draft.delete': 'Descartou rascunho',
+  'plan.publish': 'Publicou versão',
+  'catalog.sync': 'Reenviou o catálogo ao Tramo',
+  'installments.create': 'Nova regra de parcelamento',
+  'settings.update': 'Mudou regras de cobrança',
+  'company.update': 'Mudou dados da empresa',
+  'billing.exception_resolve': 'Resolveu pendência',
+  'billing.exception_refund': 'Estornou pela pendência',
+  'bling.connect_start': 'Começou a conectar o Bling',
+  'bling.connect': 'Conectou o Bling',
+  'bling.disconnect': 'Desconectou o Bling',
+  'integration.values': 'Mudou credenciais de uma integração',
+  'integration.environment': 'Trocou o ambiente de uma integração',
+  'integration.reveal': 'Viu a senha de um usuário de teste',
+  'coupon.create': 'Criou um cupom',
+  'user.create': 'Criou um usuário do painel',
+  'user.reset_password': 'Gerou senha temporária para um usuário',
+  'user.update': 'Mudou o nome de um usuário',
+  'user.deactivate': 'Desativou um usuário',
+  'user.reactivate': 'Reativou um usuário',
+  'coupon.update': 'Mudou um cupom',
+  'email_template.update': 'Editou um modelo de e-mail',
+  'email_template.reset': 'Voltou um modelo de e-mail ao de fábrica',
+};
+
+const ALVO: Record<string, string> = {
+  plan: 'plano',
+  plan_version: 'versão',
+  installment_rule: 'regra',
+  settings: 'configurações',
+  company: 'empresa',
+  billing_exception: 'pendência',
+  admin_user: 'usuário',
+  email_template: 'e-mail',
+  integration: 'integração',
+};
+
+/** O detalhe guardado, em uma linha curta (as chaves como vieram; é para conferência, não para leitura corrida). */
+function resumo(detalhe: unknown): string {
+  if (detalhe == null) return '';
+  if (typeof detalhe !== 'object') return String(detalhe);
+  const t = JSON.stringify(detalhe);
+  if (t === '{}' || t === '[]') return '';
+  return t.length > 160 ? `${t.slice(0, 157)}…` : t;
+}
+
+export default function Audit() {
+  useTitulo('Auditoria');
+  const [usuario, setUsuario] = useState('');
+  const [acao, setAcao] = useState('');
+  const [filtro, setFiltro] = useState({ username: '', action: '' });
+  const [linhas, setLinhas] = useState<RegistroDeAuditoria[] | null>(null);
+  const [erro, setErro] = useState<Error | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [fim, setFim] = useState(false);
+  const [rodada, setRodada] = useState(0);
+
+  // a primeira página: ao entrar e a cada filtro novo
+  useEffect(() => {
+    const ctl = new AbortController();
+    setCarregando(true);
+    setErro(null);
+    listAudit(filtro, ctl.signal)
+      .then((r) => {
+        setLinhas(r);
+        setFim(r.length < 100);
+      })
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setErro(e instanceof Error ? e : new Error(String(e)));
+      })
+      .finally(() => {
+        if (!ctl.signal.aborted) setCarregando(false);
+      });
+    return () => ctl.abort();
+  }, [filtro, rodada]);
+
+  async function maisAntigos() {
+    if (!linhas || linhas.length === 0) return;
+    setCarregando(true);
+    try {
+      const r = await listAudit({ ...filtro, before: linhas[linhas.length - 1].id });
+      setLinhas([...linhas, ...r]);
+      setFim(r.length < 100);
+    } catch (e) {
+      setErro(e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  return (
+    <>
+      <header>
+        <p className="rotulo">Sistema</p>
+        <h1 className="mt-3 text-[34px] leading-tight">Auditoria</h1>
+        <p className="mt-2 max-w-2xl text-paper-300">Quem fez o quê no painel, e quando. Do mais recente para o mais antigo. Nada aqui se apaga pelo painel.</p>
+      </header>
+
+      <form
+        className="mt-6 flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFiltro({ username: usuario.trim().toLowerCase(), action: acao });
+        }}
+      >
+        <label className="block">
+          <span className="rotulo block">Usuário</span>
+          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Todos" className="campo mt-2 w-48" autoComplete="off" />
+        </label>
+        <label className="block">
+          <span className="rotulo block">Ação</span>
+          <select value={acao} onChange={(e) => setAcao(e.target.value)} className="campo mt-2 min-w-64">
+            <option value="">Todas</option>
+            {Object.entries(ACAO).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" className="botao-discreto">
+          <Search aria-hidden className="h-4 w-4" /> Filtrar
+        </button>
+      </form>
+
+      <div className="mt-8">
+        {erro && !linhas ? (
+          <ErroTela erro={erro} aoTentar={() => setRodada((n) => n + 1)} />
+        ) : !linhas ? (
+          <div aria-busy="true" aria-label="Carregando a auditoria" className="space-y-2">
+            {[0, 1, 2, 3].map((n) => (
+              <Esqueleto key={n} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : linhas.length === 0 ? (
+          <Vazio titulo="Nenhum registro.">{filtro.username || filtro.action ? 'Nada bate com esse filtro.' : undefined}</Vazio>
+        ) : (
+          <>
+            <ul className="cartao divide-y divide-ink-700">
+              {linhas.map((l) => {
+                const det = resumo(l.detail);
+                return (
+                  <li key={l.id} className="grid gap-x-6 gap-y-1 px-5 py-3.5 md:grid-cols-[170px_140px_minmax(0,1fr)] md:items-baseline">
+                    <span className="num text-[13px] text-paper-500">{dataHora(l.at)}</span>
+                    <span className="truncate font-medium text-paper-100">{l.username === '-' ? 'sem usuário' : l.username}</span>
+                    <div className="min-w-0">
+                      <p className="text-paper-100">
+                        {ACAO[l.action] ?? l.action}
+                        {l.entity_id ? (
+                          <span className="text-paper-500">
+                            {' '}
+                            · {ALVO[l.entity ?? ''] ?? l.entity} <span className="num">{l.entity_id}</span>
+                          </span>
+                        ) : null}
+                      </p>
+                      {(det || l.ip) && (
+                        <p className="num mt-0.5 truncate text-[12px] text-paper-500" title={det}>
+                          {l.ip ? `IP ${l.ip}` : ''}
+                          {l.ip && det ? ' · ' : ''}
+                          {det}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {erro && <p className="mt-3 text-sm text-bad">{erro.message}</p>}
+            <div className="mt-4">
+              {fim ? (
+                <p className="text-sm text-paper-500">Isso é tudo.</p>
+              ) : (
+                <button type="button" onClick={() => void maisAntigos()} disabled={carregando} className="botao-discreto">
+                  {carregando ? 'Carregando…' : 'Mostrar mais antigos'}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

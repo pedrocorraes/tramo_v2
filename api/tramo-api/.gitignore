@@ -1,0 +1,25 @@
+# Saidas de compilacao (por plataforma/configuracao) e artefatos do IDE
+bin/
+obj/
+*.dcu
+*.o
+*.exe
+*.rsm
+*.res
+*.map
+*.identcache
+*.dproj.local
+*.delphilsp.json
+__history/
+__recovery/
+logs/
+*.local
+tests/out/
+
+# Segredos: so o .env.example vai para o repositorio
+.env
+.env.*
+!.env.example
+
+# Backups gerados por tools/backup.ps1 (dados reais)
+backups/

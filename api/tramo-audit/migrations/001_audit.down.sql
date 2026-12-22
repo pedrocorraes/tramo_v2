@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS access_audit;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS error_groups;
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS requests;
+DROP TABLE IF EXISTS ingest_state;

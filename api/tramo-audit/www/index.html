@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Auditoria Tramo</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="on">
+      <h1>Auditoria do Tramo</h1>
+      <p class="muted">Painel de diagnóstico da API. Acesso restrito.</p>
+      <label>Usuário <input id="login-user" name="username" autocomplete="username" required></label>
+      <label>Senha <input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Entrar</button>
+      <p id="login-msg" class="error" role="alert"></p>
+    </form>
+  </div>
+
+  <div id="app" hidden>
+    <header class="top">
+      <div class="brand">Auditoria <span id="env-badge" class="badge"></span></div>
+      <form id="search-form" class="search">
+        <input id="search-code" placeholder="Código do erro (ex.: 3f2a9c1b)" aria-label="Código do erro" spellcheck="false">
+        <button type="submit">Buscar</button>
+      </form>
+      <div class="period">
+        <label>Período
+          <select id="period">
+            <option value="3600000">Última hora</option>
+            <option value="21600000">Últimas 6 horas</option>
+            <option value="86400000" selected>Últimas 24 horas</option>
+            <option value="259200000">Últimos 3 dias</option>
+            <option value="604800000">Últimos 7 dias</option>
+            <option value="2592000000">Últimos 30 dias</option>
+            <option value="custom">Personalizado…</option>
+          </select>
+        </label>
+        <span id="custom-range" hidden>
+          <input id="from" type="datetime-local" aria-label="De (horário de Brasília)">
+          <input id="to" type="datetime-local" aria-label="Até (horário de Brasília)">
+        </span>
+        <button id="refresh" type="button" title="Atualizar">Atualizar</button>
+      </div>
+      <div class="who"><a href="ajuda.html" target="_blank" rel="noopener">Ajuda</a> · <span id="who"></span> · <button id="change-password" type="button" class="link">Trocar senha</button> <button id="logout" type="button" class="link">Sair</button></div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="errors" class="active">Erros</button>
+      <button role="tab" data-tab="requests">Requisições</button>
+      <button role="tab" data-tab="latency">Lentidão</button>
+      <button role="tab" data-tab="events">Eventos</button>
+      <button role="tab" data-tab="status">Status</button>
+    </nav>
+
+    <main>
+      <section id="tab-errors" class="tab">
+        <div class="toolbar">
+          <p class="hint">Erros agrupados (mesma rota, mesmo erro do banco e mesma mensagem). Clique num grupo para ver as ocorrências.</p>
+          <button id="export-period" type="button" class="secondary" title="Arquivo .md para análise com IA">Baixar resumo do período</button>
+        </div>
+        <div class="table-wrap"><table id="errors-table">
+          <thead><tr><th>Última vez</th><th>Rota</th><th>Status</th><th>SQLSTATE</th><th>Mensagem</th><th class="num">No período</th><th class="num">Pessoas</th><th class="num">Total</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="empty" hidden>Nenhum erro no período.</p>
+      </section>
+
+      <section id="tab-requests" class="tab" hidden>
+        <form id="req-filter" class="filters">
+          <label>Situação
+            <select id="f-status">
+              <option value="">Todas</option>
+              <option value="err">Com erro (4xx e 5xx)</option>
+              <option value="5xx">Erro do servidor (5xx)</option>
+              <option value="4xx">Recusadas (4xx)</option>
+              <option value="503">Servidor ocupado (503)</option>
+              <option value="slow">Lentas</option>
+            </select>
+          </label>
+          <label>Rota ou caminho <input id="f-route" placeholder="ex.: supplier-despesa" spellcheck="false"></label>
+          <label>Usuário (id) <input id="f-user" placeholder="uuid" spellcheck="false"></label>
+          <label>Mais de (ms) <input id="f-min" type="number" min="0" step="100"></label>
+          <button type="submit">Filtrar</button>
+        </form>
+        <div class="table-wrap"><table id="req-table">
+          <thead><tr><th>Quando</th><th>Status</th><th>Método</th><th>Caminho</th><th class="num">Tempo</th><th class="num">Banco</th><th class="num">Redis</th><th class="num">Fila</th><th>Usuário</th><th>Código</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <button id="req-more" type="button" hidden>Carregar mais</button>
+        <p class="empty" hidden>Nenhuma requisição com esses filtros.</p>
+      </section>
+
+      <section id="tab-latency" class="tab" hidden>
+        <form id="lat-filter" class="filters">
+          <label>Rota ou caminho <input id="lat-route" placeholder="ex.: auth/refresh" spellcheck="false"></label>
+          <button type="submit">Aplicar</button>
+        </form>
+        <div class="chart-card">
+          <h2>Requisições por intervalo</h2>
+          <div class="legend"><span class="k k-ok"></span>normais <span class="k k-slow"></span>lentas <span class="k k-err"></span>erro 5xx <span class="k k-busy"></span>503</div>
+          <div id="lat-chart" class="chart" role="img" aria-label="Gráfico de requisições por intervalo"></div>
+        </div>
+        <div class="chart-card">
+          <h2>Sinais de travamento</h2>
+          <p class="hint">Pedidos presos há mais de 30 s (com o estágio: banco, Redis…), Redis lento ou com falha e portão cheio.</p>
+          <div id="sig-chart" class="chart small" role="img" aria-label="Gráfico de sinais de travamento"></div>
+        </div>
+        <h2>Rotas mais lentas (média)</h2>
+        <div class="table-wrap"><table id="routes-table">
+          <thead><tr><th>Rota</th><th class="num">Pedidos</th><th class="num">Média</th><th class="num">Máximo</th><th class="num">Lentas</th><th class="num">5xx</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+
+      <section id="tab-events" class="tab" hidden>
+        <form id="evt-filter" class="filters">
+          <label>Tipo
+            <select id="e-kind">
+              <option value="">Todos</option>
+              <option value="error">Erro não tratado (500)</option>
+              <option value="inflight">Pedido preso</option>
+              <option value="redis">Redis</option>
+              <option value="gate">Portão cheio (503)</option>
+              <option value="auth">Renovação de sessão recusada</option>
+              <option value="dmvc">DMVC</option>
+              <option value="app">Aplicação</option>
+              <option value="gap">Lacuna na leitura</option>
+              <option value="raw">Texto solto</option>
+            </select>
+          </label>
+          <label>Nível
+            <select id="e-level">
+              <option value="">Todos</option>
+              <option value="warn" selected>Aviso ou erro</option>
+              <option value="error">Só erro</option>
+            </select>
+          </label>
+          <button type="submit">Filtrar</button>
+        </form>
+        <div class="table-wrap"><table id="evt-table">
+          <thead><tr><th>Quando</th><th>Nível</th><th>Tipo</th><th>Mensagem</th><th>Rota</th><th>Código</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="empty" hidden>Nenhum evento com esses filtros.</p>
+      </section>
+
+      <section id="tab-status" class="tab" hidden>
+        <dl id="status-list" class="status"></dl>
+      </section>
+    </main>
+  </div>
+
+  <aside id="drawer" class="drawer" hidden aria-modal="true" role="dialog" aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <h2 id="drawer-title">Detalhe</h2>
+      <button id="drawer-close" type="button" class="link">Fechar</button>
+    </div>
+    <div id="drawer-body"></div>
+  </aside>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

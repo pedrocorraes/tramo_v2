@@ -1,0 +1,222 @@
+unit AdminAuthControllerU;
+
+// Saude do servico e acesso: entrar, sair, quem sou eu, trocar a propria senha.
+// Todas as rotas ficam em /admin-api (health) e /admin-api/v1 (o resto).
+
+interface
+
+uses
+  MVCFramework,
+  MVCFramework.Commons,
+  MVCFramework.Swagger.Commons,
+  AdminControllerU,
+  AdminSwaggerU;
+
+type
+  [MVCPath('/admin-api')]
+  TAdminAuthController = class(TAdminBaseController)
+  public
+    [MVCPath('/health')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Sistema', 'Sa'#$00FA'de do servi'#$00E7'o (sem login). Usada pelo Docker e pelo monitoramento.', 'health')]
+    [MVCSwagResponses(200, 'No ar')]
+    [MVCSwagResponses(503, 'Sem acesso ao banco')]
+    procedure Health;
+
+    [MVCPath('/v1/auth/login')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Acesso', 'Entra no painel e devolve o token. No bot'#$00E3'o Authorize, digite Bearer, um espa'#$00E7'o e o token (o mesmo vale no cabe'#$00E7'alho Authorization).', 'login')]
+    [MVCSwagParam(plBody, 'body', 'Usu'#$00E1'rio e senha', TLoginBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'Entrou. data: token, token_type, expires_at, idle_timeout_minutes, user')]
+    [MVCSwagResponses(401, 'Usu'#$00E1'rio ou senha inv'#$00E1'lidos (code LOGIN-INVALID)', TAdminErrorResponse)]
+    [MVCSwagResponses(429, 'Tentativas demais (code THROTTLED); veja o cabe'#$00E7'alho Retry-After', TAdminErrorResponse)]
+    procedure Login;
+
+    [MVCPath('/v1/auth/logout')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagAuthentication]
+    [MVCSwagSummary('Acesso', 'Sai: o token deixa de valer.', 'logout')]
+    [MVCSwagResponses(200, 'Saiu')]
+    [MVCSwagResponses(401, 'Sem sess'#$00E3'o (code SESSION)', TAdminErrorResponse)]
+    procedure Logout;
+
+    [MVCPath('/v1/auth/me')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagAuthentication]
+    [MVCSwagSummary('Acesso', 'Quem est'#$00E1' entrado.', 'me')]
+    [MVCSwagResponses(200, 'data: id, username, display_name, must_change_password (true = senha tempor'#$00E1'ria: troque em POST /auth/password antes de usar o resto; as outras rotas respondem 403 PASSWORD-CHANGE-REQUIRED)')]
+    [MVCSwagResponses(401, 'Sem sess'#$00E3'o (code SESSION)', TAdminErrorResponse)]
+    procedure Me;
+
+    [MVCPath('/v1/auth/password')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagAuthentication]
+    [MVCSwagSummary('Acesso', 'Troca a pr'#$00F3'pria senha. As outras sess'#$00F5'es do usu'#$00E1'rio s'#$00E3'o encerradas; esta continua.', 'changePassword')]
+    [MVCSwagParam(plBody, 'body', 'Senha atual e senha nova', TChangePasswordBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'Senha trocada')]
+    [MVCSwagResponses(422, 'Senha atual errada (WRONG-PASSWORD) ou senha nova fraca (WEAK-PASSWORD)', TAdminErrorResponse)]
+    [MVCSwagResponses(429, 'Tentativas demais (THROTTLED)', TAdminErrorResponse)]
+    procedure ChangePassword;
+  end;
+
+implementation
+
+uses
+  System.SysUtils,
+  System.DateUtils,
+  System.JSON,
+  AdminAuthU,
+  AdminDbU,
+  AdminGlobalsU,
+  AdminUtilU;
+
+procedure TAdminAuthController.Health;
+var
+  LOk: Boolean;
+  LData: TJSONObject;
+begin
+  try
+    LOk := GDb.Ping;
+  except
+    LOk := False;
+  end;
+  LData := TJSONObject.Create;
+  LData.AddPair('service', 'tramo-admin');
+  LData.AddPair('version', ADMIN_VERSION);
+  if LOk then
+  begin
+    LData.AddPair('status', 'ok');
+    RenderOk(LData);
+  end
+  else
+  begin
+    LData.Free;
+    RenderFail(503, 'DB-DOWN', Pt('Sem acesso ao banco.'));
+  end;
+end;
+
+procedure TAdminAuthController.Login;
+var
+  LBody, LData, LUserJson: TJSONObject;
+  LToken: string;
+  LUser: TAdminUser;
+  LRetry: Integer;
+  LExpires: TDateTime;
+begin
+  LBody := nil;
+  try
+    LBody := ReadBody;
+    if (Trim(JStr(LBody, 'username')) = '') or (JStr(LBody, 'password') = '') then
+      raise EAdminHttp.Create(400, 'VAL-LOGIN', Pt('Informe usu'#$00E1'rio e senha.'));
+    if (Length(JStr(LBody, 'username')) > 80) or (Length(JStr(LBody, 'password')) > 200) then
+      raise EAdminHttp.Create(400, 'VAL-LOGIN', Pt('Usu'#$00E1'rio ou senha longos demais.'));
+    case AdminLogin(JStr(LBody, 'username'), JStr(LBody, 'password'), ClientIp, LToken, LUser, LRetry) of
+      lrOk:
+        begin
+          LExpires := TTimeZone.Local.ToUniversalTime(Now) + GSessionMaxHours / 24;
+          LData := TJSONObject.Create;
+          LData.AddPair('token', LToken);
+          LData.AddPair('token_type', 'Bearer');
+          LData.AddPair('expires_at', FormatDateTime('yyyy-mm-dd"T"hh:nn:ss"Z"', LExpires));
+          LData.AddPair('idle_timeout_minutes', TJSONNumber.Create(GSessionIdleMin));
+          LUserJson := TJSONObject.Create;
+          LUserJson.AddPair('id', TJSONNumber.Create(LUser.Id));
+          LUserJson.AddPair('username', LUser.Username);
+          LUserJson.AddPair('display_name', LUser.DisplayName);
+          LUserJson.AddPair('must_change_password', TJSONBool.Create(LUser.MustChangePassword));
+          LData.AddPair('user', LUserJson);
+          RenderOk(LData);
+        end;
+      lrThrottled:
+        begin
+          Context.Response.CustomHeaders.Values['Retry-After'] := IntToStr(LRetry);
+          RenderFail(429, 'THROTTLED', Format(Pt('Tentativas demais. Tente de novo em %d segundos.'), [LRetry]));
+        end;
+    else
+      RenderFail(401, 'LOGIN-INVALID', Pt('Usu'#$00E1'rio ou senha inv'#$00E1'lidos.'));
+    end;
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+  LBody.Free;
+end;
+
+procedure TAdminAuthController.Logout;
+var
+  LUser: TAdminUser;
+  LData: TJSONObject;
+begin
+  try
+    LUser := Authenticate;
+    AdminLogout(BearerToken);
+    AuditAdd(nil, LUser.Username, 'logout', 'session', '', ClientIp, '{}');
+    LData := TJSONObject.Create;
+    LData.AddPair('logged_out', TJSONBool.Create(True));
+    RenderOk(LData);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminAuthController.Me;
+var
+  LUser: TAdminUser;
+  LData: TJSONObject;
+begin
+  try
+    LUser := Authenticate;
+    LData := TJSONObject.Create;
+    LData.AddPair('id', TJSONNumber.Create(LUser.Id));
+    LData.AddPair('username', LUser.Username);
+    LData.AddPair('display_name', LUser.DisplayName);
+    LData.AddPair('must_change_password', TJSONBool.Create(LUser.MustChangePassword));
+    RenderOk(LData);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminAuthController.ChangePassword;
+var
+  LUser: TAdminUser;
+  LBody, LData: TJSONObject;
+  LReason: string;
+  LRetry: Integer;
+begin
+  LBody := nil;
+  try
+    LUser := Authenticate;
+    LBody := ReadBody;
+    if (JStr(LBody, 'current_password') = '') or (JStr(LBody, 'new_password') = '') then
+      raise EAdminHttp.Create(400, 'VAL-PASSWORD', Pt('Informe a senha atual e a senha nova.'));
+    if (Length(JStr(LBody, 'current_password')) > 200) or (Length(JStr(LBody, 'new_password')) > 200) then
+      raise EAdminHttp.Create(400, 'VAL-PASSWORD', Pt('Senha longa demais.'));
+    case AdminChangePassword(LUser, JStr(LBody, 'current_password'), JStr(LBody, 'new_password'), ClientIp,
+      BearerToken, LReason, LRetry) of
+      crOk:
+        begin
+          LData := TJSONObject.Create;
+          LData.AddPair('changed', TJSONBool.Create(True));
+          RenderOk(LData);
+        end;
+      crThrottled:
+        begin
+          Context.Response.CustomHeaders.Values['Retry-After'] := IntToStr(LRetry);
+          RenderFail(429, 'THROTTLED', Format(Pt('Tentativas demais. Tente de novo em %d segundos.'), [LRetry]));
+        end;
+      crWrongCurrent:
+        RenderFail(422, 'WRONG-PASSWORD', Pt('A senha atual n'#$00E3'o confere.'));
+    else
+      RenderFail(422, 'WEAK-PASSWORD', LReason);
+    end;
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+  LBody.Free;
+end;
+
+end.

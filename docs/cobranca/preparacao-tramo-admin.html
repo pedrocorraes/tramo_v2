@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preparação do tramo-admin</title>
+<meta name="claude:search" content="Lista de preparação da API tramo-admin, o módulo de planos e cobrança do Tramo: o que já foi verificado, o que falta configurar fora do programa (servidor, Mercado Pago, Bling, contador) e o que cada pendência trava. Cada item tem passos, comando para copiar, resultado esperado, marcação de feito e anotação. Visual de painel com cinco portões, em azul-petróleo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1a1f);--ink:light-dark(#13232a,#e6f0f3);--soft:light-dark(#55707a,#9db5bd);
+--teal:#2C8EA9;--deep:light-dark(#1d6a80,#7cc6db);--band:light-dark(#e9f4f7,#12262d);--line:light-dark(#d4e5ea,#22414b);
+--card:light-dark(#ffffff,#10222a);--ok:#1f9d55;--warn:#d9601f;--code:light-dark(#10222a,#061014)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Figtree,Inter,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,4.6vw,48px);font-weight:800;max-width:20ch}
+h2{font-size:clamp(24px,3vw,32px);font-weight:800;margin-bottom:8px}
+h3{font-size:17px;font-weight:600}
+p{margin:0 0 10px;max-width:70ch}
+.band{padding-block:clamp(26px,4vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+.hero{background:var(--teal);color:#fff}
+.hero p{color:#e8f6fa;font-size:17px;margin-top:10px}
+.gates{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-top:22px}
+.gate{display:block;text-decoration:none;color:#fff;background:rgba(255,255,255,.13);border:2px solid rgba(255,255,255,.25);border-radius:14px;padding:14px}
+.gate.open{background:#fff;color:#0f3d2a;border-color:#fff}
+.gate b{display:block;font:800 30px/1.1 Figtree,sans-serif;margin:6px 0}
+.gate strong{display:block;font-family:Figtree,sans-serif;font-size:17px}
+.gate small{font-size:13px;opacity:.85}
+.bar{height:8px;border-radius:4px;background:rgba(127,127,127,.3);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--ok)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
+.save{font-size:14px;color:#e8f6fa}
+button{font:600 15px Inter,sans-serif;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;min-height:44px;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ok);color:#fff;border-color:var(--ok)}
+a{color:var(--deep)}
+.alt{background:var(--band)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+td.res{color:var(--ok);font-weight:600}
+code{font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:16px}
+.att{background:var(--card);border:2px solid var(--warn);border-radius:14px;padding:16px}
+.att h3{margin-bottom:6px}
+.group{margin-top:30px}
+.group>p{color:var(--soft)}
+.item{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;margin-top:10px}
+.item[data-s=feito]{border-left-color:var(--ok)}.item[data-s=na]{border-left-color:var(--soft)}
+summary{list-style:none;cursor:pointer;padding:14px 16px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:baseline}
+summary::-webkit-details-marker{display:none}
+summary h3{flex:1 1 260px}
+.tag{font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px;border:1px solid var(--line);background:var(--band);color:var(--deep)}
+.tag.rec{color:var(--soft)}
+.st{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--warn);color:#fff}
+.st.feito{background:var(--ok)}.st.na{background:#66777e}
+.body{padding:0 16px 16px;display:grid;gap:10px}
+.body ol{margin:0;padding-left:22px}
+.cmd{background:var(--code);color:#dff3f8;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.cmd code{flex:1 1 240px;white-space:pre-wrap}
+.cmd button{min-height:36px;padding:6px 12px;font-size:13px}
+.exp{background:var(--band);border-radius:10px;padding:9px 14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+textarea{width:100%;min-height:60px;resize:vertical;font:16px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.meta{font-size:13px;color:var(--soft)}
+.meta.bad{color:var(--warn);font-weight:600}
+footer{font-size:14px;color:var(--soft)}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <h1>Dá para começar a programar: nada de fora impede</h1>
+    <p>As etapas 0 a 2 do tramo-admin (planos, preços, login e Swagger) não dependem de Mercado Pago, Bling, contador ou advogado. O resto trava só quando chegar a vez de cada um.</p>
+    <div class="gates" id="gates" aria-live="polite"></div>
+    <div class="tools">
+      <button id="only" aria-pressed="false">Mostrar só o que falta</button>
+      <button id="copy">Copiar resumo</button>
+      <span class="save" id="save">Conectando ao registro…</span>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="verificado">
+  <div class="wrap">
+    <h2>O que já foi verificado em 14/12/2026</h2>
+    <p>Conferido pelo Claude neste computador e na homologação. O comando serve para repetir a conferência no PowerShell.</p>
+    <div class="scroll"><table><thead><tr><th>O que</th><th>Resultado</th><th>Como conferir de novo</th></tr></thead><tbody id="checked"></tbody></table></div>
+  </div>
+</section>
+
+<section class="band alt" id="atencao">
+  <div class="wrap">
+    <h2>Três riscos que apareceram na conferência</h2>
+    <p>Nenhum impede de começar, mas os três podem fazer perder trabalho.</p>
+    <div class="cols">
+      <div class="att"><h3>O tramo_v2 não tem nenhum commit</h3><p>O front, a API e as migrations das últimas semanas existem só neste computador. Um disco com defeito leva tudo.</p></div>
+      <div class="att"><h3>O Framework só está aqui</h3><p>Ele está num ramo que não existe no GitHub, com 32 arquivos sem commit. Só esta máquina consegue compilar.</p></div>
+      <div class="att"><h3>O repositório do Pedro está vazio</h3><p><code>pedrocorraes/tramo_v2</code> responde, mas não mostra nenhum ramo. Ele disse que a V1 estava lá.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="lista">
+  <div class="wrap">
+    <h2>O que configurar fora do programa</h2>
+    <p>Organizado pelo que cada item trava. <b>Obrigatório</b> conta para abrir o portão; <b>recomendado</b> não. Nunca escreva senha ou token nas anotações: eles vão para um cofre de senhas.</p>
+    <div id="groups"></div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap">
+    <footer>O passo a passo completo do Mercado Pago e do Bling está em <code>docs/cobranca/CONFIGURACAO-MP-BLING.md</code>. Fontes oficiais:
+    <a href="https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/accounts" target="_blank" rel="noopener">contas de teste do Mercado Pago</a>,
+    <a href="https://www.mercadopago.com.br/developers/pt/docs/your-integrations/test/cards" target="_blank" rel="noopener">cartões de teste</a>,
+    <a href="https://developer.bling.com.br/aplicativos" target="_blank" rel="noopener">aplicativos do Bling</a>.</footer>
+  </div>
+</section>
+
+<script>
+{
+const VPS='tramo@191.252.220.42';
+const GATES=[
+ ["a","Começar a programar","etapas 0 a 2","Falta só a sua decisão. Os outros dois itens protegem o trabalho."],
+ ["b","Pôr na homologação","o dev front testa","Para o primeiro deploy da API e para o desenvolvedor front entrar."],
+ ["c","Cobrar em teste","etapas 3 a 5","Assinaturas começam simuladas; o Mercado Pago de teste entra na etapa 5."],
+ ["d","Emitir nota","etapa 6","Até lá a homologação emite nota simulada."],
+ ["e","Vender de verdade","produção","Só quando tudo estiver aprovado na homologação."]];
+
+const CHECKED=[
+ ["Delphi 12 e SDK de Linux","Presentes",'Test-Path "C:\\Program Files (x86)\\Embarcadero\\Studio\\23.0\\bin\\rsvars.bat"'],
+ ["Correção do Migrate no Framework","Presente",'node C:\\GitdigitallTI\\tramo_v2\\api\\tramo-api\\tools\\check-framework.cjs'],
+ ["Swagger (biblioteca e arquivos da tela)","Presentes",'Test-Path "C:\\GitdigitallTI\\Framework\\apps\\saascontrol\\server\\www\\swagger-ui-bundle.js"'],
+ ["Docker, Node e PuTTY","Instalados",'docker version; node --version; plink -V'],
+ ["Porta 9300 para a API nova","Livre",'Get-NetTCPConnection -LocalPort 9300 -State Listen'],
+ ["Delphi em Linux chama Mercado Pago e Bling por HTTPS","Provado","Programa de teste na imagem da API, com o usuário dela: MP respondeu 404 na raiz (chegou), Bling 200"],
+ ["Homologação no ar, com certificado válido","Até 27/02/2027",'curl.exe https://homolog.saascontrol.api.br/api/health'],
+ ["Caminho /admin-api/ livre na homologação","Livre","Hoje devolve a tela do sistema; passará a ser da API nova"]];
+
+// id, portao, obrigatorio, quem, titulo, porque, passos[], comandos[[rotulo,texto]], esperado
+const ITEMS=[
+ ["a1","a",1,"Você","Dar o ok para as etapas 0, 1 e 2","É a única coisa que falta para começar a escrever o programa.",["Responder no chat que pode começar."],[],"Claude registra as respostas do Pedro, cria a API com login e Swagger e faz o cadastro de planos."],
+ ["a2","a",0,"Você","Fazer o primeiro commit do tramo_v2","Sem commit não há como voltar atrás nem recuperar o trabalho.",["Peça ao Claude o primeiro commit.","Antes dele, é conferido se nenhum arquivo com senha entra."],[["Situação hoje","git -C C:\\GitdigitallTI\\tramo_v2 log -1"]],"Deixa de aparecer \"does not have any commits yet\"."],
+ ["a3","a",0,"Você","Guardar o Framework no GitHub","O build da API só funciona com o que está neste computador.",["Revisar os 32 arquivos sem commit.","Commitar e enviar o ramo fix-runscriptfile-macro-escape-2026-10."],[["Ver o que falta","git -C C:\\GitdigitallTI\\Framework status --short"]],"Nada pendente e o ramo com cópia no GitHub."],
+ ["a4","a",0,"Você + Pedro","Conversar sobre a cobrança e o repositório","O Pedro pediu para conversar antes de começar a obra.",["30 ou 90 dias de aviso no reajuste. Com 90, quem paga por ano e vence em menos de 90 dias fica mais um ano no preço antigo.","Confirmar: telas fora do Tramo, abertas por um botão; teste de 30 dias e tolerância continuam no Tramo.","\"Manter quem já assina no preço antigo\" continua como opção?","Perguntar em que repositório e ramo entra a nossa versão."],[],"Respostas anotadas; o que mudar vira configuração."],
+
+ ["b1","b",1,"Você","Conferir se a VPS tem folga","Vai rodar mais um programa e mais um banco no mesmo servidor.",["Rodar o comando no PowerShell e informar a senha do usuário tramo."],[["PowerShell",`plink -t ${VPS} "df -h /; free -m"`]],"Alguns GB livres em / e centenas de MB de memória disponível."],
+ ["b2","b",1,"Você","Conferir os serviços da homologação","O deploy novo entra ao lado dos que já existem.",["Rodar o comando. Se pedir [sudo] password, é a mesma senha."],[["PowerShell",`plink -t ${VPS} "sudo docker ps --format '{{.Names}} {{.Status}}'"`]],"api, web, postgres, redis, audit, sendmail e mailpit como Up (healthy)."],
+ ["b3","b",1,"Você","Conferir se a VPS alcança Mercado Pago e Bling","Foi provado neste computador; falta provar no servidor.",["Rodar os dois comandos."],[["Mercado Pago",`plink -t ${VPS} "sudo docker exec tramo-hml-api-1 curl -s -o /dev/null -w '%{http_code}' https://api.mercadopago.com"`],["Bling",`plink -t ${VPS} "sudo docker exec tramo-hml-api-1 curl -s -o /dev/null -w '%{http_code}' https://api.bling.com.br/Api/v3"`]],"Mercado Pago 404 (chegou lá) e Bling 200. Se der 000, a VPS está bloqueando a saída."],
+ ["b4","b",1,"Você","Perguntar o endereço do desenvolvedor front","A API só aceita pedidos das origens que ela conhece (CORS).",["Perguntar em que endereço o programa dele roda no computador, por exemplo http://localhost:5173."],[],"Um endereço anotado aqui."],
+ ["b5","b",1,"Você","Informar o usuário do desenvolvedor front","Ele precisa de login próprio para testar pelo Swagger.",["Informar o e-mail ou nome de usuário. A senha ele define no servidor, por comando; não vai para o chat."],[],"Nome de usuário anotado, sem senha."],
+
+ ["c1","c",1,"Você","Criar a aplicação e as contas de teste no Mercado Pago","É com elas que se cobra sem dinheiro de verdade.",["Em mercadopago.com.br/developers, com a conta da empresa, criar a aplicação Tramo assinaturas.","Em Contas de teste, criar duas do Brasil: vendedor e comprador.","Guardar usuário, senha e código de verificação no cofre."],[],"Duas contas de teste guardadas."],
+ ["c2","c",1,"Você","Guardar o token do vendedor de teste","Assinatura não tem credencial de teste própria: usa a de produção da conta de teste.",["Entrar como o vendedor de teste e criar uma aplicação.","Credenciais, Produção, Ativar ambiente de produção (site: a homologação).","Copiar o Access Token para o cofre."],[],"Token no cofre. Nunca no chat."],
+ ["c3","c",0,"Você","Cadastrar os avisos (webhook) da homologação","Só quando a etapa 5 estiver no ar; antes o endereço não existe.",["Na aplicação do vendedor de teste: Webhooks, Configurar notificações, URL modo produção.","Marcar pagamentos e assinaturas, salvar e guardar a assinatura secreta."],[["Endereço","https://homolog.saascontrol.api.br/admin-api/v1/webhooks/mercadopago"]],"Assinatura secreta no cofre."],
+
+ ["d1","d",1,"Você","Perguntar ao suporte do Bling","Não achei ambiente de teste para nota de serviço.",["Copiar a mensagem e abrir um chamado."],[["Mensagem","Olá. Vamos emitir NFS-e pela API v3 para assinaturas de software. (1) Existe ambiente de homologação para NFS-e pela API? Como testar sem gerar documento fiscal? (2) Qual plano libera a API e a NFS-e? (3) Nosso município emite pelo provedor municipal ou pelo Ambiente Nacional? (4) Quais escopos o aplicativo precisa para contatos e NFS-e?"]],"Resposta anotada."],
+ ["d2","d",1,"Você","Conferir certificado A1 e inscrição municipal","Sem eles o Bling não emite a nota.",["Certificado digital A1 (e-CNPJ) do mesmo CNPJ da conta do Bling, enviado nas configurações do Bling.","Inscrição municipal nos dados da empresa."],[],"Os dois cadastrados e dentro da validade."],
+ ["d3","d",1,"Contador","Levar as perguntas ao contador","Elas definem o que vai escrito na nota.",["Código de serviço e alíquota de ISS.","No plano anual, uma nota só ou uma por mês?","Multa e juros entram na nota?","Até quando dá para cancelar uma nota?"],[],"Quatro respostas anotadas."],
+ ["d4","d",1,"Você","Criar o aplicativo no Bling","Gera o Client Id e o Client Secret que a API usa.",["Central de Extensões, Área do Integrador, Criar aplicativo, uso próprio.","Escopos: só notas de serviço e contatos.","Guardar Client Id e Client Secret no cofre."],[["Link de redirecionamento","https://<domínio de produção>/admin-api/v1/integracoes/bling/callback"]],"Os dois códigos no cofre."],
+
+ ["e1","e",1,"Você","Escolher o domínio de produção","O TramoDeploy ainda está com o endereço de exemplo.",["Escolher o domínio e apontar o DNS para a VPS."],[],"Domínio respondendo com certificado."],
+ ["e2","e",1,"Você","Ativar o Mercado Pago real","Credencial e avisos separados dos de teste.",["Ativar produção na conta da empresa.","Cadastrar a chave Pix (sem ela o Pix não aparece).","Cadastrar o webhook de produção."],[],"Uma venda pequena aprovada e estornada."],
+ ["e3","e",1,"Você","Configurar o e-mail de verdade","Cobrança, aviso de reajuste e atraso saem por e-mail.",["Escolher o provedor SMTP e preencher no .env do servidor.","Ver o api/sendmail/README.md (DNS do remetente)."],[],"Um e-mail de teste chega fora da caixa de spam."],
+ ["e4","e",1,"Você","Informar os dados da empresa","Vão no painel, nas notas e nos textos legais.",["Razão social, CNPJ, e-mails de contato e encarregado de dados."],[],"Dados cadastrados no Bling, no Mercado Pago e no painel."],
+ ["e5","e",1,"Você + Pedro","Definir preços e condições","Plano sem preço não é vendido.",["Preço mensal e anual de cada plano e pacote.","Máximo de parcelas e parcela mínima.","Espaço em disco por plano."],[],"Cadastrados no painel."],
+ ["e6","e",1,"Advogado","Fechar os textos legais","Termos, privacidade e retenção ainda são minutas.",["Enviar docs/juridico/revisao-advogado.docx."],[],"Textos aprovados e publicados."],
+ ["e7","e",1,"Você","Levar a cópia de segurança para fora da VPS","Passa a haver registro de cobrança, guardado por 5 anos.",["Copiar os backups para outro lugar, com disco criptografado."],[],"Uma restauração testada."]];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+let R={},col=null,only=false;
+
+$('checked').innerHTML=CHECKED.map(([a,b,c])=>`<tr><td>${esc(a)}</td><td class="res">${esc(b)}</td><td><code>${esc(c)}</code></td></tr>`).join('');
+
+function card(it){
+ const [id,g,req,who,tit,why,steps,cmds,exp]=it;
+ return `<details class="item" id="i-${id}" data-id="${id}">
+ <summary><h3>${esc(tit)}</h3><span class="tag${req?'':' rec'}">${req?'Obrigatório':'Recomendado'}</span><span class="tag">${esc(who)}</span><span class="st" data-st></span></summary>
+ <div class="body">
+  <p class="meta" style="margin:0;font-size:15px">${esc(why)}</p>
+  <ol>${steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>
+  ${cmds.map(([r,t])=>`<div><div class="meta">${esc(r)}</div><div class="cmd"><code>${esc(t)}</code><button type="button" data-copy>Copiar</button></div></div>`).join('')}
+  <div class="exp"><b>Esperado:</b> ${esc(exp)}</div>
+  <div class="acts">
+   <button type="button" data-a="feito" aria-pressed="false">Feito</button>
+   <button type="button" data-a="na" aria-pressed="false">Não se aplica</button>
+   <button type="button" data-a="">Reabrir</button>
+  </div>
+  <label class="meta" for="n-${id}">Anotação (sem senha nem token)</label>
+  <textarea id="n-${id}" data-n></textarea>
+  <div class="meta" data-m></div>
+ </div></details>`;
+}
+$('groups').innerHTML=GATES.map(([g,t,s,d])=>`<div class="group" id="g-${g}"><h2 style="font-size:23px">${esc(t)}</h2><p>${esc(d)}</p>${ITEMS.filter(i=>i[1]===g).map(card).join('')}</div>`).join('');
+
+const statusOf=id=>(R[id]||{}).status||'';
+function paint(id){
+ const el=$('i-'+id); if(!el) return;
+ const r=R[id]||{},s=r.status||'';
+ el.dataset.s=s;
+ const st=el.querySelector('[data-st]'); st.textContent=s==='feito'?'Feito':s==='na'?'Não se aplica':'Pendente'; st.className='st '+s;
+ el.querySelectorAll('[data-a]').forEach(b=>{if(b.dataset.a)b.setAttribute('aria-pressed',String(b.dataset.a===s))});
+ const n=el.querySelector('[data-n]'); if(document.activeElement!==n) n.value=r.nota||'';
+ el.querySelector('[data-m]').textContent=r.em?`Marcado em ${new Date(r.em).toLocaleString('pt-BR')}`:'';
+ el.querySelector('[data-m]').classList.remove('bad');
+}
+function totals(){
+ $('gates').innerHTML=GATES.map(([g,t,s])=>{
+  const req=ITEMS.filter(i=>i[1]===g&&i[2]);
+  const done=req.filter(i=>statusOf(i[0])).length, falta=req.length-done;
+  return `<a class="gate${falta?'':' open'}" href="#g-${g}"><strong>${esc(t)}</strong><small>${esc(s)}</small><b>${falta?(falta===1?'Falta 1':'Faltam '+falta):'Liberado'}</b><div class="bar"><i style="width:${done*100/req.length}%"></i></div></a>`;
+ }).join('');
+ document.querySelectorAll('.item').forEach(el=>{el.hidden=only&&!!statusOf(el.dataset.id)});
+}
+// recusa texto que parece credencial: o registro fica guardado na pagina
+const SECRET=/(APP_USR|TEST)-[\w-]{8,}|-----BEGIN|(senha|password|token|secret|segredo)\s*[:=]\s*\S{6,}|\b[A-Za-z0-9]{32,}\b/i;
+async function save(id,patch){
+ const r={...(R[id]||{}),...patch,em:Date.now()};
+ R[id]=r; paint(id); totals();
+ if(col){
+  try{await col.doc(id).set(r); $('save').textContent='Salvo no registro da página.'; return}
+  catch(e){$('save').textContent='Não consegui salvar no registro. Ficou só neste navegador.'}
+ }
+ try{localStorage.setItem('tramo-admin-prep',JSON.stringify(R))}catch(e){}
+}
+function noteOf(el){
+ const v=el.querySelector('[data-n]').value.trim();
+ if(SECRET.test(v)){const m=el.querySelector('[data-m]');m.textContent='Isso parece uma senha ou token. Não foi salvo: apague e guarde no cofre.';m.classList.add('bad');return null}
+ return v;
+}
+$('groups').addEventListener('click',async e=>{
+ const c=e.target.closest('[data-copy]');
+ if(c){
+  try{await navigator.clipboard.writeText(c.previousElementSibling.textContent);c.textContent='Copiado'}
+  catch(err){c.textContent='Selecione o texto'}
+  setTimeout(()=>{c.textContent='Copiar'},2000); return;
+ }
+ const b=e.target.closest('[data-a]'); if(!b) return;
+ const el=b.closest('.item'),nota=noteOf(el);
+ if(nota===null) return;
+ save(el.dataset.id,{status:b.dataset.a,nota});
+});
+$('groups').addEventListener('change',e=>{
+ if(!e.target.matches('[data-n]')) return;
+ const el=e.target.closest('.item'),nota=noteOf(el);
+ if(nota!==null) save(el.dataset.id,{nota,status:statusOf(el.dataset.id)});
+});
+$('only').addEventListener('click',()=>{only=!only;$('only').setAttribute('aria-pressed',String(only));totals()});
+$('copy').addEventListener('click',async()=>{
+ const l=[`Preparação do tramo-admin, ${new Date().toLocaleDateString('pt-BR')}`];
+ GATES.forEach(([g,t])=>{l.push('',t.toUpperCase());ITEMS.filter(i=>i[1]===g).forEach(i=>{const r=R[i[0]]||{};l.push(`${r.status==='feito'?'[x]':r.status==='na'?'[-]':'[ ]'} ${i[4]}${i[2]?'':' (recomendado)'}${r.nota?' — '+r.nota:''}`)})});
+ try{await navigator.clipboard.writeText(l.join('\n'));$('save').textContent='Resumo copiado.'}
+ catch(e){$('save').textContent='O navegador não deixou copiar.'}
+});
+
+try{const l=JSON.parse(localStorage.getItem('tramo-admin-prep')||'{}');if(l&&typeof l==='object')R=l}catch(e){}
+ITEMS.forEach(i=>paint(i[0])); totals();
+const offline='Sem conexão com o registro: as marcações ficam só neste navegador.';
+const timer=setTimeout(()=>{if(!col)$('save').textContent=offline},10000);
+(async()=>{
+ try{
+  const db=window.claude&&window.claude.use?await window.claude.use('db'):null;
+  if(!db){clearTimeout(timer);$('save').textContent=offline;return}
+  col=db.collection('itens');
+  col.onSnapshot(snap=>{
+   clearTimeout(timer);
+   const ids=new Set(ITEMS.map(i=>i[0]));
+   snap.docs.forEach(d=>{if(ids.has(d.id)){const v=d.data();R[d.id]={status:String(v.status||''),nota:String(v.nota||''),em:Number(v.em)||0};paint(d.id)}});
+   totals();$('save').textContent='Conectado: as marcações ficam salvas na página.';
+  },()=>{clearTimeout(timer);$('save').textContent=offline});
+ }catch(e){clearTimeout(timer);$('save').textContent=offline}
+})();
+}
+</script>
+</body>
+</html>

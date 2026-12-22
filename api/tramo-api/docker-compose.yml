@@ -1,0 +1,209 @@
+# Postgres 17 + Redis + API do Tramo. Mesmo desenho pretendido para a VPS Linux:
+#   - o Postgres e o Redis NAO publicam porta nenhuma; so a API os alcanca, pela rede interna do compose
+#   - a API publica a porta somente em 127.0.0.1 (um nginx no host faz o proxy e o TLS)
+#   - segredos vem do arquivo .env (nunca versionado); copie de .env.example
+#
+# O Postgres cria o banco rodando db/init/00_bootstrap.sql uma unica vez (papeis anon/authenticated, auth.uid(),
+# auth.users, extensoes). O schema do Tramo (baseline) e as migrations da API sao aplicados pela PROPRIA API, no start.
+#
+# Uso (a partir desta pasta):
+#   copy .env.example .env      (e preencha as senhas)
+#   docker compose up -d --build
+#   docker compose logs -f api
+# Para acessar o Postgres da maquina de desenvolvimento, some o arquivo de dev:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+name: tramo-api
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-17}
+    container_name: tramo-api-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tramo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no arquivo .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tramo}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - tramo_api_pgdata:/var/lib/postgresql/data
+      - ../db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Sessoes, refresh tokens e rate limit do login. ATENCAO: o Framework guarda aqui o hash bcrypt de quem fez login,
+  # entao o Redis precisa ser protegido como o banco: senha obrigatoria, sem porta publicada, dados em volume.
+  redis:
+    image: redis:7-alpine
+    container_name: tramo-api-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?defina REDIS_PASSWORD no arquivo .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # --appendonly: persiste em disco (as sessoes sobrevivem a reinicio do Redis).
+    # noeviction: com a memoria cheia, RECUSA gravar em vez de apagar sessoes em silencio (falha fechada).
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --save "" --maxmemory 128mb --maxmemory-policy noeviction --protected-mode yes
+    volumes:
+      - tramo_api_redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Envio de e-mail (Node.js + nodemailer). Sem porta publicada: so a API alcanca, pela rede interna. A API manda a
+  # chave (SENDMAIL_API_KEY), a string de conexao SMTP, o HTML e o destinatario. Detalhes em ../sendmail/README.md.
+  sendmail:
+    build:
+      context: ../sendmail
+    container_name: tramo-sendmail
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SENDMAIL_API_KEY: ${SENDMAIL_API_KEY:?defina SENDMAIL_API_KEY no arquivo .env}
+      EHLO_NAME: ${SENDMAIL_EHLO_NAME:-}
+      DKIM_DOMAIN: ${DKIM_DOMAIN:-}
+      DKIM_SELECTOR: ${DKIM_SELECTOR:-}
+      DKIM_PRIVATE_KEY: ${DKIM_PRIVATE_KEY:-}
+
+  api:
+    build:
+      context: ..
+      dockerfile: tramo-api/docker/Dockerfile
+    container_name: tramo-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sendmail:
+        condition: service_healthy
+    environment:
+      # O Framework sobrepoe chaves existentes em config/default.ini com APP_<SECAO>__<CHAVE>.
+      APP_DATABASE__HOST: postgres
+      APP_DATABASE__PORT: "5432"
+      APP_DATABASE__DATABASE: ${POSTGRES_DB:-tramo}
+      APP_DATABASE__USERNAME: ${POSTGRES_USER:-tramo}
+      APP_DATABASE__PASSWORD: ${POSTGRES_PASSWORD}
+      # As requisicoes rodam como tramo_app (nao superusuario); o POSTGRES_USER so aplica as migrations no start.
+      APP_DATABASE__APP_PASSWORD: ${DB_APP_PASSWORD:?defina DB_APP_PASSWORD no arquivo .env}
+      # O pool do FireDAC NAO enfileira: deve ser >= a concorrencia maxima da API e < max_connections do Postgres.
+      APP_DATABASE__POOL__MAX: ${DB_POOL_MAX:-20}
+      APP_CACHE__DRIVER: redis
+      APP_CACHE__REDIS__HOST: redis
+      APP_CACHE__REDIS__PASSWORD: ${REDIS_PASSWORD}
+      APP_AUTH__JWT__SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
+      # Servico de e-mail: a API fala com ele pela rede interna e manda a string de conexao SMTP em cada envio.
+      APP_MAIL__URL: http://sendmail:8025
+      APP_MAIL__API_KEY: ${SENDMAIL_API_KEY}
+      APP_MAIL__SMTP: ${MAIL_SMTP:-}
+      APP_MAIL__FROM: ${MAIL_FROM:-}
+      APP_TRAMO__REQUIRE_EMAIL_CONFIRMATION: ${REQUIRE_EMAIL_CONFIRMATION:-true}
+      APP_TRAMO__ALLOW_INVITE_ADOPTION: ${ALLOW_INVITE_ADOPTION:-true}
+      # Pedidos por minuto, por IP, nas rotas publicas de autenticacao (0 desliga; a bateria de testes roda com 0).
+      APP_TRAMO__AUTH_IP_LIMIT: ${AUTH_IP_LIMIT:-30}
+      APP_TRAMO__APP_URL: ${APP_URL:-http://localhost:5173}
+      APP_TRAMO__CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      APP_TRAMO__STORAGE_ROOT: /data/files
+      APP_TRAMO__STORAGE_SECRET: ${STORAGE_SECRET:-}
+      APP_TRAMO__PUBLIC_URL: ${PUBLIC_URL:-}
+      # Cobranca (tramo-admin, Etapa 4). Vazios = a rota de licenca e o botao Assinar respondem 503.
+      # Par com que a tramo-admin ASSINA a licenca que entrega a esta API (o LICENSE_WEBHOOK_* do .env dela)...
+      APP_BILLING__LICENSE_APP_KEY: ${LICENSE_WEBHOOK_APP_KEY:-}
+      APP_BILLING__LICENSE_SECRET: ${LICENSE_WEBHOOK_SECRET:-}
+      APP_BILLING__LICENSE_SECRET_PREVIOUS: ${LICENSE_WEBHOOK_SECRET_PREVIOUS:-}
+      # ...e par com que ESTA API assina os pedidos a tramo-admin (o INTEGRATION_* do .env dela) e onde ela esta.
+      APP_BILLING__ADMIN_URL: ${BILLING_ADMIN_URL:-http://admin:9300/admin-api/v1}
+      APP_BILLING__ADMIN_APP_KEY: ${INTEGRATION_APP_KEY:-}
+      APP_BILLING__ADMIN_SECRET: ${INTEGRATION_SECRET:-}
+      # Log JSON em arquivo (alem do console), lido pelo painel de auditoria abaixo.
+      APP_LOGGER__FILE__ENABLED: "true"
+    volumes:
+      # Os arquivos (project-files, lancamento-anexos, construction_media, avatars, logos). O banco guarda so o caminho: backup dos dois juntos.
+      - tramo_api_files:/data/files
+      - tramo_api_logs:/var/log/tramo
+    ports:
+      - "127.0.0.1:${API_PORT:-9100}:9100"
+
+  # Painel de auditoria: http://127.0.0.1:9200/auditoria/ (sem TLS aqui, por isso cookie_secure=false).
+  # Usuarios: AUDIT_USERS no .env, "nome:hash" entre aspas simples; o hash sai de
+  #   echo "minha-senha-longa" | docker compose run --rm -T --entrypoint /app/TramoAudit audit --hash-password
+  audit:
+    build:
+      context: ..
+      dockerfile: tramo-audit/docker/Dockerfile
+    container_name: tramo-audit
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      APP_AUDIT__USERS: ${AUDIT_USERS:-}
+      APP_AUDIT__COOKIE_SECURE: "false"
+    volumes:
+      - tramo_api_logs:/var/log/tramo:ro
+      - tramo_audit_data:/data
+    ports:
+      - "127.0.0.1:${AUDIT_PORT:-9200}:9200"
+
+  # API administrativa (planos, precos, parcelamento, configuracoes; adiante, assinaturas e cobranca):
+  # http://127.0.0.1:9300/admin-api/swagger/  (a documentacao so existe com o Swagger ligado, como aqui).
+  # Banco proprio no mesmo Postgres. UMA VEZ, depois de ADMIN_DB_PASSWORD no .env (cria o papel e o banco; pode repetir):
+  #   powershell: $env:ADMIN_DB_PASSWORD='...'; (& { "\set pw '$env:ADMIN_DB_PASSWORD'"; Get-Content ../../deploy/servidor/admin-banco.sql }) | docker compose exec -T postgres psql -U tramo -d postgres -X -q
+  # Primeiro usuario do painel (a senha vai pela entrada padrao, nunca na linha de comando):
+  #   docker compose exec -it admin /app/TramoAdmin --create-user seunome
+  admin:
+    build:
+      context: ..
+      dockerfile: tramo-admin/docker/Dockerfile
+    container_name: tramo-admin
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      APP_DATABASE__HOST: postgres
+      APP_DATABASE__PORT: "5432"
+      APP_DATABASE__DATABASE: tramo_admin
+      APP_DATABASE__USERNAME: tramo_admin
+      APP_DATABASE__PASSWORD: ${ADMIN_DB_PASSWORD:-}
+      APP_ADMIN__SWAGGER_ENABLED: "true"
+      APP_ADMIN__SWAGGER_HTTPS: "false"
+      APP_ADMIN__CORS_ORIGINS: ${ADMIN_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      # Bling (so leitura: consulta de SKU). O segredo e a chave de cifra do token ficam so no .env (fora do git).
+      APP_BLING__CLIENT_ID: ${ADMIN_BLING_CLIENT_ID:-}
+      APP_BLING__CLIENT_SECRET: ${ADMIN_BLING_CLIENT_SECRET:-}
+      APP_BLING__TOKEN_KEY: ${ADMIN_TOKEN_KEY:-}
+      APP_BLING__LOOKUP: ${ADMIN_BLING_LOOKUP:-sim}
+      # Mercado Pago: sim (padrao) ou real. O token e o segredo dos avisos ficam so no .env (fora do git).
+      APP_MERCADOPAGO__MODE: ${ADMIN_MP_MODE:-sim}
+      APP_MERCADOPAGO__ACCESS_TOKEN: ${ADMIN_MP_ACCESS_TOKEN:-}
+      APP_MERCADOPAGO__WEBHOOK_SECRET: ${ADMIN_MP_WEBHOOK_SECRET:-}
+      APP_MERCADOPAGO__NOTIFICATION_URL: ${ADMIN_MP_NOTIFICATION_URL:-}
+      APP_MERCADOPAGO__RETURN_URL: ${ADMIN_MP_RETURN_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-9300}:9300"
+
+volumes:
+  tramo_api_pgdata:
+  tramo_api_redisdata:
+  tramo_api_files:
+  tramo_api_logs:
+  tramo_audit_data:

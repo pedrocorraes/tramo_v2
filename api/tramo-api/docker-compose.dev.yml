@@ -1,0 +1,31 @@
+# Somente para desenvolvimento: expoe o Postgres em 127.0.0.1 (nunca em 0.0.0.0) para ferramentas locais e testes.
+# NAO usar na VPS.
+services:
+  # Caixa de entrada de desenvolvimento: recebe tudo que a API manda e mostra na tela (http://127.0.0.1:8026).
+  # Nenhum e-mail sai de verdade. NAO usar na VPS.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: tramo-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8026:8025"
+
+  # Em desenvolvimento o servico de e-mail pode falar com o Mailpit (rede interna e sem TLS) e fica acessivel da maquina.
+  sendmail:
+    environment:
+      ALLOW_PRIVATE_SMTP: "true"
+      ALLOW_INSECURE_SMTP: "true"
+      ALLOWED_SMTP_PORTS: "25,465,587,2525,1025"   # 1025 = porta SMTP do Mailpit
+    ports:
+      - "127.0.0.1:${SENDMAIL_HOST_PORT:-8025}:8025"
+
+  api:
+    environment:
+      # Em desenvolvimento NAO usa MAIL_SMTP/MAIL_FROM do .env (que podem ser o SMTP real): os testes criam muitos
+      # usuarios de mentira e mandariam e-mail de verdade. Para testar com o SMTP real, defina MAIL_SMTP_DEV.
+      APP_MAIL__SMTP: ${MAIL_SMTP_DEV:-smtp://mailpit:1025?tls=none}
+      APP_MAIL__FROM: ${MAIL_FROM_DEV:-Tramo <nao-responda@tramo.local>}
+
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5436}:5432"

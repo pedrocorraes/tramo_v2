@@ -1,0 +1,21 @@
+-- Desfaz a 001 (apaga tudo o que ela criou, na ordem inversa).
+DROP TABLE IF EXISTS company;
+DROP TABLE IF EXISTS settings;
+DROP TABLE IF EXISTS installment_rules;
+DROP TABLE IF EXISTS publications;
+DROP FUNCTION IF EXISTS publications_append_only();
+DROP TABLE IF EXISTS plan_version_prices;
+DROP FUNCTION IF EXISTS plan_version_prices_guard();
+DROP TABLE IF EXISTS plan_version_resources;
+DROP FUNCTION IF EXISTS plan_version_resources_guard();
+DROP TABLE IF EXISTS plan_versions;
+DROP FUNCTION IF EXISTS plan_versions_guard();
+DROP TABLE IF EXISTS plan_pack_targets;
+DROP FUNCTION IF EXISTS plan_pack_targets_guard();
+DROP TABLE IF EXISTS plans;
+DROP FUNCTION IF EXISTS plans_guard();
+DROP TABLE IF EXISTS resources;
+DROP TABLE IF EXISTS admin_audit;
+DROP FUNCTION IF EXISTS admin_audit_append_only();
+DROP TABLE IF EXISTS admin_sessions;
+DROP TABLE IF EXISTS admin_users;

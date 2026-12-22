@@ -1,0 +1,9 @@
+{
+  "name": "tramo-v1-sync",
+  "private": true,
+  "type": "module",
+  "description": "Gera e prova a migration que traz o banco do tramo_v1 (script 273) para o v2, sem Docker (PGlite).",
+  "dependencies": {
+    "@electric-sql/pglite": "0.3.14"
+  }
+}

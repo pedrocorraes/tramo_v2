@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roteiro de testes do Tramo</title>
+<meta name="claude:search" content="Roteiro de testes do Tramo para quem faz o suporte: explica como o sistema funciona (papéis, ciclo do projeto, financeiro, portal) e traz uma lista de testes com passos e resultado esperado. A pessoa marca cada teste como OK, falhou ou não deu para testar, anota o que viu e copia um relatório. Parece um caderno de homologação ou checklist de QA, em azul-petróleo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1a1f);--ink:light-dark(#13232a,#e6f0f3);--soft:light-dark(#55707a,#9db5bd);
+--teal:#2C8EA9;--deep:light-dark(#1d6a80,#7cc6db);--band:light-dark(#e9f4f7,#12262d);--line:light-dark(#d4e5ea,#22414b);
+--card:light-dark(#ffffff,#10222a);--new:#e4572e;--ok:#1f9d55;--bad:#d23b2f;--skip:#8a7a2a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Figtree,Inter,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:800;margin-bottom:10px}
+h3{font-size:19px;font-weight:600}
+p{margin:0 0 10px;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+.hero{background:var(--teal);color:#fff}
+.hero p{color:#e8f6fa;font-size:17px}
+.hero .grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
+@media(max-width:820px){.hero .grid{grid-template-columns:minmax(0,1fr)}}
+.meter{background:rgba(255,255,255,.14);border-radius:14px;padding:18px}
+.meter b{font:800 clamp(40px,7vw,64px)/1 Figtree,sans-serif}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:rgba(255,255,255,.25);margin:12px 0 8px}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:var(--c)}
+.who{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.who label{font-size:14px}
+input,textarea,select{font:16px Inter,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.hero input{border-color:transparent;min-width:200px}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.nav .scroll{display:flex;gap:6px;padding:8px max(5vw,16px);max-width:1240px;margin-inline:auto}
+.nav a{color:var(--deep);text-decoration:none;padding:10px 12px;border-radius:9px;font-weight:600;font-size:15px;white-space:nowrap}
+.nav a:hover,.nav a:focus-visible{background:var(--band)}
+@media(max-width:900px){.nav{position:static}}
+.scroll{overflow-x:auto}
+.alt{background:var(--band)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:18px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.box h3{margin-bottom:8px}
+.soft{color:var(--soft)}
+.roles{display:grid;gap:6px;margin-top:16px}
+.role{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:12px;align-items:center}
+.role .lv{background:var(--teal);color:#fff;border-radius:8px;padding:8px 12px;font-weight:600}
+.role p{margin:0;font-size:15px}
+@media(max-width:560px){.role{grid-template-columns:minmax(0,1fr)}}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;counter-reset:s}
+.steps div{flex:1 1 150px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.steps b{display:block;color:var(--deep);font-family:Figtree,sans-serif;font-size:18px}
+.steps small{color:var(--soft);font-size:14px}
+.tree{font-size:15px;line-height:1.9}
+.tree span{display:inline-block;background:var(--band);border:1px solid var(--line);border-radius:8px;padding:2px 10px;margin:2px 0}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px;background:var(--new);color:#fff;vertical-align:middle}
+.tag.r{background:var(--band);color:var(--deep);border:1px solid var(--line)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+button{font:600 15px Inter,sans-serif;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px;min-height:44px;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+.group{margin-top:28px}
+.group>p{color:var(--soft)}
+.test{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;margin-top:10px}
+.test[data-s=ok]{border-left-color:var(--ok)}.test[data-s=falhou]{border-left-color:var(--bad)}.test[data-s=pulado]{border-left-color:var(--skip)}
+.test summary{list-style:none;cursor:pointer;padding:14px 16px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.test summary::-webkit-details-marker{display:none}
+.test summary .id{color:var(--soft);font-size:14px;font-weight:600}
+.test summary h3{flex:1 1 260px;font-size:17px}
+.st{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--band);color:var(--soft)}
+.st.ok{background:var(--ok);color:#fff}.st.falhou{background:var(--bad);color:#fff}.st.pulado{background:var(--skip);color:#fff}
+.body{padding:0 16px 16px;display:grid;gap:12px}
+.body ol{margin:0;padding-left:22px}.body li{margin:3px 0}
+.exp{background:var(--band);border-radius:10px;padding:10px 14px}
+.exp b{color:var(--deep)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.acts .ok[aria-pressed=true]{background:var(--ok);border-color:var(--ok)}
+.acts .falhou[aria-pressed=true]{background:var(--bad);border-color:var(--bad)}
+.acts .pulado[aria-pressed=true]{background:var(--skip);border-color:var(--skip)}
+textarea{width:100%;min-height:70px;resize:vertical}
+.meta{font-size:13px;color:var(--soft)}
+.note{border-left:4px solid var(--new);padding:8px 14px;background:var(--band);border-radius:0 10px 10px 0;margin-top:14px}
+.save{font-size:14px;color:var(--soft);margin-top:8px}
+footer{font-size:14px;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap grid">
+    <div>
+      <h1>Roteiro de testes do Tramo</h1>
+      <p>Para quem vai fazer o suporte: primeiro entenda como o sistema funciona, depois teste as operações mais importantes e as novidades da versão de 13/12/2026. Marque cada teste e anote o que viu; o resultado fica salvo aqui.</p>
+      <p>Ambiente de teste: <b>homolog.saascontrol.api.br</b></p>
+      <div class="who"><label for="tester">Quem está testando:</label><input id="tester" placeholder="Seu nome" autocomplete="name"></div>
+    </div>
+    <div class="meter" aria-live="polite">
+      <b id="pct">0%</b> <span id="cnt">testado</span>
+      <div class="bar" id="bar"></div>
+      <div class="legend">
+        <span style="--c:#7be0a5" id="lgOk">OK 0</span>
+        <span style="--c:#ff9a8f" id="lgBad">Falhou 0</span>
+        <span style="--c:#f0dc7a" id="lgSkip">Não deu 0</span>
+        <span style="--c:rgba(255,255,255,.45)" id="lgTodo">Falta 0</span>
+      </div>
+      <div class="filters">
+        <button id="copy">Copiar relatório</button>
+      </div>
+      <div class="save" id="saveState" style="color:#e8f6fa">Conectando ao registro…</div>
+    </div>
+  </div>
+</header>
+
+<nav class="nav" aria-label="Seções"><div class="scroll">
+  <a href="#como-funciona">Como funciona</a>
+  <a href="#antes">Antes de começar</a>
+  <a href="#testes">Testes</a>
+  <a href="#novidades">Novidades de 13/12</a>
+  <a href="#problema">Achou um problema?</a>
+</div></nav>
+
+<section class="band" id="como-funciona">
+  <div class="wrap">
+    <h2>Como o Tramo funciona</h2>
+    <p>O Tramo é o sistema de gestão de escritórios de arquitetura e interiores. Cada <b>escritório</b> é um cliente nosso e só enxerga os próprios dados. Dentro dele ficam a equipe, os clientes do escritório, os projetos, as tarefas, as horas e o financeiro.</p>
+
+    <div class="cols">
+      <div class="box">
+        <h3>Como os dados se encaixam</h3>
+        <div class="tree">
+          <span>Escritório</span> → <span>Clientes</span> → <span>Projetos</span> → <span>Fases</span> → <span>Tarefas</span> → <span>Horas</span><br>
+          <span>Projeto</span> também tem <span>Briefing</span> <span>Eletros e mobiliário</span> <span>Arquivos</span> <span>Atas</span> <span>Obra</span><br>
+          <span>Financeiro</span>: <span>Categorias</span> → <span>Lançamentos</span> e <span>Programações</span> → <span>Relatórios e DRE</span>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Planos</h3>
+        <p><b>Basic</b>, <b>Pro</b> e <b>Premium</b>. Funções avançadas (relatórios e DRE, funil, cotações, portal do cliente) aparecem com um cadeado "Disponível no Pro" para a gestão. Escritório novo ganha 30 dias de teste no Premium. Licença vencida deixa o escritório em <b>somente leitura</b>: vê e exporta tudo, não cria nem edita.</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:26px">Os papéis (quem pode o quê)</h3>
+    <p class="soft">Do maior para o menor poder. O que a tela esconde é conveniência: quem decide de verdade é o servidor, que recusa com uma mensagem.</p>
+    <div class="roles" id="roles"></div>
+
+    <h3 style="margin-top:26px">O ciclo de um projeto</h3>
+    <div class="steps" id="cycle"></div>
+    <p class="soft">"Perdida" é uma marca à parte (a proposta que não fechou). O progresso do projeto é calculado sozinho pelas tarefas concluídas fora da fase "Geral".</p>
+  </div>
+</section>
+
+<section class="band alt" id="antes">
+  <div class="wrap">
+    <h2>Antes de começar</h2>
+    <div class="cols">
+      <div class="box"><h3>1. Contas de teste</h3><p>Você vai precisar de uma conta para cada papel: <b>Titular</b>, <b>Administrador</b>, <b>Gerente</b>, <b>Coordenador</b> e <b>Colaborador</b>, todas no mesmo escritório de teste. Use navegadores diferentes (ou uma janela anônima) para ficar logado em mais de uma ao mesmo tempo.</p></div>
+      <div class="box"><h3>2. E-mails</h3><p>Na homologação os e-mails (convite, confirmação, senha) <b>não saem de verdade</b>: ficam numa caixa de teste. Peça ao Ralph o acesso a essa caixa ou que ele confirme as contas para você.</p></div>
+      <div class="box"><h3>3. Dados de teste</h3><p>Comece o nome de tudo o que criar com <b>TESTE</b> (cliente, projeto, lançamento), para não confundir com dados de outra pessoa. Nunca use dados reais de clientes.</p></div>
+      <div class="box"><h3>4. Como marcar</h3><p>Abra cada teste, siga os passos e compare com o <b>Esperado</b>. Marque <b>OK</b>, <b>Falhou</b> ou <b>Não deu para testar</b>. Em falha, escreva o que apareceu e o <b>código do erro</b>, se a tela mostrar um.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="testes">
+  <div class="wrap">
+    <h2>Testes</h2>
+    <p>Os marcados com <span class="tag">Novo em 13/12</span> são da versão nova. A coluna da esquerda de cada teste fica verde (OK), vermelha (falhou) ou amarela (não deu).</p>
+    <div class="filters" role="group" aria-label="Filtrar">
+      <button data-f="todos" aria-pressed="true">Todos</button>
+      <button data-f="novos" aria-pressed="false">Só os novos</button>
+      <button data-f="falta" aria-pressed="false">Falta testar</button>
+      <button data-f="falhou" aria-pressed="false">Falharam</button>
+    </div>
+    <div id="list"></div>
+  </div>
+</section>
+
+<section class="band alt" id="novidades">
+  <div class="wrap">
+    <h2>Novidades de 13/12, em uma página</h2>
+    <div class="cols" id="news"></div>
+  </div>
+</section>
+
+<section class="band" id="problema">
+  <div class="wrap">
+    <h2>Achou um problema?</h2>
+    <div class="cols">
+      <div class="box"><h3>Anote</h3><p>O papel com que estava logado, a tela, o que clicou, o que esperava e o que apareceu. Se a mensagem trouxer um <b>código</b> (uma sequência de letras e números), copie-o: com ele o Ralph acha o erro no painel de auditoria em segundos.</p></div>
+      <div class="box"><h3>Recusa não é defeito</h3><p>Muitas regras recusam de propósito (excluir cliente com projeto, apagar tarefa com horas, Colaborador sem ver proposta). Se a mensagem explica o motivo em português e bate com o Esperado, é <b>OK</b>.</p></div>
+      <div class="box"><h3>Envie</h3><p>Use <b>Copiar relatório</b> no topo e mande o texto ao Ralph. Os testes marcados também ficam salvos nesta página.</p></div>
+    </div>
+    <footer style="margin-top:22px">Versão do sistema: V1 de 13/12/2026 trazida à V2 (migration 014), na homologação desde 14/12/2026.</footer>
+  </div>
+</section>
+
+<script>
+{
+const ROLES=[
+ ["Sócio Titular","O dono do escritório (um só). Faz tudo, inclusive a assinatura e transferir a titularidade. É quem escolhe quem é Sócio."],
+ ["Sócio","Um Administrador que o Titular marcou como sócio. Configura toda a equipe, corrige o próprio ponto e aparece na linha de sócios da DRE."],
+ ["Administrador","Gestão total do escritório (dados, marca, categorias, Financeiro), menos assinatura e titularidade."],
+ ["Gerente","Gestão de equipe, clientes, projetos, tarefas e modelos. Não vê o Financeiro."],
+ ["Coordenador","Trabalha nos projetos em que está na equipe; edita as informações do projeto e o briefing. Não vê propostas."],
+ ["Colaborador","Cuida das próprias tarefas (status, comentário, checklist, cronômetro). Vê só os projetos em que está na equipe."],
+ ["Convidado","Cliente ou construtor do escritório, pelo portal: vê só o projeto para o qual foi convidado."]];
+document.getElementById('roles').innerHTML=ROLES.map(([n,d])=>`<div class="role"><div class="lv">${n}</div><p>${d}</p></div>`).join('');
+
+const CYCLE=[["Proposta","nasce pela Proposta Rápida; só a gestão vê"],["Em Andamento","depois de Fechar Contrato, ou pelo + Novo Projeto"],["Acompanhamento","\"Recolher\": a obra segue, as tarefas fecham"],["Arquivado","sai das listas; pode voltar"]];
+document.getElementById('cycle').innerHTML=CYCLE.map(([t,s])=>`<div><b>${t}</b><small>${s}</small></div>`).join('');
+
+const NEWS=[
+ ["Sócio separado do papel","O papel \"Sócio-administrador\" virou Administrador. Sócio é o Administrador que o Titular marca. Cartão Sócios no topo da Equipe."],
+ ["Pode corrigir o próprio ponto","Interruptor na engrenagem da pessoa. Com ele, ela corrige os próprios períodos em qualquer dia, inclusive hoje."],
+ ["Aporte do sócio","Na Receita, os sócios aparecem com a etiqueta SÓCIO; o aporte vai para Aportes dos sócios › [sócio], sem projeto."],
+ ["Linha da DRE com data","Virar ou deixar de ser Sócio vale a partir de hoje; os meses de antes ficam como estavam. Categorias mostra (desde …) e o Histórico."],
+ ["Continuação do briefing","Ao criar o briefing: copiar o de outro projeto do mesmo cliente. Faixas \"Continuação do briefing de …\" e \"Continuado em …\"."],
+ ["Importar itens do briefing","O briefing novo não cria sozinho os itens de Eletros e mobiliário: o card mostra o botão Importar."],
+ ["Convites pendentes","A lixeira do convite mostra as tarefas dele e pede para quem passar. Convite pendente não recebe horas."],
+ ["Propostas só da gestão","Coordenador e Colaborador não veem mais projetos em Proposta."],
+ ["Este artigo foi útil?","No fim de cada artigo da Central de Ajuda e na gaveta de ajuda da tela."]];
+document.getElementById('news').innerHTML=NEWS.map(([t,d])=>`<div class="box"><h3>${t}</h3><p>${d}</p></div>`).join('');
+
+// grupos de testes: [id, titulo, papel, novo, passos[], esperado, porque]
+const G=[
+ {g:"Acesso e conta",d:"A porta de entrada: se isto falha, nada mais funciona.",t:[
+  ["A1","Entrar e sair","Qualquer",0,["Abra homolog.saascontrol.api.br.","Entre com e-mail e senha.","No canto superior direito, confira o nome e o papel.","Clique no nome e em Sair."],"Entra no Painel; o papel aparece embaixo do nome (para um Sócio, aparece \"Sócio\"); ao sair, volta à tela de entrada.","Valida o login e o nome do papel no topo."],
+  ["A2","Esqueci a senha","Qualquer",0,["Na tela de entrada, clique em Esqueci a senha.","Informe o e-mail.","Abra o e-mail na caixa de teste e siga o link.","Crie uma senha nova e entre com ela."],"Chega o e-mail com o link; a senha nova funciona e a antiga não.","Valida a recuperação, que é o pedido mais comum no suporte."],
+  ["A3","Trocar a senha no Meu Perfil","Qualquer",0,["Abra Meu Perfil.","Troque a senha informando a atual.","Saia e entre com a nova."],"Sem a senha atual certa, recusa. Com ela, grava e a nova funciona.","A troca pede a senha atual de propósito."]]},
+ {g:"Equipe e papéis",d:"Quem entra no escritório e o que cada um pode.",t:[
+  ["E1","Convidar pelo cartão do papel","Titular",0,["Abra Equipe.","No cartão Colaboradores, clique em Adicionar…","Confira a linha \"Convidando como:\" e preencha nome e e-mail.","Envie."],"A pessoa aparece como convite pendente no cartão. O e-mail do convite chega com o papel certo.","Cada cartão convida só para o próprio papel; não há lista de papéis na janela."],
+  ["E2","Aceitar o convite","Convidado novo",0,["Abra o e-mail do convite e clique em Aceitar.","Crie a senha.","Entre."],"Entra no escritório com o papel do convite; o convite pendente some da Equipe e a pessoa aparece ativa.","O fluxo completo de quem chega."],
+  ["E3","Adicionar um Sócio","Titular",1,["Em Equipe, no cartão Sócios, clique em Adicionar sócio (ou, na engrenagem de um Administrador, escolha Sócio).","Leia o aviso sobre a DRE e confirme.","Entre como essa pessoa e veja o papel no topo."],"A pessoa vai para o cartão Sócios e aparece como \"Sócio\" no topo, no Desempenho e nas horas do projeto.","Sócio não é papel novo: é o Administrador com a marca do Titular."],
+  ["E4","Só o Titular faz Sócios","Administrador e Sócio",1,["Entre como Administrador (ou como Sócio).","Abra a engrenagem de outro Administrador."],"Não aparece a escolha Sócio / Administrador. Só o Titular escolhe.","Regra do Pedro: o Titular decide quem é sócio."],
+  ["E5","Transferir a titularidade","Titular",1,["Em Equipe, clique em Transferir titularidade.","Escolha a pessoa que vai receber.","Em \"Para onde vai o Titular atual?\", escolha Sócio.","Confirme."],"A outra pessoa vira Titular; você vira Sócio. Os dois recebem e-mail. Teste depois com outro destino (Gerente, por exemplo).","Antes não existia o destino Sócio."],
+  ["E6","Trocar o papel de alguém","Titular ou Administrador",0,["Na engrenagem de um Colaborador, troque para Coordenador.","Entre como essa pessoa (ou volte à aba dela)."],"O papel muda e a pessoa recebe o aviso \"Seu papel agora é Coordenador\" ao voltar à aba. Ninguém troca o próprio papel.","A troca de papel muda o que a pessoa vê na hora."],
+  ["E7","Arquivar e reativar","Titular ou Administrador",0,["Arquive um Colaborador de teste.","Tente entrar com a conta dele.","Reative-o."],"Arquivado não entra mais (e perde a sessão aberta). Reativado, volta a entrar. O histórico dele (tarefas, horas) continua lá.","Pessoa nunca é apagada: arquiva."],
+  ["E8","Reativar um Sócio","Titular",1,["Arquive um Sócio de teste.","Reative-o.","Veja em que cartão ele aparece."],"Volta como Administrador, não como Sócio. Para ser Sócio de novo, o Titular marca outra vez.","Regra nova do Bloco 62."],
+  ["E9","Excluir convite com tarefas","Titular ou Gerente",1,["Convide alguém e, antes do aceite, dê a ele uma tarefa com data.","Clique na lixeira do convite.","Veja a lista de tarefas e itens; teste Copiar lista.","Em \"Passar tudo para:\", escolha outra pessoa e exclua."],"A janela lista o que é do convite. Sem responsável novo, não deixa excluir enquanto houver tarefa agendada. Com alguém escolhido, as tarefas passam para essa pessoa e o convite some.","Antes a exclusão falhava com erro técnico quando o convite tinha tarefas."],
+  ["E10","Convite pendente não recebe horas","Gerente",1,["Abra uma tarefa e vá em lançar horas.","Abra a lista de pessoas."],"O convite pendente não aparece na lista. As horas só valem depois do aceite.","Regra nova do Bloco 60."],
+  ["E11","Pode corrigir o próprio ponto","Titular, depois Colaborador",1,["Na engrenagem de um Colaborador, ligue \"Pode corrigir o próprio ponto\".","Entre como o Colaborador, abra Meu Perfil › Meu Desempenho › Ponto.","Corrija um período de hoje e um de outro dia.","Desligue o interruptor e tente de novo."],"Ligado: aparece o aviso \"Você pode corrigir o seu ponto em qualquer dia, inclusive hoje\" e a correção grava. Desligado: os botões somem. Ninguém liga o próprio interruptor.","Novidade do Bloco 55. Toda correção fica registrada."]]},
+ {g:"Clientes e projetos",d:"O coração do dia a dia do escritório.",t:[
+  ["P1","Cadastrar cliente","Gerente",0,["Em Clientes, crie TESTE Cliente com CPF e telefone.","Tente cadastrar outro com o mesmo CPF."],"O primeiro grava; o segundo é recusado com \"Já existe um cliente com este CPF\".","Dado duplicado é a reclamação mais comum."],
+  ["P2","Novo projeto","Gerente",0,["Clique em + Novo Projeto.","Escolha o cliente, a categoria e um modelo de processo.","Salve."],"O projeto nasce Em Andamento, com a fase Geral e as fases do modelo.","O projeto é a base de quase tudo."],
+  ["P3","Proposta rápida e Fechar Contrato","Gerente",0,["Crie uma Proposta Rápida para o cliente de teste.","Abra a proposta e clique em Fechar Contrato."],"A proposta nasce como Proposta; depois de fechar, vira Em Andamento.","O ciclo comercial."],
+  ["P4","Proposta é só da gestão","Coordenador e Colaborador",1,["Com uma Proposta aberta, entre como Coordenador.","Procure o projeto em Projetos e tente abrir pelo endereço.","Repita como Colaborador."],"A proposta não aparece para nenhum dos dois, nem pelo endereço.","Regra nova do Bloco 37. Não é defeito."],
+  ["P5","Equipe do projeto","Gerente, depois Colaborador",0,["No projeto, em Add Equipe, inclua um Colaborador.","Entre como ele."],"O Colaborador passa a ver e trabalhar nesse projeto, e só nos projetos em que está na equipe.","Define quem enxerga o quê."],
+  ["P6","Recolher e reabrir","Gerente",0,["Recolha um projeto (Acompanhamento).","Reabra com \"Devolver ao status anterior\"."],"Ao recolher, as tarefas abertas fora da Geral são concluídas. Ao reabrir, voltam ao status de antes.","Operação com desfazer: precisa voltar certinho."],
+  ["P7","Excluir cliente com projeto","Gerente",0,["Tente excluir o cliente que tem projeto."],"Recusa com a explicação de que o cliente tem projeto (arquive em vez disso).","Recusa de propósito."]]},
+ {g:"Tarefas, horas e ponto",d:"Onde a equipe registra o trabalho.",t:[
+  ["T1","Criar e mover tarefa","Coordenador",0,["Num projeto em que está na equipe, crie uma tarefa com responsável e prazo.","Mude o status até Concluída."],"A tarefa aparece em Minhas Tarefas do responsável; o progresso do projeto sobe.","O progresso é automático."],
+  ["T2","Cronômetro","Colaborador",0,["Inicie o dia.","Dê play numa tarefa, espere 1 minuto e pause."],"O tempo aparece no topo e entra nas horas da tarefa.","Horas alimentam custo e desempenho."],
+  ["T3","Lançar horas à mão","Gerente",0,["Na tarefa, lance 1h para outra pessoa em outra data."],"Grava e aparece no histórico da tarefa e no Desempenho da pessoa.","Lançamento manual por quem gerencia."],
+  ["T4","Apagar tarefa com horas","Gerente",0,["Tente apagar a tarefa que tem horas lançadas."],"Recusa explicando que há horas lançadas.","Protege o histórico."]]},
+ {g:"Briefing e eletros",d:"O questionário do cliente e a lista de itens do projeto.",t:[
+  ["B1","Criar e ler o briefing","Gerente",0,["No projeto, clique em Criar briefing e escolha um modelo.","Preencha alguns campos e saia.","Abra a leitura e a impressão."],"Os campos ficam gravados (salva sozinho); a leitura e a impressão mostram o que foi preenchido.","Um briefing por projeto."],
+  ["B2","Continuação do briefing","Gerente",1,["Crie outro projeto para o MESMO cliente.","Ao criar o briefing, escolha \"Copiar de outro projeto deste cliente\".","Abra a leitura dos dois briefings."],"O novo nasce com as respostas do antigo. O novo mostra a faixa \"Continuação do briefing de [projeto]\"; o antigo, \"Continuado em [projeto]\".","Novidade do Bloco 57."],
+  ["B3","Continuação no portal","Convidado cliente",1,["Convide o cliente para o projeto novo (aba Portal).","Entre como o cliente e abra Documentos."],"Aparece \"Continuação do briefing de [nome]\", sem link para o outro projeto.","O cliente não pode navegar para outro projeto."],
+  ["B4","Importar itens do briefing","Gerente",1,["Num briefing novo, marque alguns eletros e móveis.","Abra o card Eletros e mobiliário do projeto."],"Os itens NÃO aparecem sozinhos: o card mostra Importar itens do briefing. Depois de importar, a lista acompanha o briefing.","Mudança do Item 5."]]},
+ {g:"Financeiro",d:"Só Titular, Sócios e Administradores veem.",t:[
+  ["F1","Lançar receita e despesa","Administrador",0,["Em Receitas, lance TESTE R$ 100 com categoria e cliente.","Em Despesas, lance TESTE R$ 50.","Marque os dois como pagos."],"Aparecem nas listas e no Painel financeiro; ao marcar pago, a data do pagamento é preenchida.","A base dos relatórios."],
+  ["F2","Programação parcelada","Administrador",0,["Crie uma programação de 3 parcelas.","Apague a programação depois de pagar a primeira parcela."],"Nascem 3 lançamentos. Com parcela paga, a programação é encerrada em vez de apagada; a paga fica.","Protege o que já foi pago."],
+  ["F3","Aporte do sócio","Administrador",1,["Em Receitas, abra Cliente / Fornecedor.","Escolha um nome com a etiqueta SÓCIO e lance R$ 1.000.","Em Categorias, abra Aportes dos sócios."],"O lançamento vai para Aportes dos sócios › [sócio], sem projeto e sem cliente; fica Fora da DRE.","Novidade do Bloco 56."],
+  ["F4","DRE com a linha da pessoa por data","Titular",1,["Faça de alguém Sócio (teste E3).","Abra Categorias e veja a categoria da pessoa em Equipe.","Abra a DRE do ano."],"Na categoria aparece \"(desde dd/mm/aaaa)\" e o Histórico no lápis. Na DRE, pagamentos de antes da troca ficam na linha da Equipe; os de depois, em Remuneração dos sócios.","Novidade do Bloco 58: a troca não reescreve o passado."],
+  ["F5","Fluxo de caixa em PDF","Administrador",0,["Abra Relatórios › Fluxo de Caixa.","Gere o PDF."],"O PDF abre com os nomes dos papéis certos e os totais iguais aos da tela.","Relatório muito usado."],
+  ["F6","Gerente não vê o Financeiro","Gerente",0,["Entre como Gerente e procure o Financeiro no menu.","Tente abrir pelo endereço /financeiro."],"Não aparece no menu e o endereço volta para o Painel.","Regra de acesso."]]},
+ {g:"Portal do convidado",d:"O que o cliente do escritório vê.",t:[
+  ["G1","Convidar o cliente","Gerente",0,["No projeto, aba Portal, convide um e-mail de teste como cliente.","Aceite pelo e-mail e entre."],"O convidado vê só esse projeto: andamento, documentos, arquivos e financeiro do projeto (conforme o plano).","Plano Pro ou Premium."],
+  ["G2","Convidado não sai do portal","Convidado",0,["Logado como convidado, tente abrir /dashboard ou /projects."],"Volta sempre para o portal.","Isolamento do convidado."]]},
+ {g:"Central de Ajuda",d:"Onde o usuário se vira sozinho antes de chamar o suporte.",t:[
+  ["H1","Abrir um artigo","Qualquer",0,["Abra Ajuda no menu.","Procure \"convite\" e abra o artigo Adicionar pessoas."],"O artigo abre com texto e prints da tela atual (os papéis com os nomes novos).","Os artigos foram atualizados nesta versão."],
+  ["H2","Ajuda sobre esta tela","Qualquer",0,["Abra a tela Equipe.","Clique na sua foto (canto superior direito) e em Ajuda sobre esta tela."],"Abre a ajuda da própria tela, sem sair dela.","Ajuda no contexto."],
+  ["H3","Este artigo foi útil?","Qualquer",1,["No fim de um artigo, clique em Sim.","Mude para Não e escreva uma observação.","Feche e abra o artigo de novo."],"A resposta fica gravada e volta marcada. Cada pessoa vê só a própria resposta.","Novidade do Bloco 61: o Tramo vai usar essas respostas para melhorar os artigos."]]}];
+
+const ALL=G.flatMap(x=>x.t);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LABEL={ok:"OK",falhou:"Falhou",pulado:"Não deu",'':"Falta"};
+let R={};            // id -> {status, nota, por, em}
+let filtro='todos';
+let db=null, col=null;
+const saveEl=document.getElementById('saveState');
+const testerEl=document.getElementById('tester');
+try{testerEl.value=localStorage.getItem('tramo-roteiro-nome')||''}catch(e){}
+testerEl.addEventListener('change',()=>{try{localStorage.setItem('tramo-roteiro-nome',testerEl.value.trim())}catch(e){}});
+
+function card(t){
+ const [id,tit,papel,novo,passos,esp,pq]=t;
+ return `<details class="test" id="t-${id}" data-id="${id}" data-new="${novo}">
+  <summary><span class="id">${id}</span><h3>${esc(tit)}</h3>${novo?'<span class="tag">Novo em 13/12</span>':''}<span class="tag r">${esc(papel)}</span><span class="st" data-st></span></summary>
+  <div class="body">
+   <p class="soft" style="margin:0">${esc(pq)}</p>
+   <ol>${passos.map(p=>`<li>${esc(p)}</li>`).join('')}</ol>
+   <div class="exp"><b>Esperado:</b> ${esc(esp)}</div>
+   <div class="acts">
+    <button class="ok" data-a="ok" aria-pressed="false">OK</button>
+    <button class="falhou" data-a="falhou" aria-pressed="false">Falhou</button>
+    <button class="pulado" data-a="pulado" aria-pressed="false">Não deu para testar</button>
+    <button data-a="" aria-pressed="false">Limpar</button>
+   </div>
+   <label for="n-${id}" class="meta">O que você viu (obrigatório se falhou)</label>
+   <textarea id="n-${id}" data-n placeholder="Ex.: apareceu a mensagem … com o código …"></textarea>
+   <div class="meta" data-m></div>
+  </div></details>`;
+}
+document.getElementById('list').innerHTML=G.map(x=>`<div class="group"><h2 style="font-size:24px">${esc(x.g)}</h2><p>${esc(x.d)}</p>${x.t.map(card).join('')}</div>`).join('');
+
+function paint(id){
+ const el=document.getElementById('t-'+id); if(!el) return;
+ const r=R[id]||{}; const s=r.status||'';
+ el.dataset.s=s;
+ const st=el.querySelector('[data-st]'); st.textContent=LABEL[s]; st.className='st '+s;
+ el.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.a!==''&&b.dataset.a===s)));
+ const n=el.querySelector('[data-n]'); if(document.activeElement!==n) n.value=r.nota||'';
+ el.querySelector('[data-m]').textContent=r.em?`Marcado por ${r.por||'alguém'} em ${new Date(r.em).toLocaleString('pt-BR')}`:'';
+}
+function totals(){
+ const c={ok:0,falhou:0,pulado:0}; ALL.forEach(t=>{const s=(R[t[0]]||{}).status; if(c[s]!==undefined)c[s]++});
+ const n=ALL.length, done=c.ok+c.falhou+c.pulado, todo=n-done;
+ document.getElementById('pct').textContent=Math.round(done*100/n)+'%';
+ document.getElementById('cnt').textContent=`testado (${done} de ${n})`;
+ document.getElementById('bar').innerHTML=[[c.ok,'#7be0a5'],[c.falhou,'#ff9a8f'],[c.pulado,'#f0dc7a']].map(([v,col])=>`<i style="width:${v*100/n}%;background:${col}"></i>`).join('');
+ document.getElementById('lgOk').textContent='OK '+c.ok;
+ document.getElementById('lgBad').textContent='Falhou '+c.falhou;
+ document.getElementById('lgSkip').textContent='Não deu '+c.pulado;
+ document.getElementById('lgTodo').textContent='Falta '+todo;
+ applyFilter();
+}
+function applyFilter(){
+ document.querySelectorAll('.test').forEach(el=>{
+  const s=(R[el.dataset.id]||{}).status||'';
+  const show=filtro==='todos'||(filtro==='novos'&&el.dataset.new==='1')||(filtro==='falta'&&!s)||(filtro==='falhou'&&s==='falhou');
+  el.hidden=!show;
+ });
+ document.querySelectorAll('.group').forEach(g=>{g.hidden=![...g.querySelectorAll('.test')].some(t=>!t.hidden)});
+}
+async function save(id,patch){
+ const r={...(R[id]||{}),...patch,por:testerEl.value.trim()||'sem nome',em:Date.now()};
+ R[id]=r; paint(id); totals();
+ if(col){
+  try{await col.doc(id).set(r); saveEl.textContent='Salvo no registro da página.'}
+  catch(e){saveEl.textContent='Não consegui salvar no registro (sem permissão?). Ficou só neste navegador.';keepLocal()}
+ } else keepLocal();
+}
+function keepLocal(){try{localStorage.setItem('tramo-roteiro-local',JSON.stringify(R))}catch(e){}}
+
+document.getElementById('list').addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]'); if(!b) return;
+ const el=b.closest('.test'); const id=el.dataset.id;
+ const nota=el.querySelector('[data-n]').value.trim();
+ if(b.dataset.a==='falhou'&&!nota){el.querySelector('[data-n]').focus();el.querySelector('[data-m]').textContent='Escreva o que apareceu antes de marcar Falhou.';return}
+ save(id,{status:b.dataset.a,nota});
+});
+document.getElementById('list').addEventListener('change',e=>{
+ if(!e.target.matches('[data-n]')) return;
+ const id=e.target.closest('.test').dataset.id;
+ save(id,{nota:e.target.value.trim(),status:(R[id]||{}).status||''});
+});
+document.querySelectorAll('[data-f]').forEach(b=>b.addEventListener('click',()=>{
+ filtro=b.dataset.f; document.querySelectorAll('[data-f]').forEach(x=>x.setAttribute('aria-pressed',String(x===b))); applyFilter();
+}));
+document.getElementById('copy').addEventListener('click',async()=>{
+ const lines=[`Roteiro de testes do Tramo, homologação, ${new Date().toLocaleDateString('pt-BR')}`,''];
+ G.forEach(x=>{lines.push(x.g.toUpperCase()); x.t.forEach(t=>{const r=R[t[0]]||{}; lines.push(`${t[0]} ${t[1]}: ${LABEL[r.status||'']}${r.nota?' — '+r.nota:''}${r.por?' ('+r.por+')':''}`)}); lines.push('')});
+ try{await navigator.clipboard.writeText(lines.join('\n')); saveEl.textContent='Relatório copiado. Cole numa mensagem para o Ralph.'}
+ catch(e){saveEl.textContent='O navegador não deixou copiar. Selecione os resultados na página e copie à mão.'}
+});
+
+ALL.forEach(t=>paint(t[0])); totals();
+
+// o registro compartilhado (resultados de todos que testam); sem ele, fica no navegador
+try{const l=JSON.parse(localStorage.getItem('tramo-roteiro-local')||'{}'); if(l&&typeof l==='object'){R=l; ALL.forEach(t=>paint(t[0])); totals()}}catch(e){}
+const timer=setTimeout(()=>{if(!col) saveEl.textContent='Sem conexão com o registro: as marcações ficam só neste navegador.'},10000);
+(async()=>{
+ try{
+  db=window.claude&&window.claude.use?await window.claude.use('db'):null;
+  if(!db){clearTimeout(timer);saveEl.textContent='Sem conexão com o registro: as marcações ficam só neste navegador.';return}
+  col=db.collection('resultados');
+  col.onSnapshot(snap=>{
+   clearTimeout(timer);
+   const ids=new Set(ALL.map(t=>t[0]));
+   snap.docs.forEach(d=>{if(ids.has(d.id)){const v=d.data(); R[d.id]={status:String(v.status||''),nota:String(v.nota||''),por:String(v.por||''),em:Number(v.em)||0}; paint(d.id)}});
+   totals(); saveEl.textContent='Conectado: as marcações ficam salvas para todos que abrem esta página.';
+  },()=>{clearTimeout(timer);saveEl.textContent='Não consegui ler o registro. As marcações ficam só neste navegador.'});
+ }catch(e){clearTimeout(timer);saveEl.textContent='Sem conexão com o registro: as marcações ficam só neste navegador.'}
+})();
+}
+</script>
+</body>
+</html>

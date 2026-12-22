@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Ajuda da Auditoria</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="doc-body">
+  <header class="top">
+    <div class="brand">Auditoria · Ajuda</div>
+    <nav class="doc-nav" aria-label="Nesta página">
+      <a href="#codigo">O código do erro</a>
+      <a href="#abas">As abas</a>
+      <a href="#ler">Como ler uma requisição</a>
+      <a href="#senha">Trocar senha</a>
+      <a href="#ia">Análise com IA</a>
+      <a href="#provaveis">Erros mais prováveis</a>
+    </nav>
+    <div class="who"><a href="./">Voltar ao painel</a></div>
+  </header>
+
+  <main class="doc">
+    <h1>Como usar o painel de auditoria</h1>
+    <p class="lead">O painel mostra o que a API do Tramo registrou: cada requisição, os erros com a causa no banco, a lentidão e os pedidos que ficaram presos. Serve para descobrir <strong>por que</strong> algo falhou sem precisar entrar no servidor. Os horários aparecem no horário de Brasília (passe o mouse sobre um horário para ver em UTC).</p>
+
+    <section id="codigo">
+      <h2>O "código do erro": o ponto de partida</h2>
+      <p>Quando algo falha no servidor ou na rede, a tela do Tramo mostra a mensagem com um código no fim, por exemplo:</p>
+      <p class="example">Erro interno <strong>(código 9c6e8f79)</strong></p>
+      <ol>
+        <li>Peça a quem viu o erro o código (8 letras e números) e, se possível, a hora.</li>
+        <li>Digite o código na busca do topo do painel (<em>Código do erro</em>) e clique em <em>Buscar</em>.</li>
+        <li>Abre o detalhe da requisição: o que foi pedido, quanto tempo levou e, no caso de erro, <strong>a causa</strong>.</li>
+      </ol>
+      <p class="note">A leitura do log roda a cada segundo. Se o erro acabou de acontecer e não aparece, espere alguns segundos. Se o código veio de um erro de <em>rede</em> ("Sem conexão com o servidor") e não aparece de jeito nenhum, o pedido <strong>não chegou à API</strong>: veja "Erros mais prováveis", último bloco.</p>
+      <p>Erros de regra (por exemplo "Sem permissão", "Esta categoria tem subcategorias") não mostram código: a mensagem já diz o motivo. Mesmo assim eles aparecem na aba <em>Requisições</em>.</p>
+    </section>
+
+    <section id="abas">
+      <h2>As abas</h2>
+      <p>Todas usam o <strong>Período</strong> do topo (última hora até 30 dias, ou personalizado). O botão <em>Atualizar</em> recarrega a aba aberta.</p>
+
+      <div class="cards">
+        <article class="card">
+          <h3>Erros</h3>
+          <p>Os erros do servidor <strong>agrupados</strong>: mesma rota, mesmo erro do banco e mesma mensagem viram uma linha só, com quantas vezes aconteceu no período e quantas pessoas foram atingidas.</p>
+          <p><strong>Use para:</strong> ver o que está quebrando agora e o que se repete. Clique num grupo para ver as últimas ocorrências, cada uma com a causa e o link para a requisição.</p>
+          <p><strong>Botão</strong> <em>Baixar resumo do período</em>: gera um arquivo com os erros, a lentidão e os avisos do período (ver "Análise com IA").</p>
+        </article>
+        <article class="card">
+          <h3>Requisições</h3>
+          <p>Uma linha por pedido que chegou à API, da mais recente para a mais antiga. Filtros: <em>Situação</em> (com erro, 5xx, recusadas, 503, lentas), <em>Rota ou caminho</em> (ex.: <code>supplier-despesa</code>), <em>Usuário</em> (o id) e <em>Mais de (ms)</em>.</p>
+          <p><strong>Use para:</strong> ver o que uma pessoa fez antes e depois de um erro, ou achar todos os pedidos de uma tela. Colunas: tempo total, tempo no <em>Banco</em>, no <em>Redis</em> e na <em>Fila</em> (quando o servidor estava cheio).</p>
+        </article>
+        <article class="card">
+          <h3>Lentidão</h3>
+          <p><strong>Requisições por intervalo:</strong> barras empilhadas de normais, lentas (acima de 2 s), erro 5xx e 503 (servidor ocupado). Passe o mouse numa barra para ver os números.</p>
+          <p><strong>Sinais de travamento:</strong> pedidos presos há mais de 30 s, avisos do Redis e portão cheio. Picos aqui quase sempre explicam "o sistema travou".</p>
+          <p><strong>Rotas mais lentas:</strong> média e máximo por rota. Clique numa rota para ver as requisições lentas dela.</p>
+        </article>
+        <article class="card">
+          <h3>Eventos</h3>
+          <p>Tudo o que não é a linha de acesso: erro não tratado (500), pedido preso, Redis lento ou com falha, portão cheio, renovação de sessão recusada, avisos do próprio servidor e lacunas na leitura do log.</p>
+          <p><strong>Use para:</strong> investigar travamentos e logouts inesperados. Filtre por <em>Tipo</em> e <em>Nível</em>.</p>
+        </article>
+        <article class="card">
+          <h3>Status</h3>
+          <p>A saúde do próprio painel: se a leitura do log está em dia, a última linha lida, lacunas, quantos registros estão guardados e por quanto tempo.</p>
+          <p><strong>Use para:</strong> conferir se o painel está acompanhando antes de concluir que "não houve erro". Se a coleta estiver <em>COM PROBLEMA</em>, o que falta não chegou ao painel.</p>
+        </article>
+      </div>
+      <p class="note">O painel guarda as requisições normais por 7 dias e os erros, lentas e avisos por 30 dias.</p>
+    </section>
+
+    <section id="ler">
+      <h2>Como ler o detalhe de uma requisição</h2>
+      <dl class="kv doc-kv">
+        <dt>Resposta</dt><dd>O status e o código devolvidos à tela. <code>500 INTERNAL</code> = erro sem tratamento: a causa está logo abaixo, no evento "Erro nao tratado".</dd>
+        <dt>Tempo total</dt><dd>Do momento em que o pedido chegou até a resposta.</dd>
+        <dt>Espera no portão</dt><dd>Tempo na fila porque o servidor estava com todas as vagas ocupadas. Acima de zero indica sobrecarga.</dd>
+        <dt>Banco (pool)</dt><dd>Tempo dentro do banco. Entre parênteses, a espera por uma conexão livre; alto = conexões esgotadas.</dd>
+        <dt>Redis</dt><dd>Tempo nos comandos do Redis (sessão, limites). Entre parênteses, a espera pela trava da conexão; alto = o Redis está segurando todo mundo.</dd>
+        <dt>Rota (código)</dt><dd>Qual parte do código atendeu, no formato <code>Unidade.Classe.Ação</code>. É o que o desenvolvedor procura.</dd>
+        <dt>Usuário</dt><dd>O id de quem fez o pedido (o e-mail nunca vai para o log).</dd>
+      </dl>
+      <p>Na caixa vermelha de cada evento de erro:</p>
+      <dl class="kv doc-kv">
+        <dt>Erro</dt><dd>A classe e a mensagem técnica (a primeira linha).</dd>
+        <dt>SQLSTATE</dt><dd>O código do Postgres (tabela em "Erros mais prováveis").</dd>
+        <dt>Tabela / constraint</dt><dd>Onde o banco recusou.</dd>
+        <dt>Onde (função / gatilho)</dt><dd>A função do banco e a linha que levantou o erro.</dd>
+        <dt>SQL</dt><dd>O comando que estava rodando (sem os valores).</dd>
+        <dt>Corpo (forma)</dt><dd>O que a tela mandou, só com o tipo de cada campo. Os ids (uuid) aparecem: com eles dá para reproduzir o erro.</dd>
+      </dl>
+    </section>
+
+    <section id="senha">
+      <h2>Trocar a sua senha</h2>
+      <p>No topo, <em>Trocar senha</em>. Informe a senha atual e a nova duas vezes. A lista abaixo dos campos mostra as regras sendo cumpridas enquanto você digita:</p>
+      <ul>
+        <li>pelo menos 12 caracteres, com letra minúscula, letra maiúscula, número e símbolo;</li>
+        <li>sem o seu nome de usuário e sem 4 caracteres iguais seguidos;</li>
+        <li>não pode ser uma senha comum (por exemplo <code>Password123!</code> ou <code>Admin@2026</code>) e precisa ser diferente da atual.</li>
+      </ul>
+      <p>Ao trocar, as <strong>outras</strong> sessões abertas com o seu usuário (outro computador, outro navegador) são encerradas; a sessão em que você está continua.</p>
+      <p class="note">Esqueceu a senha? Quem administra o servidor gera uma nova no TramoDeploy (aba Operação, <em>Usuários da auditoria</em>). A senha gerada por lá passa a valer e substitui a que você tinha trocado no painel.</p>
+    </section>
+
+    <section id="ia">
+      <h2>Análise com IA</h2>
+      <p>Três botões geram um arquivo <code>.md</code> pronto para anexar ou colar numa conversa com uma IA (por exemplo o Claude):</p>
+      <ul>
+        <li><strong>No detalhe de uma requisição:</strong> <em>Baixar para análise com IA</em>. O caso mais comum: o erro que alguém relatou.</li>
+        <li><strong>Num grupo de erro:</strong> o mesmo botão, com as últimas ocorrências. Bom para erro que se repete.</li>
+        <li><strong>Na aba Erros:</strong> <em>Baixar resumo do período</em>. Números, grupos de erro, rotas lentas e avisos do período. Bom para "o sistema ficou lento ontem à tarde".</li>
+      </ul>
+      <p>O arquivo já traz o contexto do sistema (como a API funciona, o que significa cada campo), o diagnóstico, a linha do tempo e a pergunta no fim. Basta anexar e pedir: <em>"analise este arquivo"</em>.</p>
+      <p class="note">O log não guarda o que as pessoas digitaram (o corpo vem só com os tipos dos campos, e os valores do banco aparecem como <code>***</code>). O arquivo ainda tira o IP e o navegador. Ficam os ids (de usuário, de categoria, de fornecedor...), que são necessários para a análise.</p>
+    </section>
+
+    <section id="provaveis">
+      <h2>Erros mais prováveis</h2>
+      <p>O que cada sintoma costuma significar, do mais comum ao mais raro. Os casos marcados como <span class="tag">já visto</span> aconteceram de verdade no Tramo.</p>
+
+      <h3>Erro interno (500)</h3>
+      <div class="table-wrap"><table class="doc-table">
+        <thead><tr><th>O que aparece</th><th>O que significa</th><th>O que fazer</th></tr></thead>
+        <tbody>
+          <tr><td><code>EDatabaseError: Parameter 'x' not found</code> <span class="tag">já visto</span></td><td>Erro de código na API: a consulta recebeu um parâmetro que não usa. A rota falha em <strong>toda</strong> chamada.</td><td>Desenvolvedor: na rota indicada, passar a cada consulta só os parâmetros que ela usa. Foi a causa do erro da Despesa ligada a fornecedor (dezembro/2026).</td></tr>
+          <tr><td>SQLSTATE <code>42703</code> (coluna não existe), <code>42P01</code> (tabela não existe), <code>42883</code> (função não existe)</td><td>O banco desse ambiente está atrás do código: falta uma migration, ou o código chama algo com nome errado.</td><td>Conferir se a versão subiu inteira (migrations aplicadas no início do log da API) e se o nome está certo no SQL mostrado.</td></tr>
+          <tr><td><code>EAccessViolation</code>, e o painel mostra um buraco (sem requisições por alguns segundos) seguido de "tramo-api iniciando" <span class="tag">já visto</span></td><td>A API caiu e o Docker a reiniciou. Todos os pedidos em andamento falharam.</td><td>Urgente: exportar para IA a última requisição antes do buraco e repassar ao desenvolvedor. Foi um caso de memória liberada duas vezes, corrigido em dezembro/2026.</td></tr>
+          <tr><td>SQLSTATE <code>22023</code>, <code>22P02</code> ou mensagem "invalid input"</td><td>Um valor em formato que o banco não aceita (data, número, uuid) chegou até ele sem ser conferido antes.</td><td>Ver no "Corpo (forma)" qual campo veio; a API precisa validar esse campo e devolver 400 com mensagem.</td></tr>
+          <tr><td>SQLSTATE <code>25P02</code> ("current transaction is aborted")</td><td>Um erro anterior na mesma transação; este é só a consequência.</td><td>Procurar o primeiro erro da mesma requisição na linha do tempo.</td></tr>
+          <tr><td>SQLSTATE <code>57014</code> (cancelado) ou erro de conexão com o banco</td><td>O banco demorou demais ou caiu.</td><td>Ver na aba Lentidão se houve pico; conferir o Postgres no servidor.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Recusas com mensagem (4xx): normalmente não é defeito</h3>
+      <div class="table-wrap"><table class="doc-table">
+        <thead><tr><th>Status / código</th><th>O que significa</th><th>Quando vira problema</th></tr></thead>
+        <tbody>
+          <tr><td><code>401 AUTH-002</code> "Token expirado"</td><td>O acesso de 15 min venceu; a tela renova sozinha.</td><td>Se vier seguido de logout da pessoa: ver "Sessão e logout" abaixo.</td></tr>
+          <tr><td><code>401 AUTH-001</code> "Sessão inválida"</td><td>Sem login, conta arquivada ou bloqueada, ou sessão encerrada.</td><td>Muitos ao mesmo tempo, de várias pessoas, logo depois de avisos do Redis.</td></tr>
+          <tr><td><code>403 FORBIDDEN</code> (42501)</td><td>O banco recusou pela regra de acesso: papel sem permissão, ou registro de outro escritório.</td><td>Quando a pessoa <em>deveria</em> ter acesso: a regra (política ou papel) precisa ser revista.</td></tr>
+          <tr><td><code>409</code> CONFLICT / REFERENCE</td><td>Registro repetido (23505) ou ligado a outros dados (23503).</td><td>Quando a mensagem genérica não ajuda a pessoa: pedir uma mensagem específica.</td></tr>
+          <tr><td><code>422</code> com mensagem do banco</td><td>Uma regra de negócio do banco recusou (ex.: "O fornecedor fica na Despesa, logo abaixo da categoria principal").</td><td>Quando a regra está errada ou a tela deixa a pessoa chegar nesse caminho.</td></tr>
+          <tr><td><code>429 RATE-LIMIT</code></td><td>Muitas tentativas de login a partir da mesma rede.</td><td>Escritório inteiro bloqueado (todos atrás do mesmo IP).</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Lentidão e travamento</h3>
+      <div class="table-wrap"><table class="doc-table">
+        <thead><tr><th>O que aparece</th><th>O que significa</th><th>O que fazer</th></tr></thead>
+        <tbody>
+          <tr><td>Eventos "requisição em andamento" com <code>stage = redis-lock</code> ou <code>redis-cmd</code>; avisos "redis lento"</td><td>A API usa <strong>uma</strong> conexão com o Redis, com trava. Um comando preso segura todos os pedidos com login. É a explicação mais provável para "tudo travou e depois voltou".</td><td>Conferir o Redis no servidor. A correção (timeout e mais conexões) está nas pendências (R4).</td></tr>
+          <tr><td>"redis falhou de novo (o cache passa a usar a memória)" seguido de muitos 401</td><td>O Redis caiu; as sessões ficam inacessíveis e as pessoas são deslogadas.</td><td>Reiniciar ou conferir o Redis; pedir que entrem de novo. Pendência R5.</td></tr>
+          <tr><td><code>stage = db-acquire</code> ou "Banco (espera conexão)" alto</td><td>As conexões com o banco esgotaram: muitos pedidos ao mesmo tempo ou pedidos lentos segurando conexão.</td><td>Ver na aba Lentidão quais rotas estavam lentas nesse momento.</td></tr>
+          <tr><td><code>stage = db</code> por muito tempo; "Banco" alto numa rota</td><td>Uma consulta lenta ou esperando uma trava (dois pedidos mexendo no mesmo registro).</td><td>Exportar para IA a requisição; o SQL e a rota indicam o ponto.</td></tr>
+          <tr><td>Eventos "portão cheio" e respostas <code>503 SRV-503</code></td><td>Mais pedidos simultâneos que vagas; os que sobraram esperaram 10 s e desistiram.</td><td>Quase sempre é consequência de um dos casos acima (Redis ou banco lento). Corrigir a causa, não o portão.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Sessão e logout inesperado</h3>
+      <div class="table-wrap"><table class="doc-table">
+        <thead><tr><th>O que aparece</th><th>O que significa</th><th>O que fazer</th></tr></thead>
+        <tbody>
+          <tr><td>Dois "refresh recusado" (aba Eventos, tipo "Renovação de sessão recusada") do mesmo usuário, quase no mesmo segundo, junto com um refresh que deu certo</td><td>Duas renovações ao mesmo tempo: a segunda é vista como "token já usado" e o sistema encerra <strong>todas</strong> as sessões da pessoa.</td><td>Pendência R1. Enquanto isso: a pessoa entra de novo.</td></tr>
+          <tr><td><code>/auth/refresh</code> lento com <code>stage = redis-*</code></td><td>A renovação ficou presa no Redis (ver Lentidão).</td><td>Pendência R4.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>O erro não aparece no painel</h3>
+      <div class="table-wrap"><table class="doc-table">
+        <thead><tr><th>Situação</th><th>Causa provável</th></tr></thead>
+        <tbody>
+          <tr><td>A tela mostrou "Sem conexão com o servidor (código …)" e o código não existe no painel</td><td>O pedido não chegou à API: internet da pessoa, o servidor fora do ar, ou o nginx recusou antes (por exemplo o limite de tentativas em <code>/auth/</code>, que responde 429 sem passar pela API, pendência R3).</td></tr>
+          <tr><td>"Resposta inesperada do servidor (502/504)"</td><td>A API estava fora do ar ou reiniciando (procure "tramo-api iniciando" nos Eventos, tipo Aplicação).</td></tr>
+          <tr><td>Nada aparece desde certa hora</td><td>Veja a aba Status: se a coleta está com problema ou houve lacuna, o painel deixou de ler o log.</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  </main>
+</body>
+</html>
