@@ -71,3 +71,49 @@ A nota é emitida pelo Bling, uma por pagamento confirmado. A primeira nota real
 ---
 
 Documentos de apoio: [regras de negócio](REGRAS-DE-NEGOCIO.md) · [pendências técnicas](../PENDENCIAS.md) · [configuração do Mercado Pago e do Bling](CONFIGURACAO-MP-BLING.md).
+
+---
+
+## Respostas recebidas (lidas em 24/12/2026)
+
+Vieram do [documento compartilhado](https://claude.ai/artifact/M4WjSSaEX6JFyDUD34E6Kq). A numeração do contador é a de lá (8 itens), diferente da seção 2 acima. Nada disto foi programado ainda.
+
+### Pedro
+
+| # | Resposta | O que muda |
+|---|---|---|
+| 1 | Pegar o valor cadastrado no Bling e gravar | Programar (ver PENDENCIAS §9) |
+| 2 | Espaço por plano será configurável | O espaço já é um limite do plano |
+| 3 | Pacotes já definidos no Bling | Falta cadastrá-los no painel |
+| 4, 5, 7, 11, 12 | ok | Fica como está |
+| 6 | Configurável | Programar: hoje o aviso é fixo em 30 dias |
+| 8 | Não entendeu | Reexplicar (abaixo) |
+| 9 | Volta a partir do pagamento; os meses parados ficam sem uso e sem cobrança | **Muda a regra atual** |
+| 10 | Não entendeu | Reexplicar (abaixo) |
+| 13 | ok por enquanto | Sem perfis de acesso agora |
+| 14 | Painel aprovado | Encerrado |
+
+### Contador
+
+| # | Resposta |
+|---|---|
+| 1 (código do serviço e ISS) | Já cadastrado no Bling |
+| 2, 3, 4, 8 | ok |
+| 5 (multa e juros na nota) | Sim |
+| 6 (devolução: cancelar a nota ou outro documento; prazo) | **Ainda sem definição** |
+| 7 (indicar cartão parcelado na nota) | Não |
+
+### Ralph
+
+| # | Resposta |
+|---|---|
+| 1 | Plano da Hostinger definido; falta configurar |
+| 2 | Etapa de produção ainda não liberada |
+| 3 | Sem definição: gerar a venda no Bling, mas **não enviar à Receita** |
+| 4 | Não entendeu (abaixo) |
+
+### Para reexplicar
+
+- **Pedro 8.** Exemplo: o plano vai de R$ 100 para R$ 120 e o sistema manda o e-mail avisando. Se o e-mail do cliente João falhar, o preço do João **continua R$ 100** até alguém abrir o painel, avisar de outra forma e clicar em liberar. A pergunta é: está certo assim?
+- **Pedro 10.** Exemplo: (a) alguém da Tramo devolve o dinheiro pelo site do Mercado Pago, sem passar pelo painel; (b) o cliente liga no banco e diz que não reconhece a compra no cartão. Nos dois casos o sistema não cancela nada sozinho: cria um item no Financeiro para uma pessoa decidir e, no caso (b), suspende o acesso enquanto isso. Está certo assim?
+- **Ralph 4.** Nos testes, o sistema criou na sua conta do Bling 2 clientes falsos, de nome "X" e documento "1". É só abrir Bling → Cadastros → Clientes, procurar "X" e excluir os dois.

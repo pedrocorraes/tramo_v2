@@ -5,6 +5,11 @@
 -- O checksum de cada tabela e md5 do md5 de cada linha (ordenado), entao nao depende da ordem fisica nem de chave primaria.
 -- Para o texto das linhas sair igual dos dois lados, a sessao fixa fuso, formato de data e de ponto flutuante.
 SET default_transaction_read_only = on;
+-- ignore: colunas que so o destino tem, por tabela (o "verify" informa), ex.: {"office_licenses":["managed_by"]}
+\if :{?ignore}
+\else
+  \set ignore '{}'
+\endif
 SET TIME ZONE 'UTC';
 SET DateStyle = 'ISO, YMD';
 SET IntervalStyle = 'postgres';
@@ -16,7 +21,11 @@ SET bytea_output = 'hex';
 WITH t AS (
   SELECT c.relname AS tbl,
          EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'office_id' AND NOT a.attisdropped) AS has_office,
-         CASE c.relname WHEN 'profiles' THEN ARRAY['avatar_url', 'office_logo_url'] WHEN 'offices' THEN ARRAY['logo_url'] ELSE ARRAY[]::text[] END AS mask
+         -- projects.categoria_id: apagada na carga quando categorias_projetos nao migra (ver load.sql); conferida em legacy
+         CASE c.relname WHEN 'profiles' THEN ARRAY['avatar_url', 'office_logo_url'] WHEN 'offices' THEN ARRAY['logo_url']
+              WHEN 'projects' THEN CASE WHEN 'categorias_projetos' IN (:excluded) THEN ARRAY['categoria_id'] ELSE ARRAY[]::text[] END
+              ELSE ARRAY[]::text[] END
+         || ARRAY(SELECT jsonb_array_elements_text(coalesce((:'ignore')::jsonb -> c.relname::text, '[]'::jsonb))) AS mask
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind = 'r'
@@ -64,5 +73,8 @@ SELECT jsonb_build_object(
   'by_office', coalesce((SELECT jsonb_object_agg(tbl, by_office) FROM tab WHERE by_office IS NOT NULL), '{}'::jsonb),
   'lancamentos_sums', (SELECT j FROM fin),
   'url_columns', (SELECT j FROM urls),
+  'columns', (SELECT jsonb_object_agg(table_name, cols) FROM (SELECT table_name, jsonb_agg(column_name ORDER BY column_name) AS cols
+                FROM information_schema.columns WHERE table_schema = 'public' GROUP BY table_name) k),
+  'legacy', jsonb_build_object('projects.categoria_id', (SELECT count(categoria_id) FROM public.projects)),
   'auth_users', (SELECT j FROM usr)
 )::text;

@@ -146,7 +146,8 @@ preparar_banco_admin() {
   [ -f admin-banco.sql ] || { echo "admin-banco.sql nao esta na pasta do ambiente" >&2; return 1; }
   "${DC[@]}" up -d postgres
   for _ in $(seq 1 60); do
-    if "${DC[@]}" exec -T postgres pg_isready -U "$pguser" -d postgres -q; then break; fi
+    # pela rede: no arranque provisorio da primeira instalacao o Postgres so atende pelo socket e depois reinicia
+    if "${DC[@]}" exec -T postgres pg_isready -h 127.0.0.1 -U "$pguser" -d postgres -q; then break; fi
     sleep 2
   done
   { printf "\\set pw '%s'\n" "$pw"; cat admin-banco.sql; } \

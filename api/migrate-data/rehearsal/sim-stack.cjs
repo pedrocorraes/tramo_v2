@@ -49,7 +49,10 @@ function compose(args) {
 }
 
 const cmd = process.argv[2];
-if (cmd === 'up') process.exit(compose(['up', '-d', '--build', '--wait']));
+// So o que o ensaio usa. O painel de auditoria e a API administrativa ficam de fora: tem nome e porta fixos no compose
+// e colidiriam com os da pilha de desenvolvimento.
+const SERVICES = ['postgres', 'redis', 'sendmail', 'mailpit', 'api'];
+if (cmd === 'up') process.exit(compose(['up', '-d', '--build', '--wait', ...SERVICES]));
 else if (cmd === 'down') process.exit(compose(['down', '-v', '--remove-orphans']));
 else if (cmd === 'ps') process.exit(compose(['ps']));
 else { console.error('uso: node sim-stack.cjs up|down|ps'); process.exit(2); }

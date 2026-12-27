@@ -242,3 +242,14 @@ Só registro: nada foi programado nem autorizado.
 **Para o Ralph decidir:** por quanto tempo guardar (por exemplo, diários, semanais e mensais) e quanto dado se aceita perder. Com um backup por dia, até 24 horas; para menos, é preciso o arquivamento contínuo do Postgres (WAL).
 
 **Ordem sugerida:** a cópia externa do backup (8.2, itens 1 e 2) antes de haver cliente real em produção; os arquivos externos (8.1) podem vir depois.
+
+## 9. Respostas do documento de decisões (24/12/2026)
+
+Registradas em [DECISOES-PENDENTES.md](cobranca/DECISOES-PENDENTES.md). Viram trabalho na tramo-admin; a ordem será combinada.
+
+- [ ] **Preço vindo do Bling:** ao conferir o SKU, trazer o preço cadastrado e gravar no plano.
+- [ ] **Prazo do aviso de mudança configurável** (hoje fixo em 30 dias).
+- [ ] **Pacotes extras:** cadastrar no painel os que já existem no Bling.
+- [ ] **Volta após encerramento por falta de pagamento:** recomeçar o período no dia do pagamento, sem cobrar os meses parados. Muda a regra atual.
+- [ ] **Nota fiscal:** criar a venda no Bling **sem** transmitir à Receita, até haver definição. Nenhuma emissão real.
+- [ ] **Devolução e nota:** aguarda o contador.

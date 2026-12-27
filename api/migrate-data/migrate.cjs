@@ -93,6 +93,8 @@ function excludedTables(a) {
   if (typeof a.exclude === 'string') list = list.concat(a.exclude.split(','));
   return [...new Set(list)];
 }
+// Tabelas que nascem das migrations novas da API e nao existem no Supabase
+const DEST_ONLY = ['plan_catalog'];
 const sqlList = (arr) => arr.map((t) => "'" + t.replace(/'/g, "''") + "'").join(',');
 
 // Espelha FindBucket + IsSafePath de tramo-api/TramoStorageU.pas: a API so entrega objeto dos 5 baldes, com segmentos de
@@ -175,8 +177,9 @@ function mustOk(r, what) {
   return r;
 }
 
-function metrics(c, excluded, outMount) {
-  const r = mustOk(psqlFile(c, '/sql/metrics.sql', [[SQL_DIR, '/sql', 'ro'], outMount], ['-At', '-v', 'excluded=' + sqlList(excluded)]), 'metricas');
+function metrics(c, excluded, outMount, ignore = {}) {
+  const r = mustOk(psqlFile(c, '/sql/metrics.sql', [[SQL_DIR, '/sql', 'ro'], outMount],
+    ['-At', '-v', 'excluded=' + sqlList(excluded), '-v', 'ignore=' + JSON.stringify(ignore)]), 'metricas');
   const line = r.stdout.trim().split('\n').filter(Boolean).pop();
   JSON.parse(line); // falha cedo se nao for JSON
   return line;
@@ -405,7 +408,15 @@ async function cmdVerify(a) {
   const c = await targetConn(a);
   const excluded = JSON.parse(fs.readFileSync(path.join(out, '_manifest.json'), 'utf8')).excluded_tables;
   const src = JSON.parse(fs.readFileSync(path.join(out, 'metrics_source.json'), 'utf8'));
-  const tgt = JSON.parse(metrics(c, excluded, [out, '/out']));
+  let tgt = JSON.parse(metrics(c, excluded, [out, '/out']));
+  // Coluna que so o destino tem (migration nova da API) nao existe na origem: sai do checksum, senao a linha nunca confere.
+  const extra = {};
+  for (const [t, cols] of Object.entries(tgt.columns || {})) {
+    const origem = (src.columns || {})[t];
+    const novas = origem ? cols.filter((k) => !origem.includes(k)) : [];
+    if (novas.length) extra[t] = novas;
+  }
+  if (Object.keys(extra).length) tgt = JSON.parse(metrics(c, excluded, [out, '/out'], extra));
   fs.writeFileSync(path.join(out, 'metrics_target.json'), JSON.stringify(tgt) + '\n');
 
   const failures = []; const lines = [];
@@ -417,13 +428,21 @@ async function cmdVerify(a) {
   let same = 0;
   for (const t of names) {
     const s = src.tables[t], d = tgt.tables[t];
-    if (!s) fail(`${t}: so existe no destino`);
+    if (!s && DEST_ONLY.includes(t)) lines.push(`AVISO  ${t}: tabela nova do destino (nao vem da origem)`);
+    else if (!s) fail(`${t}: so existe no destino`);
     else if (!d) fail(`${t}: nao chegou ao destino (${s.rows} linhas na origem)`);
     else if (s.rows !== d.rows) fail(`${t}: ${s.rows} linhas na origem, ${d.rows} no destino`);
     else if (s.md5 !== d.md5) fail(`${t}: mesmas ${s.rows} linhas, mas o CONTEUDO difere (checksum)`);
     else same++;
   }
-  ok(`${same} de ${names.length} tabelas identicas (linhas e checksum)`);
+  ok(`${same} de ${names.filter((t) => src.tables[t]).length} tabelas da origem identicas (linhas e checksum)`);
+  for (const [t, cols] of Object.entries(extra)) lines.push(`AVISO  ${t}: coluna(s) so do destino, fora do checksum: ${cols.join(', ')}`);
+  const antigas = (src.legacy || {})['projects.categoria_id'] || 0;
+  const restantes = (tgt.legacy || {})['projects.categoria_id'] || 0;
+  if (excluded.includes('categorias_projetos')) {
+    if (restantes) fail(`projects.categoria_id: ${restantes} projeto(s) no destino ainda apontam para a categoria antiga`);
+    else if (antigas) lines.push(`AVISO  projects.categoria_id: ${antigas} projeto(s) tinham a categoria antiga, que nao migra; campo apagado no destino`);
+  }
 
   step('2/5 por escritorio, financeiro e usuarios');
   let offDiff = 0;

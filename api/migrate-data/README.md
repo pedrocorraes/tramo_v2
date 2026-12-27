@@ -20,6 +20,8 @@ $env:SUPABASE_SERVICE_KEY = [System.Net.NetworkCredential]::new('', $k).Password
 node migrate.cjs files-fetch --supabase-url https://<project-ref>.supabase.co
 Remove-Item Env:\SUPABASE_SERVICE_KEY                      # a chave não fica nem no ambiente
 
+# (atalho para os passos 1 e 2, sem congelar e só para baixar os arquivos: .\baixar-arquivos.ps1 pede a senha e a chave)
+
 # 3. DESTINO: a pilha da API precisa estar de pé com o banco NOVO (volume zerado; a API aplica o schema ao subir)
 #    cd ..\tramo-api; docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 cd C:\GitdigitallTI\tramo_v2\api\migrate-data
@@ -63,6 +65,8 @@ node sim-stack.cjs down                                                  # apaga
 | `--out` | todos | pasta de trabalho | `./out` |
 
 Senhas e chaves **só pelo ambiente**: `SOURCE_PGPASSWORD` (senão pede sem eco), `TARGET_PGPASSWORD` (senão lê o `.env` da API), `SUPABASE_SERVICE_KEY`, `VERIFY_LOGIN_PASSWORD`. Nenhuma vai para a linha de comando nem para disco.
+
+**Ajustes da carga:** `projects.categoria_id` é apagada quando aponta para a tabela que não migra (`categorias_projetos`); o `verify` informa quantos projetos tinham o campo. Colunas e tabelas que só o destino tem (migrations novas da API) aparecem como AVISO, não como falha.
 
 **Tabelas que não migram** (decisão do Pedro, 27–28/10/2026): `categorias_projetos`, `backup_templates_json`, `extracao_matriz` (sobras antigas) e `_seed_traco_vivo` (ids dos dados de teste de um escritório). Mais `public._schema_migrations`, que é do destino.
 

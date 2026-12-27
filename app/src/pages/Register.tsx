@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import TramoLogo from "../components/ui/TramoLogo.tsx";
+import { getPasswordStrength } from "../utils/passwordStrength.ts";
 
 interface RegisterProps {
   onNavigateToLogin: () => void;
@@ -164,21 +165,6 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
       </div>
     );
   }
-
-  const getPasswordStrength = (password: string) => {
-    if (password.length === 0) return { strength: 0, label: "", color: "" };
-    if (password.length < 6)
-      return { strength: 1, label: "Fraca", color: "text-red-500" };
-    if (password.length < 8)
-      return { strength: 2, label: "Média", color: "text-yellow-500" };
-    if (
-      password.length >= 8 &&
-      /(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(password)
-    ) {
-      return { strength: 4, label: "Muito Forte", color: "text-green-600" };
-    }
-    return { strength: 3, label: "Forte", color: "text-green-500" };
-  };
 
   const passwordStrength = getPasswordStrength(formData.password);
 

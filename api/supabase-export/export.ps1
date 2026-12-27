@@ -43,8 +43,8 @@ param(
   [int]$Port = 5432,
   [string]$Database = 'postgres',
   [string]$PgImage = 'postgres:17-alpine',
-  [string]$OutDir = (Join-Path $PSScriptRoot 'out'),
-  [string]$OutDataDir = (Join-Path $PSScriptRoot 'out-data'),
+  [string]$OutDir = '',
+  [string]$OutDataDir = '',
   [string]$Network = '',
   [switch]$IncludeData,
   [switch]$NoSsl
@@ -52,6 +52,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Aqui, e nao no padrao do parametro: no PowerShell 5.1, chamado com -File, $PSScriptRoot ainda esta vazio no bloco param
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out' }
+if (-not $OutDataDir) { $OutDataDir = Join-Path $PSScriptRoot 'out-data' }
 $sqlDir = Join-Path $PSScriptRoot 'sql'
 $scriptsDir = Join-Path $PSScriptRoot 'scripts'
 
@@ -105,6 +108,25 @@ function Invoke-InContainer {
   try { & docker @dockerArgs | Out-Host } finally { $ErrorActionPreference = $prev }
   # Out-Host evita que a saida do docker vire parte do valor de retorno; so o codigo de saida volta.
   return [int]$LASTEXITCODE
+}
+
+# Uma unica tentativa antes de tudo: com a senha errada, as dezenas de conexoes seguintes fazem o Supabase bloquear o acesso
+$prev = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$netArgs = @(); if ($Network) { $netArgs = @('--network', $Network) }
+$teste = & docker run --rm -e PGPASSWORD -e "PGHOST=$DbHost" -e "PGPORT=$Port" -e "PGUSER=$User" -e "PGDATABASE=$Database" -e "PGSSLMODE=$sslMode" -e PGCONNECT_TIMEOUT=20 @netArgs $PgImage psql -X -q -At -c 'select 1' 2>&1 | ForEach-Object { "$_" }
+$testeCodigo = $LASTEXITCODE
+$ErrorActionPreference = $prev
+if ($testeCodigo -ne 0) {
+  if ($setPassword) { Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue }
+  $erro = ($teste | Where-Object { $_ -match 'FATAL|error' } | Select-Object -Last 1)
+  Write-Host ""
+  Write-Host "Nao foi possivel entrar no banco. Nada foi exportado." -ForegroundColor Red
+  if ("$erro" -match 'ECIRCUITBREAKER') { Write-Host 'O Supabase bloqueou as conexoes por excesso de senhas erradas. Espere alguns minutos antes de tentar de novo.' }
+  elseif ("$erro" -match 'password authentication failed') { Write-Host 'A senha do banco nao confere. Nao insista: varias senhas erradas bloqueiam o acesso por um tempo.' }
+  elseif ("$erro" -match 'Tenant or user not found|ENOTFOUND') { Write-Host 'O endereco ou o usuario nao conferem com o projeto (veja Connect > Session pooler).' }
+  Write-Host "$erro"
+  exit 1
 }
 
 $started = Get-Date
