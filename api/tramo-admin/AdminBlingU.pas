@@ -339,6 +339,7 @@ begin
   Result.Name := '';
   Result.Kind := '';
   Result.ServiceList := '';
+  Result.PriceCents := 0;
   if LSku = '' then
     Exit;
   for LTry := 0 to 1 do
@@ -385,6 +386,8 @@ begin
         Result.Name := JStr(LItem, 'nome');
         Result.Kind := UpperCase(JStr(LItem, 'tipo'));
         Result.Inactive := UpperCase(JStr(LItem, 'situacao', 'A')) <> 'A';
+        if LItem.GetValue('preco') is TJSONNumber then
+          Result.PriceCents := Round(TJSONNumber(LItem.GetValue('preco')).AsDouble * 100);
         Break;
       end;
     end;
@@ -692,6 +695,7 @@ begin
     ANote.PdfUrl := JStr(TJSONObject(LData), 'linkPDF', JStr(TJSONObject(LData), 'link'));
     ANote.XmlUrl := JStr(TJSONObject(LData), 'linkXML', JStr(TJSONObject(LData), 'xml'));
     ANote.IssuedAt := RealNowUtc;
+    ANote.Held := IntegrationValue('nfse', 'send_to_city') <> 'sim';
     Result := True;
   finally
     LVal.Free;
@@ -757,7 +761,8 @@ begin
     { guarda o id na hora: daqui em diante a nota nunca e criada duas vezes }
     GDb.Execute('UPDATE tax_invoices SET external_id = :e WHERE reference = :r', [PTxt('e', LId), PTxt('r', AReq.Reference)]);
   end;
-  if IntegrationValue('nfse', 'send_to_city') <> 'nao' then
+  { so vai para a prefeitura (Receita) se alguem ligar de proposito }
+  if IntegrationValue('nfse', 'send_to_city') = 'sim' then
   begin
     LResp := NfseCall('POST', '/nfse/' + TNetEncoding.URL.Encode(LId) + '/enviar', '{}', LStatus);
     if (LStatus < 200) or (LStatus > 299) then
@@ -765,7 +770,7 @@ begin
   end;
   if not ReadNote(LId, Result) then
     raise EProviderError.Create(Pt('A nota sumiu do Bling depois de criada; confira no Bling.'));
-  if (Result.Number = '') and (IntegrationValue('nfse', 'send_to_city') <> 'nao') then
+  if (Result.Number = '') and (IntegrationValue('nfse', 'send_to_city') = 'sim') then
     raise EProviderError.Create(Pt('A nota foi enviada \u00E0 prefeitura e ainda n\u00E3o tem n\u00FAmero; o sistema confere de novo mais tarde.'));
 end;
 

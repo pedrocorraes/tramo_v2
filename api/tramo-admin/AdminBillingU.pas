@@ -1102,7 +1102,7 @@ function TaxInvoicesJson(const ACustomerId: Int64): string;
 begin
   Result := QueryJsonRows(
     'SELECT jsonb_build_object(''id'', t.id, ''invoice_id'', i.public_id, ''status'', t.status, ''number'', t.number, ' +
-    '''series'', t.series, ''amount_cents'', t.amount_cents, ''competence'', t.competence, ''issued_at'', ' + SqlIso('t.issued_at') + ', ' +
+    '''series'', t.series, ''sent_to_city'', t.sent_to_city, ''amount_cents'', t.amount_cents, ''competence'', t.competence, ''issued_at'', ' + SqlIso('t.issued_at') + ', ' +
     '''pdf_url'', t.pdf_url, ''xml_url'', t.xml_url) AS j FROM tax_invoices t JOIN invoices i ON i.id = t.invoice_id ' +
     'WHERE t.customer_id = CAST(:c AS bigint) ORDER BY t.id DESC LIMIT 200', [PNum('c', ACustomerId)]);
 end;

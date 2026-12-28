@@ -745,7 +745,7 @@ begin
       end;
       LJson := '{"sku":' + JsonQuote(LSku) + ',"found":' + LowerCase(BoolToStr(LProd.Found, True)) +
         ',"name":' + JsonQuote(LProd.Name) + ',"kind":' + JsonQuote(LProd.Kind) +
-        ',"service_list":' + JsonQuote(LProd.ServiceList) + ',"inactive":' + LowerCase(BoolToStr(LProd.Inactive, True)) + ',"taken_by":';
+        ',"service_list":' + JsonQuote(LProd.ServiceList) + ',"price_cents":' + IntToStr(LProd.PriceCents) + ',"inactive":' + LowerCase(BoolToStr(LProd.Inactive, True)) + ',"taken_by":';
       if LTaken then
         LJson := LJson + '{"plan":' + JsonQuote(LOwnerPlan) + ',"cycle":' + JsonQuote(LOwnerCycle) + '}'
       else

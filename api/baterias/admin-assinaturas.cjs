@@ -520,6 +520,7 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
   check('4 integracoes, todas no simulado (jeito antigo, sem nada salvo)', ok(r) && r.json.data.length === 4 && r.json.data.every((i) => i.environment === 'simulado' && i.legacy === true), ok(r) && r.json.data.map((i) => [i.provider, i.environment, i.legacy]));
   r = await raw('GET', V1 + '/integrations');
   check('sem login: 401', r.status === 401);
+  check('a nota nao vai para a prefeitura sem alguem ligar: send_to_city vem desligado', q1(`SELECT default_value FROM integration_fields WHERE provider = 'nfse' AND key = 'send_to_city'`) === 'nao');
   // o Access Token passa pela conferencia com o Mercado Pago (o falso do receptor): homologacao so aceita vendedor de teste
   r = await call('PUT', '/integrations/mercadopago/values/homologacao', { values: { access_token: 'TEST-conta-real-123', public_key: 'TEST-pk' } });
   check('homologacao com token da conta REAL: 422 MP-TOKEN-NOT-TEST, dizendo de quem e e onde achar o certo', failedWith(r, 422, 'MP-TOKEN-NOT-TEST') && r.json.error.includes('CONTAREAL') && r.json.error.includes('Credenciais de teste'), r.json);
@@ -1034,9 +1035,12 @@ scenario('atraso longo: aviso de rescisao, suspensao, encerramento e volta ao pa
   check('a assinatura volta a ativa (cancel_reason reactivated)', after[1] === 'active' && after[7] === 'reactivated', after);
   await tick();
   const react = eventsOf(off.office, 'license.reactivated');
-  check('o Tramo recebe license.reactivated, com a licenca ativa e o periodo pago (contiguo, do vencimento antigo)', react.length === 1 && react[0].license.status === 'active' && react[0].license.valid_from === `${end1}T03:00:00Z` && react[0].license.valid_until === `${addMonthsYmd(td, 2)}T03:00:00Z`, react.map((e) => e.license));
-  // regra atual (a confirmar com o Pedro): o periodo pago e o do vencimento antigo; o mes seguinte tambem estava em aberto e segue sendo cobrado
-  check('o mes seguinte, que tambem ficou sem pagar, ja nasce vencido (volta a atrasar e a suspender)', invRows(off.office).length === 3 && invRows(off.office)[2].status === 'overdue' && subRow(off.office)[1] === 'suspended', [invRows(off.office).map((i) => i.status), subRow(off.office)[1]]);
+  // quem volta depois de encerrado recomeca no dia do pagamento; os meses parados nao sao cobrados (Pedro, 24/12/2026)
+  const paidDay = addDaysYmd(end1, 61);
+  check('o Tramo recebe license.reactivated, com o periodo recomecando no dia do pagamento', react.length === 1 && react[0].license.status === 'active' && react[0].license.valid_from === `${paidDay}T03:00:00Z` && react[0].license.valid_until === `${addMonthsYmd(paidDay, 1)}T03:00:00Z`, react.map((e) => e.license));
+  await tick();
+  check('nenhum mes parado e cobrado: nada vencido e a assinatura segue ativa', invRows(off.office).every((i) => i.status === 'paid') && subRow(off.office)[1] === 'active', [invRows(off.office).map((i) => i.status), subRow(off.office)[1]]);
+  check('a data-base das proximas cobrancas passa a ser o dia do pagamento', q1(`SELECT anchor_date FROM subscriptions s JOIN customers c ON c.id = s.customer_id WHERE c.office_id = '${off.office}'`) === paidDay);
 
   // outra assinatura ja contratada no lugar: pagar a antiga nao a ressuscita
   const off2 = await newOffice({ users: 1 });

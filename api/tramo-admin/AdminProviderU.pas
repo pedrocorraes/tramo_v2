@@ -77,6 +77,7 @@ type
     PdfUrl: string;
     XmlUrl: string;
     IssuedAt: TDateTime;    { UTC }
+    Held: Boolean;          { criada no Bling e NAO enviada a prefeitura }
   end;
 
   IPaymentGateway = interface
@@ -104,6 +105,7 @@ type
     Name: string;
     Kind: string;           { S = servico }
     ServiceList: string;    { codigo da lista de servicos, ex.: 01.05 }
+    PriceCents: Int64;      { preco de venda cadastrado no Bling; 0 = sem preco }
   end;
 
   { Consulta de SKU no cadastro do Bling (so leitura: nao cria nem muda nada la). Quem nao conseguiu perguntar levanta
@@ -437,6 +439,7 @@ begin
   Result.Id := VarText(ARow['id']);
   Result.Number := VarText(ARow['number']);
   Result.Series := '1';
+  Result.Held := False;
   Result.PdfUrl := 'https://sim.bling.invalid/nfse/' + Result.Id + '.pdf';
   Result.XmlUrl := 'https://sim.bling.invalid/nfse/' + Result.Id + '.xml';
   if not TryParseIsoInstant(VarText(ARow['issued']), Result.IssuedAt) then
@@ -497,6 +500,7 @@ begin
   if SimTakeMode('bling_lookup') <> '' then
     raise EProviderError.Create('Simulado: o Bling n' + #$00E3 + 'o respondeu.');
   LSku := Trim(ASku);
+  Result.PriceCents := 0;
   Result.Found := LowerCase(Copy(LSku, 1, 4)) = 'sim-';
   Result.Inactive := False;
   Result.Id := '';
@@ -509,6 +513,9 @@ begin
     Result.Name := 'Servi' + #$00E7 + 'o simulado ' + LSku;
     Result.Kind := 'S';
     Result.ServiceList := '01.05';
+    { no simulado o preco vem do fim do SKU: SIM-qualquer-P8900 = R$ 89,00 }
+    if LowerCase(LSku).LastIndexOf('-p') > 0 then
+      Result.PriceCents := StrToInt64Def(LSku.Substring(LowerCase(LSku).LastIndexOf('-p') + 2), 0);
   end;
 end;
 

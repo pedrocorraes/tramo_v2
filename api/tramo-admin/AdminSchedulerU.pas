@@ -473,9 +473,10 @@ begin
       if LError = '' then
       begin
         GDb.Execute('UPDATE tax_invoices SET status = ''issued'', external_id = :e, number = :n, series = :s, issued_at = CAST(:at AS timestamptz), ' +
-          'pdf_url = :p, xml_url = :x, attempts = CAST(:a AS integer), last_error = '''' WHERE id = CAST(:i AS bigint) AND status = ''pending''',
+          'pdf_url = :p, xml_url = :x, sent_to_city = CAST(:h AS boolean), attempts = CAST(:a AS integer), last_error = '''' WHERE id = CAST(:i AS bigint) AND status = ''pending''',
           [PTxt('e', LNote.Id), PTxt('n', LNote.Number), PTxt('s', LNote.Series), PTxt('at', IsoUtcMs(LNote.IssuedAt)),
-           PTxt('p', LNote.PdfUrl), PTxt('x', LNote.XmlUrl), PNum('a', LAttempts), PNum('i', LTaxId)]);
+           PTxt('p', LNote.PdfUrl), PTxt('x', LNote.XmlUrl),
+           PTxt('h', LowerCase(BoolToStr(not LNote.Held, True))), PNum('a', LAttempts), PNum('i', LTaxId)]);
         Inc(LCount);
       end
       else if LAttempts >= TAX_MAX_ATTEMPTS then

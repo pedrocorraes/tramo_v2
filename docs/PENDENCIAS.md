@@ -247,11 +247,11 @@ Só registro: nada foi programado nem autorizado.
 
 Registradas em [DECISOES-PENDENTES.md](cobranca/DECISOES-PENDENTES.md). Viram trabalho na tramo-admin; a ordem será combinada.
 
-- [ ] **Preço vindo do Bling:** ao conferir o SKU, trazer o preço cadastrado e gravar no plano.
-- [ ] **Prazo do aviso de mudança configurável** (hoje fixo em 30 dias).
+- [x] **Preço vindo do Bling** (28/12): a consulta do SKU traz o preço; o cadastro preenche o campo vazio e o editor oferece "Usar este preço". Falta conferir com o Bling real.
+- [x] **Prazo do aviso de mudança configurável:** já era (Configurações, `notice_days_default`, padrão 30, mínimo 15; cada publicação pode usar outro).
 - [ ] **Pacotes extras:** cadastrar no painel os que já existem no Bling.
-- [ ] **Volta após encerramento por falta de pagamento:** recomeçar o período no dia do pagamento, sem cobrar os meses parados. Muda a regra atual.
-- [ ] **Nota fiscal:** criar a venda no Bling **sem** transmitir à Receita, até haver definição. Nenhuma emissão real.
+- [x] **Volta após encerramento por falta de pagamento** (28/12): recomeça no dia do pagamento, sem cobrar os meses parados.
+- [x] **Nota fiscal** (28/12): criada no Bling **sem** transmitir (migration 017). Nenhuma emissão real; o formato do POST /nfse continua não conferido.
 - [ ] **Devolução e nota:** aguarda o contador.
 
 ## Queda da tramo-api (Runtime error 231) — investigar

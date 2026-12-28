@@ -161,8 +161,9 @@ var
   LInstallments: Integer;
   LPrevPaid, LPaid: Int64;
   LNewVersion: Int64;
-  LHasTrial: Boolean;
+  LHasTrial, LRestart: Boolean;
 begin
+  LRestart := False;
   LToday := UtcToBrtDate(ANow);
   { o mesmo pagamento em outra fatura: nunca }
   if StrToInt64Def(QueryScalar('SELECT CAST(count(*) AS text) FROM invoices WHERE mp_payment_id = :p AND id <> CAST(:i AS bigint)',
@@ -240,6 +241,16 @@ begin
       LStart := LTrialDate;
     LEnd := Trunc(IncMonth(LStart, StepMonths(ASub.Cycle)));
   end
+  else if (ASub.Status = 'canceled') and (ASub.CancelReason = 'non_payment') then
+  begin
+    { quem volta depois de encerrado por falta de pagamento recomeca no dia do pagamento: os meses parados nao sao
+      cobrados (as outras cobrancas em aberto sao canceladas) }
+    LRestart := True;
+    LStart := LToday;
+    LEnd := Trunc(IncMonth(LStart, StepMonths(ASub.Cycle)));
+    GDb.Execute('UPDATE invoices SET status = ''canceled'' WHERE subscription_id = CAST(:s AS bigint) ' +
+      'AND id <> CAST(:i AS bigint) AND status IN (''pending'', ''overdue'')', [PNum('s', ASub.Id), PNum('i', AInv.Id)], ATx);
+  end
   else
   begin
     LStart := AInv.PeriodStart;
@@ -292,6 +303,10 @@ begin
         'applied_invoice_id = CAST(:i AS bigint) WHERE subscription_id = CAST(:s AS bigint) AND status IN (''scheduled'', ''held'') ' +
         'AND to_version_id = CAST(:v AS bigint)', [PTxt('n', IsoUtcMs(ANow)), PNum('i', AInv.Id), PNum('s', ASub.Id),
         PNum('v', LNewVersion)], ATx);
+    { o dia do pagamento passa a ser a data-base das proximas cobrancas }
+    if LRestart then
+      GDb.Execute('UPDATE subscriptions SET anchor_date = CAST(:d AS date) WHERE id = CAST(:s AS bigint)',
+        [PTxt('d', FormatIsoDate(LStart)), PNum('s', ASub.Id)], ATx);
   end;
 
   { nota fiscal: uma por pagamento confirmado, pelo valor PAGO; a falha ao emitir nao desfaz a venda }

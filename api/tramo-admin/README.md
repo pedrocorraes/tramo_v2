@@ -137,7 +137,7 @@ Todas exigem `Authorization: Bearer` (exceto o login e `/admin-api/health`). Cor
 | `POST /v1/plans` | cria: `{code, name, kind?, sort?, targets?, bling_skus?}` (nasce com o rascunho 1) |
 | `GET /v1/plans/{code}` | um plano: `draft`, `published`, `sellable`, `targets`, `is_trial_plan`, `bling_skus` |
 | `PATCH /v1/plans/{code}` | muda `name`, `sort`, `on_sale`, `is_trial_plan`, `bling_skus` |
-| `POST /v1/bling/skus/check` | só consulta um SKU: `{sku, plan?}` devolve `{found, name, kind, service_list, taken_by, usable}` (não grava) |
+| `POST /v1/bling/skus/check` | só consulta um SKU: `{sku, plan?}` devolve `{found, name, kind, service_list, price_cents, taken_by, usable}` (não grava; `price_cents` é o preço cadastrado no Bling, 0 = sem preço; o painel o sugere no campo de preço) |
 | `PUT /v1/plans/{code}/targets` | planos de destino de um pacote: `{plans: ["pro", "premium"]}` |
 | `GET /v1/plans/{code}/versions` | histórico de versões |
 | `GET /v1/plans/{code}/versions/{number}` | uma versão inteira (preços e recursos) |
@@ -347,7 +347,8 @@ Regras:
 - Arrependimento de 7 dias na **primeira** compra: devolve tudo e encerra na hora (mensal ou anual). Depois disso, mensal cancela no fim do período pago, sem devolução; anual devolve o saldo dos meses não iniciados menos a multa de 20% e o acesso vai até o fim do último mês iniciado (a mesma conta de `POST /v1/simulacoes/devolucao-anual`).
 - Cupom: o desconto entra antes do link; a nota e os estornos seguem o valor pago (seção Cupons acima).
 - Mudança de plano (publicação nova): **ganho** vale na hora (`license.updated`); **perda ou preço maior** só na primeira renovação depois do aviso e dos dias de aviso, e só se o e-mail de aviso saiu; **preço menor** na próxima renovação, sem aviso; `keep_existing` não mexe em quem já assina.
-- Quem paga uma fatura atrasada de uma assinatura encerrada por falta de pagamento é **reativado** no período daquela fatura; se os meses seguintes também ficaram em aberto, eles são cobrados e a assinatura pode voltar a ficar em atraso na mesma hora. *(Regra a confirmar com o Pedro: ver `docs/PENDENCIAS.md`.)*
+- Quem paga uma fatura atrasada de uma assinatura **encerrada por falta de pagamento** é reativado e **recomeça no dia do pagamento** (que passa a ser a data-base): os meses parados não são cobrados e as outras cobranças em aberto são canceladas. A multa e os juros da fatura paga continuam valendo. Assinatura só suspensa (ainda não encerrada) mantém o período da fatura. *(Resposta do Pedro, 24/12/2026.)*
+- **Nota fiscal:** é criada no Bling e **não** vai para a prefeitura (Receita): o campo `send_to_city` da integração vem desligado (migration 017), e a nota fica marcada `sent_to_city: false`.
 
 
 ## Exemplo completo (curl)

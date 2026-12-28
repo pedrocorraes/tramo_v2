@@ -481,8 +481,8 @@ export default function PlanEdit() {
             <fieldset disabled={salvando} className="min-w-0 space-y-14">
               <Secao id="preco" titulo="Preço" texto="Em reais. Deixe vazio o ciclo que este plano não vende.">
                 <div className="cartao grid divide-y divide-ink-700 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-                  <CampoPreco id="preco-mensal" rotulo="Mensal" valor={form.mensal} aoMudar={(v) => setForm({ ...form, mensal: v })} erro={erros.mensal} ajuda={typeof mensal === 'number' && mensal > 0 ? 'por mês' : undefined} />
-                  <CampoPreco id="preco-anual" rotulo="Anual" valor={form.anual} aoMudar={(v) => setForm({ ...form, anual: v })} erro={erros.anual} ajuda={ajudaAnual ?? (typeof anual === 'number' && anual > 0 ? 'por ano' : undefined)} />
+                  <CampoPreco id="preco-mensal" doBling={{ sku: plano.bling_skus.monthly?.sku, plano: plano.code }} rotulo="Mensal" valor={form.mensal} aoMudar={(v) => setForm({ ...form, mensal: v })} erro={erros.mensal} ajuda={typeof mensal === 'number' && mensal > 0 ? 'por mês' : undefined} />
+                  <CampoPreco id="preco-anual" doBling={{ sku: plano.bling_skus.annual?.sku, plano: plano.code }} rotulo="Anual" valor={form.anual} aoMudar={(v) => setForm({ ...form, anual: v })} erro={erros.anual} ajuda={ajudaAnual ?? (typeof anual === 'number' && anual > 0 ? 'por ano' : undefined)} />
                 </div>
               </Secao>
 

@@ -268,6 +268,8 @@ export interface ConsultaSku {
   /** S = serviço; só serviço emite nota de serviço. */
   kind: string;
   service_list: string;
+  /** Preço de venda cadastrado no Bling, em centavos; 0 = sem preço. */
+  price_cents: number;
   /** Quem já usa este SKU (outro plano ou pacote), ou null. */
   taken_by: { plan: string; cycle: 'monthly' | 'annual' } | null;
   /** Existe no Bling, mas está inativo lá. */
@@ -361,7 +363,7 @@ export interface Assinatura {
   coupon: CupomDaAssinatura | null;
   invoices: CobrancaDaAssinatura[];
   events: Array<{ at: string; kind: string; detail: unknown }>;
-  tax_invoices: Array<{ id: number; status: string; amount_cents: number; number: string | null; competence: string | null; attempts: number; last_error: string | null; pdf_url: string | null }>;
+  tax_invoices: Array<{ id: number; status: string; amount_cents: number; number: string | null; competence: string | null; attempts: number; last_error: string | null; pdf_url: string | null; sent_to_city: boolean }>;
   refunds: Array<{ id: number; reason: string; status: string; amount_cents: number; mp_payment_id: string; error: string | null; requested_by: string | null; created_at: string }>;
   license: unknown;
 }

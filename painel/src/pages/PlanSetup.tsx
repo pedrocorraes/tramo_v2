@@ -412,8 +412,8 @@ export default function PlanSetup() {
             <h2 className="text-xl">Preço</h2>
             <p className="mt-1.5 max-w-2xl text-paper-300">Em reais, só dos ciclos que o {rotulo} vende. A nota sai pelo que o cliente pagar, que pode ser mais que isto se parcelar com taxa.</p>
             <div className={`cartao mt-5 grid divide-y divide-ink-700 ${vendeMensal && vendeAnual ? 'sm:grid-cols-2 sm:divide-x sm:divide-y-0' : ''}`}>
-              {vendeMensal && <CampoPreco id="preco-mensal" rotulo="Mensal" valor={form.mensal} aoMudar={(v) => setForm({ ...form, mensal: v })} erro={erros.mensal} ajuda={typeof mensal === 'number' && mensal > 0 ? 'por mês' : undefined} />}
-              {vendeAnual && <CampoPreco id="preco-anual" rotulo="Anual" valor={form.anual} aoMudar={(v) => setForm({ ...form, anual: v })} erro={erros.anual} ajuda={ajudaAnual ?? (typeof anual === 'number' && anual > 0 ? 'por ano' : undefined)} />}
+              {vendeMensal && <CampoPreco id="preco-mensal" doBling={{ sku: plano.bling_skus.monthly?.sku, plano: plano.code, preencher: true }} rotulo="Mensal" valor={form.mensal} aoMudar={(v) => setForm({ ...form, mensal: v })} erro={erros.mensal} ajuda={typeof mensal === 'number' && mensal > 0 ? 'por mês' : undefined} />}
+              {vendeAnual && <CampoPreco id="preco-anual" doBling={{ sku: plano.bling_skus.annual?.sku, plano: plano.code, preencher: true }} rotulo="Anual" valor={form.anual} aoMudar={(v) => setForm({ ...form, anual: v })} erro={erros.anual} ajuda={ajudaAnual ?? (typeof anual === 'number' && anual > 0 ? 'por ano' : undefined)} />}
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <button type="button" onClick={() => void ir(1)} disabled={salvando} className="botao-discreto">

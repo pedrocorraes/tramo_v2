@@ -1,3 +1,4 @@
+import { PrecoDoBling, type VindoDoBling } from './PrecoDoBling';
 import { Interruptor } from '../Interruptor';
 import type { VersionResource } from '../../lib/api';
 import type { LimiteForm } from '../../lib/rascunho';
@@ -11,6 +12,7 @@ export function CampoPreco({
   aoMudar,
   erro,
   ajuda,
+  doBling,
 }: {
   id: string;
   rotulo: string;
@@ -18,6 +20,7 @@ export function CampoPreco({
   aoMudar: (v: string) => void;
   erro?: string;
   ajuda?: string;
+  doBling?: VindoDoBling;
 }) {
   const idNota = `${id}-nota`;
   return (
@@ -47,6 +50,7 @@ export function CampoPreco({
           {erro ?? ajuda}
         </p>
       )}
+      {doBling && <PrecoDoBling {...doBling} valor={valor} aoUsar={aoMudar} />}
     </div>
   );
 }

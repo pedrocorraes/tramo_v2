@@ -308,7 +308,7 @@ begin
       '  ORDER BY e.id DESC), CAST(''[]'' AS jsonb)) FROM (SELECT * FROM subscription_events WHERE subscription_id = s.id ' +
       '  ORDER BY id DESC LIMIT 100) e), ' +
       '''tax_invoices'', (SELECT COALESCE(jsonb_agg(jsonb_build_object(''id'', t.id, ''status'', t.status, ''amount_cents'', t.amount_cents, ' +
-      '  ''number'', t.number, ''competence'', t.competence, ''attempts'', t.attempts, ''last_error'', t.last_error, ''pdf_url'', t.pdf_url) ' +
+      '  ''number'', t.number, ''competence'', t.competence, ''attempts'', t.attempts, ''last_error'', t.last_error, ''pdf_url'', t.pdf_url, ''sent_to_city'', t.sent_to_city) ' +
       '  ORDER BY t.id DESC), CAST(''[]'' AS jsonb)) FROM tax_invoices t JOIN invoices i2 ON i2.id = t.invoice_id WHERE i2.subscription_id = s.id), ' +
       '''refunds'', (SELECT COALESCE(jsonb_agg(jsonb_build_object(''id'', r.id, ''reason'', r.reason, ''status'', r.status, ' +
       '  ''amount_cents'', r.amount_cents, ''mp_payment_id'', r.mp_payment_id, ''error'', r.error, ''requested_by'', r.requested_by, ' +

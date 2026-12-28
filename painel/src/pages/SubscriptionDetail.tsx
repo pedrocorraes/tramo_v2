@@ -316,7 +316,7 @@ export default function SubscriptionDetail() {
                 <span className="text-paper-100">
                   {n.number ? `Nota ${n.number}` : 'Nota sem número'} · <span className="num">{reais(n.amount_cents)}</span>
                 </span>
-                <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{SITUACAO_NOTA[n.status] ?? n.status}</Chip>
+                <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{n.status === 'issued' && !n.sent_to_city ? 'Criada no Bling, não enviada' : (SITUACAO_NOTA[n.status] ?? n.status)}</Chip>
               </li>
             ))}
           </ul>

@@ -78,11 +78,11 @@ try {
   [IO.File]::WriteAllText((Join-Path $web 'nginx.conf'), $conf, (New-Object Text.UTF8Encoding($false)))
 
   Passo '5/7 imagens Docker'
-  Run 'docker' @('build', '--progress=plain', '-f', (Join-Path $api 'tramo-api\docker\Dockerfile'), '-t', "tramo-api:$Versao", $api)
-  Run 'docker' @('build', '--progress=plain', '-t', "tramo-sendmail:$Versao", (Join-Path $api 'sendmail'))
-  Run 'docker' @('build', '--progress=plain', '-t', "tramo-web:$Versao", $web)
-  Run 'docker' @('build', '--progress=plain', '-f', (Join-Path $api 'tramo-audit\docker\Dockerfile'), '-t', "tramo-audit:$Versao", $api)
-  Run 'docker' @('build', '--progress=plain', '-f', (Join-Path $api 'tramo-admin\docker\Dockerfile'), '-t', "tramo-admin:$Versao", $api)
+  Run 'docker' @('build', '--load', '--progress=plain', '-f', (Join-Path $api 'tramo-api\docker\Dockerfile'), '-t', "tramo-api:$Versao", $api)
+  Run 'docker' @('build', '--load', '--progress=plain', '-t', "tramo-sendmail:$Versao", (Join-Path $api 'sendmail'))
+  Run 'docker' @('build', '--load', '--progress=plain', '-t', "tramo-web:$Versao", $web)
+  Run 'docker' @('build', '--load', '--progress=plain', '-f', (Join-Path $api 'tramo-audit\docker\Dockerfile'), '-t', "tramo-audit:$Versao", $api)
+  Run 'docker' @('build', '--load', '--progress=plain', '-f', (Join-Path $api 'tramo-admin\docker\Dockerfile'), '-t', "tramo-admin:$Versao", $api)
 
   Passo '6/7 pacote das imagens'
   New-Item -ItemType Directory -Force $out | Out-Null
