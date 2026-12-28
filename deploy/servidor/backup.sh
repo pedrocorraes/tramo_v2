@@ -62,6 +62,11 @@ if [ -n "$ADMIN_DUMP" ]; then
 fi
 chmod 600 "$DUMP" "$FILES"
 
+# 3b) Copia unica com senha, para levar para fora do servidor (o app TramoServices grava a senha e a busca).
+if [ -s "$DIR/.backup-senha" ] && [ -f "$DIR/backup-cifrar.sh" ]; then
+  bash "$DIR/backup-cifrar.sh" "$CARIMBO" || echo "AVISO: a copia com senha NAO foi gerada" >&2
+fi
+
 # 4) Retencao
 find "$DEST" -maxdepth 1 -type f -name 'tramo-*' -mtime +"$MANTER" -delete
 
