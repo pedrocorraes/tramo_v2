@@ -82,7 +82,13 @@ garantir_env_admin() {
   dom="$(val DOMINIO)"
   if [ -n "$dom" ]; then
     [ -n "$(val MP_NOTIFICATION_URL)" ] || { sed -i '/^MP_NOTIFICATION_URL=/d' .env; echo "MP_NOTIFICATION_URL=https://$dom/admin-api/v1/webhooks/mercadopago" >> .env; }
-    [ -n "$(val MP_RETURN_URL)" ] || { sed -i '/^MP_RETURN_URL=/d' .env; echo "MP_RETURN_URL=https://$dom/" >> .env; }
+    # o comprador volta para o sistema: o endereco do front, quando ele fica na hospedagem
+    local front
+    front="$(val FRONT_DOMINIO)"
+    if [ -z "$(val MP_RETURN_URL)" ] || { [ -n "$front" ] && [ "$(val MP_RETURN_URL)" = "https://$dom/" ]; }; then
+      sed -i '/^MP_RETURN_URL=/d' .env
+      echo "MP_RETURN_URL=https://${front:-$dom}/" >> .env
+    fi
   fi
   if [ "$(val MP_MODE)" = real ] && [ -z "$(val MP_ACCESS_TOKEN)" ]; then
     echo "AVISO: MP_MODE=real sem MP_ACCESS_TOKEN no .env: a cobranca vai falhar ao gerar o link de pagamento"
@@ -225,7 +231,8 @@ fi
 passo "6/6 registro"
 printf '%s\t%s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')" "$VERSAO" >> RELEASES
 # Guarda os 3 pacotes mais recentes e apaga imagens sem uso (as das versoes do RELEASES continuam se houver container)
-ls -1t pacotes/tramo-*.tar.gz 2>/dev/null | tail -n +4 | xargs -r rm -f
+# sem pacote nenhum (producao promovida) o ls falha, e o pipefail derrubaria o roteiro
+{ ls -1t pacotes/tramo-*.tar.gz 2>/dev/null || true; } | tail -n +4 | xargs -r rm -f
 docker image prune -f > /dev/null || true
 if [ "$AMBIENTE" = prd ]; then
   # A versao ja esta no ar: falha no cron vira aviso, nao derruba o deploy

@@ -64,6 +64,16 @@ SQL
 rm -f "$CARGA/erro.log"
 psql_ -c 'ANALYZE'
 
+# antes de religar a API: cada tabela tem de estar identica a que foi conferida na conversao
+psql_ -f - < "$CARGA/assinatura.sql" | grep '|' > "$CARGA/servidor.txt"
+if ! diff <(LC_ALL=C sort "$CARGA/assinatura.txt") <(LC_ALL=C sort "$CARGA/servidor.txt") > "$CARGA/diferencas.txt"; then
+  grep '^[<>]' "$CARGA/diferencas.txt" | cut -d'|' -f1,2 | sed 's/^</DIFERENCA esperado/; s/^>/DIFERENCA gravado /' >&2
+  echo "ERRO: o conteudo gravado nao confere (o backup do passo 2 esta em $DIR/backups)" >&2
+  exit 1
+fi
+echo "conteudo identico: $(wc -l < "$CARGA/servidor.txt" | tr -d ' ') tabelas, $(awk -F'|' '{s+=$2} END {print s}' "$CARGA/servidor.txt") registros"
+rm -f "$CARGA/servidor.txt" "$CARGA/diferencas.txt"
+
 passo "5/6 arquivos e sessoes"
 docker run --rm -v "${PROJETO}_tramo_api_files:/data/files" -v "$CARGA:/carga:ro" alpine:3.20 \
   sh -c 'find /data/files -mindepth 1 -delete && tar xzf /carga/arquivos.tar.gz -C /data/files && chown -R 10001:10001 /data/files'
@@ -96,6 +106,12 @@ confere tarefas "$(contar public.project_tasks)"
 confere lancamentos "$(contar public.lancamentos)"
 confere arquivos "$(docker run --rm -v "${PROJETO}_tramo_api_files:/data/files:ro" alpine:3.20 sh -c 'find /data/files -type f | wc -l' | tr -d ' ')"
 [ "$DIFERENCAS" = 0 ] || { echo "ERRO: as contagens nao conferem (o backup do passo 2 esta em $DIR/backups)" >&2; exit 1; }
+if curl -fs --max-time 10 -o /dev/null "http://127.0.0.1:$WEB_PORT/admin-api/health"; then echo "painel administrativo: responde"; else echo "AVISO: a API administrativa nao respondeu"; fi
+LOGO="$(psql_ -c "SELECT u FROM (SELECT logo_url AS u FROM public.offices UNION ALL SELECT avatar_url FROM public.profiles) t WHERE u LIKE '%/api/v1/files/public?%' LIMIT 1")"
+if [ -n "$LOGO" ]; then
+  curl -fs --max-time 10 -o /dev/null "http://127.0.0.1:$WEB_PORT/api/${LOGO#*/api/}" || { echo "ERRO: uma imagem gravada nao e entregue pela API" >&2; exit 1; }
+  echo "imagem de um escritorio: entregue"
+fi
 
 # o pacote tem dados reais e hashes de senha: nao fica no servidor
 rm -f "$CARGA/dados.sql.gz" "$CARGA/arquivos.tar.gz"

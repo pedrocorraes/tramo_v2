@@ -253,3 +253,8 @@ Registradas em [DECISOES-PENDENTES.md](cobranca/DECISOES-PENDENTES.md). Viram tr
 - [ ] **Volta após encerramento por falta de pagamento:** recomeçar o período no dia do pagamento, sem cobrar os meses parados. Muda a regra atual.
 - [ ] **Nota fiscal:** criar a venda no Bling **sem** transmitir à Receita, até haver definição. Nenhuma emissão real.
 - [ ] **Devolução e nota:** aguarda o contador.
+
+## Queda da tramo-api (Runtime error 231) — investigar
+
+- 26/12/2026, ambiente local de ensaio com os dados reais: o processo da API terminou com `Runtime error 231 at 0000000000450323` e o Docker o reiniciou (cerca de 2 s fora). Foi durante a troca rápida de páginas, com avisos de "Client disconnected" no log.
+- Não reproduziu: 1.800 pedidos abortados e 4 navegações completas depois. Na VPS, conferir `docker compose logs api | grep "Runtime error"` e a contagem de reinícios.

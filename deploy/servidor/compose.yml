@@ -95,9 +95,10 @@ services:
       APP_TRAMO__REQUIRE_EMAIL_CONFIRMATION: "true"
       APP_TRAMO__ALLOW_INVITE_ADOPTION: "true"
       APP_TRAMO__AUTH_IP_LIMIT: ${AUTH_IP_LIMIT:-30}
-      # O front e a API ficam no mesmo endereco (o "web" repassa /api/), entao o CORS so precisa do proprio dominio.
-      APP_TRAMO__APP_URL: https://${DOMINIO:?defina DOMINIO no .env}
-      APP_TRAMO__CORS_ORIGINS: https://${DOMINIO}
+      # FRONT_DOMINIO vazio: o front sai do "web", no mesmo endereco da API. Preenchido (front na hospedagem): os links dos
+      # e-mails apontam para ele, e o CORS aceita os dois enderecos.
+      APP_TRAMO__APP_URL: https://${FRONT_DOMINIO:-${DOMINIO:?defina DOMINIO no .env}}
+      APP_TRAMO__CORS_ORIGINS: https://${DOMINIO}${FRONT_DOMINIO:+,https://${FRONT_DOMINIO}}
       APP_TRAMO__PUBLIC_URL: https://${DOMINIO}
       APP_TRAMO__STORAGE_ROOT: /data/files
       APP_TRAMO__STORAGE_SECRET: ${STORAGE_SECRET:-}
@@ -169,7 +170,7 @@ services:
       APP_DATABASE__PASSWORD: ${ADMIN_DB_PASSWORD:-}
       APP_DATABASE__POOL__MAX: "10"
       # Origens do front do painel que podem chamar a API pelo navegador (separadas por virgula). Vazio = nenhuma.
-      APP_ADMIN__CORS_ORIGINS: ${ADMIN_CORS_ORIGINS:-}
+      APP_ADMIN__CORS_ORIGINS: ${ADMIN_CORS_ORIGINS:-${FRONT_DOMINIO:+https://${FRONT_DOMINIO}}}
       APP_ADMIN__SWAGGER_ENABLED: ${ADMIN_SWAGGER_ENABLED:-false}
       # Atras do nginx o endereco do pedido inclui a porta interna: o "Try it out" do Swagger usa este dominio.
       APP_ADMIN__SWAGGER_HOST: ${DOMINIO:-}

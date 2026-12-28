@@ -87,10 +87,14 @@ function main() {
       '\narquivos ' + files + '\n');
     must(run('docker', ['run', '--rm', '-v', path.join(out, 'files') + ':/src:ro', '-v', dest + ':/dst', 'alpine:3.20',
       'tar', 'czf', '/dst/arquivos.tar.gz', '-C', '/src', '.']), 'o pacote dos arquivos');
-    // o roteiro do servidor viaja junto, sempre com fim de linha do Linux
-    fs.writeFileSync(path.join(dest, 'carregar-dados.sh'),
-      fs.readFileSync(path.join(REPO, 'deploy', 'servidor', 'carregar-dados.sh'), 'utf8').replace(/\r\n/g, '\n'));
-    const sums = ['dados.sql.gz', 'arquivos.tar.gz', 'migrations.txt', 'contagens.txt', 'carregar-dados.sh']
+    // o que o servidor confere tabela por tabela depois de gravar
+    const doServidor = (f) => fs.readFileSync(path.join(REPO, 'deploy', 'servidor', f), 'utf8').replace(/\r\n/g, '\n');
+    const assinatura = psql(doServidor('assinatura.sql')).split('\n').filter((l) => l.includes('|')).join('\n') + '\n';
+    fs.writeFileSync(path.join(dest, 'assinatura.txt'), assinatura);
+    // os roteiros do servidor viajam junto, sempre com fim de linha do Linux
+    const roteiros = ['carregar-dados.sh', 'assinatura.sql', 'importar-escritorio.sh', 'filtrar-escritorio.sql'];
+    for (const f of roteiros) fs.writeFileSync(path.join(dest, f), doServidor(f));
+    const sums = ['dados.sql.gz', 'arquivos.tar.gz', 'migrations.txt', 'contagens.txt', 'assinatura.txt', ...roteiros]
       .map((f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(dest, f))).digest('hex') + '  ' + f);
     fs.writeFileSync(path.join(dest, 'SHA256SUMS'), sums.join('\n') + '\n');
     say(fs.readFileSync(path.join(dest, 'contagens.txt'), 'utf8').trim().split('\n').join(', '));
