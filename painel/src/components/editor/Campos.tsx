@@ -1,8 +1,8 @@
 import { PrecoDoBling, type VindoDoBling } from './PrecoDoBling';
 import { Interruptor } from '../Interruptor';
+import { BotaoEditarFuncao } from './EditarFuncao';
 import type { VersionResource } from '../../lib/api';
 import type { LimiteForm } from '../../lib/rascunho';
-import { partirRotulo } from '../../lib/format';
 
 /** Preço em reais. Vazio = não vende neste ciclo. A conta em centavos fica em lib/rascunho.ts. */
 export function CampoPreco({
@@ -72,7 +72,7 @@ export function LinhaLimite({
   const id = `limite-${recurso.key}`;
   const indefinido = !valor.semLimite && valor.texto.trim() === '';
   return (
-    <div className="px-6 py-4">
+    <div className="px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-48">
           <label htmlFor={id} className="text-paper-100">
@@ -114,14 +114,35 @@ export function LinhaLimite({
   );
 }
 
-/** Uma função do plano: liga ou desliga. O rótulo vem como "Título (detalhe)": o detalhe vai em cinza. */
-export function LinhaFuncao({ recurso, ligada, aoMudar }: { recurso: VersionResource; ligada: boolean; aoMudar: (v: boolean) => void }) {
-  const { titulo, detalhe } = partirRotulo(recurso.label);
+/** Uma função do plano: liga ou desliga. O que ela é vai em cinza, na mesma linha, e inteiro ao passar o mouse. */
+export function LinhaFuncao({
+  recurso,
+  ligada,
+  aoMudar,
+  aoEditar,
+  nota,
+}: {
+  recurso: VersionResource;
+  ligada: boolean;
+  aoMudar: (v: boolean) => void;
+  aoEditar: () => void;
+  /** Aviso curto no fim da linha; em `alerta` fica na cor de atenção. */
+  nota?: { texto: string; ajuda: string; alerta: boolean };
+}) {
   return (
-    <li className="px-6 py-3">
-      <Interruptor marcado={ligada} aoMudar={aoMudar} apoio={detalhe || undefined}>
-        {titulo}
-      </Interruptor>
+    <li className="flex min-w-0 items-center gap-2 px-3 py-[3px]" title={[recurso.description, nota?.ajuda].filter(Boolean).join(' ') || undefined}>
+      <div className="min-w-0 flex-1">
+        <Interruptor marcado={ligada} aoMudar={aoMudar}>
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate">
+              {recurso.label}
+              {recurso.description && <span className="ml-2 text-[13px] text-paper-500">{recurso.description}</span>}
+            </span>
+            {nota && <span className={`shrink-0 text-[13px] ${nota.alerta ? 'text-warn' : 'text-paper-500'}`}>{nota.texto}</span>}
+          </span>
+        </Interruptor>
+      </div>
+      <BotaoEditarFuncao nome={recurso.label} aoEditar={aoEditar} />
     </li>
   );
 }

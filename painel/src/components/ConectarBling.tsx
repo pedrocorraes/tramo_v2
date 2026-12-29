@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Plug } from 'lucide-react';
-import { ApiError, blingAutorizar, blingConectar } from '../lib/api';
+import { ApiError, blingAutorizar, blingConectar, blingStatus } from '../lib/api';
 import { Dialogo } from './Dialogo';
 
 /**
- * Liga a tramo-admin ao Bling. Dois passos: abrir o Bling e
- * autorizar; depois colar aqui o endereço para onde o Bling devolveu a página. O código que vem nesse endereço vale
- * poucos segundos, então a conexão tem que ser concluída logo.
+ * Liga a tramo-admin ao Bling. Com o link de redirecionamento do servidor cadastrado no aplicativo, basta autorizar:
+ * a API conclui sozinha e a janela fecha. Com outro link, cola-se aqui o endereço para onde o Bling devolveu a página;
+ * o código que vem nesse endereço vale poucos segundos.
  */
 export function ConectarBling({ aoConectar, rotulo = 'Conectar ao Bling' }: { aoConectar: () => void; rotulo?: string }) {
   const [aberto, setAberto] = useState(false);
@@ -35,12 +35,33 @@ function Passos({ aoFechar, aoConectar }: { aoFechar: () => void; aoConectar: ()
   const [endereco, setEndereco] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // A hora da conexão que já existia ao abrir o Bling (null: não havia; undefined: não dá para saber).
+  const antes = useRef<string | null | undefined>(undefined);
+  const concluiu = useRef(aoConectar);
+  concluiu.current = aoConectar;
+
+  useEffect(() => {
+    if (!aberto) return;
+    const relogio = window.setInterval(() => {
+      blingStatus().then(
+        (st) => {
+          if (antes.current !== undefined && st.connected && st.connected_at !== antes.current) {
+            window.clearInterval(relogio);
+            concluiu.current();
+          }
+        },
+        () => {},
+      );
+    }, 3000);
+    return () => window.clearInterval(relogio);
+  }, [aberto]);
 
   async function abrirBling() {
     setAbrindo(true);
     setErro(null);
     try {
-      const r = await blingConectar();
+      const [r, st] = await Promise.all([blingConectar(), blingStatus().catch(() => null)]);
+      antes.current = st ? st.connected_at : undefined;
       window.open(r.url, '_blank', 'noopener');
       setAberto(true);
     } catch (e) {
@@ -78,10 +99,10 @@ function Passos({ aoFechar, aoConectar }: { aoFechar: () => void; aoConectar: ()
         </li>
         <li>
           <label htmlFor="bling-retorno" className="rotulo block">
-            2. Cole aqui o endereço da aba que abriu depois de autorizar
+            2. Só se a aba não mostrar “Bling conectado”: cole aqui o endereço dela
           </label>
           <p className="mt-2 text-sm text-paper-300">
-            Depois de autorizar, a página pode dar “não encontrada”: não tem problema. Copie o endereço inteiro da barra do navegador (tem <span className="num">code=</span> no meio) e cole aqui sem demora, porque ele vale poucos segundos.
+            Se aparecer “Bling conectado”, está pronto e esta janela fecha sozinha. Se abrir outra página, mesmo “não encontrada”, copie o endereço inteiro da barra do navegador (tem <span className="num">code=</span> no meio) e cole aqui sem demora, porque ele vale poucos segundos.
           </p>
           <textarea
             id="bling-retorno"

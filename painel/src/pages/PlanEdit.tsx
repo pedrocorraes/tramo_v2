@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
+import { Aba, Abas, useAbas, type ItemDeAba } from '../components/Abas';
 import {
   ApiError,
   createDraft,
@@ -29,7 +30,8 @@ import { ErroTela, Esqueleto } from '../components/Estados';
 import { Interruptor } from '../components/Interruptor';
 import { SelosDoPlano } from '../components/PlanoPartes';
 import { Carimbo } from '../components/editor/Carimbo';
-import { CampoPreco, LinhaFuncao, LinhaLimite } from '../components/editor/Campos';
+import { CampoPreco, LinhaLimite } from '../components/editor/Campos';
+import { FuncoesPorModulo } from '../components/editor/FuncoesPorModulo';
 import { CampoSku } from '../components/editor/CampoSku';
 import { Avisos, ListaDeMudancas } from '../components/editor/Impacto';
 import { PublicarDialogo } from '../components/editor/PublicarDialogo';
@@ -68,9 +70,10 @@ function erroDosAjustes(a: Ajustes): { nome?: string; ordem?: string; skuAnual?:
 function Secao({ id, titulo, texto, children }: { id: string; titulo: string; texto?: string; children: React.ReactNode }) {
   return (
     <section id={id} className="scroll-mt-8">
-      <h2 className="text-xl">{titulo}</h2>
-      {texto && <p className="mt-1.5 max-w-2xl text-paper-300">{texto}</p>}
-      <div className="mt-5">{children}</div>
+      {/* o nome já está na aba: o título fica só para o leitor de tela */}
+      <h2 className="sr-only">{titulo}</h2>
+      {texto && <p className="max-w-3xl text-sm text-paper-300">{texto}</p>}
+      <div className="mt-3">{children}</div>
     </section>
   );
 }
@@ -282,21 +285,32 @@ export default function PlanEdit() {
   /* ------------------------------------------------------------------------------------------------------------ */
 
   const voltar = (
-    <Link to={`/planos/${encodeURIComponent(code)}`} className="mb-8 inline-flex items-center gap-2 text-paper-300 transition-colors hover:text-paper-50">
+    <Link to={`/planos/${encodeURIComponent(code)}`} className="mb-3 inline-flex items-center gap-2 text-paper-300 transition-colors hover:text-paper-50">
       <ArrowLeft aria-hidden className="h-4 w-4" /> {plano ? `Ver ${plano.name}` : 'Voltar ao plano'}
     </Link>
   );
+
+  // cada assunto numa aba; o número ao lado diz onde há o que corrigir
+  const comRascunho = !!(rascunho && form);
+  const pacote = plano?.kind === 'pack';
+  const abas: ItemDeAba<string>[] = [
+    { id: 'ajustes', nome: 'Ajustes' },
+    ...(comRascunho
+      ? [{ id: 'preco', nome: 'Preço' }, { id: 'limites', nome: pacote ? 'O que soma' : 'Limites' }, ...(pacote ? [] : [{ id: 'funcoes', nome: 'Funções' }]), { id: 'publicar', nome: 'Publicar' }]
+      : [{ id: 'rascunho', nome: 'Rascunho' }]),
+  ];
+  const [aba, setAba] = useAbas(abas.map((x) => x.id));
 
   if (carga.error) {
     const naoExiste = carga.error instanceof ApiError && carga.error.code === 'PLAN-NOT-FOUND';
     return (
       <>
-        <Link to="/planos" className="mb-8 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
+        <Link to="/planos" className="mb-3 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
           <ArrowLeft aria-hidden className="h-4 w-4" /> Planos e pacotes
         </Link>
         {naoExiste ? (
           <div>
-            <h1 className="text-[34px] leading-tight">Este plano não existe.</h1>
+            <h1 className="text-[26px] leading-tight">Este plano não existe.</h1>
             <p className="mt-2 text-paper-300">
               O código <span className="num text-paper-100">{code}</span> não está no catálogo.
             </p>
@@ -312,8 +326,8 @@ export default function PlanEdit() {
     return (
       <div aria-busy="true" aria-label="Carregando o plano">
         <Esqueleto className="h-4 w-32" />
-        <Esqueleto className="mt-8 h-9 w-72" />
-        <Esqueleto className="mt-10 h-40 w-full" />
+        <Esqueleto className="mt-5 h-9 w-72" />
+        <Esqueleto className="mt-6 h-40 w-full" />
       </div>
     );
   }
@@ -334,9 +348,6 @@ export default function PlanEdit() {
     }
   }
 
-  const alterarFuncoes = (valor: boolean) =>
-    setForm((f) => (f ? { ...f, funcoes: Object.fromEntries(Object.keys(f.funcoes).map((k) => [k, valor])) } : f));
-
   return (
     <>
       {voltar}
@@ -346,13 +357,13 @@ export default function PlanEdit() {
           <p className="rotulo">
             Editar {ehPacote ? 'pacote' : 'plano'} <span className="num ml-2 text-[13px] font-normal normal-case tracking-normal">{plano.code}</span>
           </p>
-          <h1 className="mt-3 text-[34px] leading-tight">{plano.name}</h1>
+          <h1 className="mt-2 text-[26px] leading-tight">{plano.name}</h1>
         </div>
         <SelosDoPlano plano={plano} />
       </header>
 
-      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0 space-y-14 pb-20 lg:pb-0">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-3 pb-20 lg:pb-0">
           {erroAbrir && <Mensagem tipo="erro">{erroAbrir}</Mensagem>}
           {erroSalvar && (
             <div role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-[14px] text-bad">
@@ -362,9 +373,20 @@ export default function PlanEdit() {
             </div>
           )}
 
+          <Abas
+            rotulo="Partes do plano"
+            atual={aba}
+            aoEscolher={setAba}
+            itens={abas.map((x) => ({
+              ...x,
+              alerta: x.id === 'ajustes' ? Object.keys(errosAj).length : x.id === 'preco' ? [erros?.mensal, erros?.anual].filter(Boolean).length : x.id === 'limites' ? Object.values(erros?.limites ?? {}).filter(Boolean).length : 0,
+            }))}
+          />
+
           {/* ---- o que vale na hora ---- */}
+          <Aba ativa={aba === 'ajustes'}>
           <Secao id="ajustes" titulo="Ajustes do plano" texto="Valem na hora, sem rascunho e sem publicar.">
-            <div className="cartao p-6">
+            <div className="cartao p-5">
               <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_140px]">
                 <div>
                   <label htmlFor="aj-nome" className="rotulo">
@@ -407,18 +429,18 @@ export default function PlanEdit() {
                 </div>
               </div>
 
-              <div className="mt-6 border-t border-ink-700 pt-6">
+              <div className="mt-4 border-t border-ink-700 pt-4">
                 <p className="rotulo">Serviço no Bling (SKU)</p>
-                <p className="mt-3 max-w-xl text-sm text-paper-500">
+                <p className="mt-2 text-sm text-paper-500">
                   O código do serviço cadastrado no Bling, um por ciclo: é por ele que a nota fiscal sai. O Bling é consultado: o SKU precisa existir lá, ser um serviço e não pode ser de outro plano ou pacote. O do anual vale para qualquer número de parcelas.
                 </p>
-                <div className="mt-5 grid gap-6 lg:grid-cols-2">
+                <div className="mt-3 grid gap-4 lg:grid-cols-2">
                   <CampoSku id="aj-sku-mensal" rotulo="SKU mensal" valor={aj.skuMensal} aoMudar={(v) => setAj({ ...aj, skuMensal: v })} estado={estMensal} aoTentar={tentarMensal} apoio="ainda não informado" />
                   <CampoSku id="aj-sku-anual" rotulo="SKU anual" valor={aj.skuAnual} aoMudar={(v) => setAj({ ...aj, skuAnual: v })} estado={estAnual} aoTentar={tentarAnual} erro={errosAj.skuAnual} apoio="ainda não informado" />
                 </div>
               </div>
 
-              <div className="mt-6 space-y-5 border-t border-ink-700 pt-6">
+              <div className="mt-4 grid items-start gap-4 border-t border-ink-700 pt-4 xl:grid-cols-2">
                 <Interruptor marcado={aj.aVenda} aoMudar={(v) => setAj({ ...aj, aVenda: v })} apoio="Ligado e com versão publicada, aparece para quem vai contratar. Desligado, deixa de ser vendido, mas quem já assina continua.">
                   À venda
                 </Interruptor>
@@ -435,7 +457,7 @@ export default function PlanEdit() {
               </div>
 
               {ehPacote && (
-                <div className="mt-6 border-t border-ink-700 pt-6">
+                <div className="mt-4 border-t border-ink-700 pt-4">
                 <fieldset className="min-w-0">
                   <legend className="rotulo">Onde pode ser comprado</legend>
                   <p className="mt-3 text-sm text-paper-500">Os planos em que este pacote pode ser comprado por cima. Sem nenhum, ele não pode ser publicado.</p>
@@ -462,7 +484,7 @@ export default function PlanEdit() {
                 </div>
               )}
 
-              <div className="mt-6 flex flex-wrap items-center gap-4 border-t border-ink-700 pt-6">
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-ink-700 pt-4">
                 <button type="button" onClick={salvarAjustes} disabled={!ajSujo || salvandoAj || !!errosAj.nome || !!errosAj.ordem || !!errosAj.skuAnual || !skuPodeGravar(estMensal) || !skuPodeGravar(estAnual)} className={ajSujo ? 'botao-primario' : 'botao-discreto'}>
                   {salvandoAj ? 'Salvando…' : 'Salvar ajustes'}
                 </button>
@@ -475,23 +497,27 @@ export default function PlanEdit() {
               )}
             </div>
           </Secao>
+          </Aba>
 
           {/* ---- o rascunho ---- */}
           {rascunho && form && erros ? (
-            <fieldset disabled={salvando} className="min-w-0 space-y-14">
+            <fieldset disabled={salvando} className="min-w-0">
+              <Aba ativa={aba === 'preco'}>
               <Secao id="preco" titulo="Preço" texto="Em reais. Deixe vazio o ciclo que este plano não vende.">
                 <div className="cartao grid divide-y divide-ink-700 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
                   <CampoPreco id="preco-mensal" doBling={{ sku: plano.bling_skus.monthly?.sku, plano: plano.code }} rotulo="Mensal" valor={form.mensal} aoMudar={(v) => setForm({ ...form, mensal: v })} erro={erros.mensal} ajuda={typeof mensal === 'number' && mensal > 0 ? 'por mês' : undefined} />
                   <CampoPreco id="preco-anual" doBling={{ sku: plano.bling_skus.annual?.sku, plano: plano.code }} rotulo="Anual" valor={form.anual} aoMudar={(v) => setForm({ ...form, anual: v })} erro={erros.anual} ajuda={ajudaAnual ?? (typeof anual === 'number' && anual > 0 ? 'por ano' : undefined)} />
                 </div>
               </Secao>
+              </Aba>
 
+              <Aba ativa={aba === 'limites'}>
               <Secao
                 id="limites"
                 titulo={ehPacote ? 'O que o pacote soma' : 'Limites'}
                 texto={ehPacote ? 'É somado ao limite do plano em que o pacote for comprado. Precisa somar alguma coisa.' : 'Todos precisam de um número ou de “sem limite” antes de publicar. Zero vale: significa nenhum.'}
               >
-                <div className="cartao divide-y divide-ink-700">
+                <div className="grid gap-3 xl:grid-cols-2 [&>*]:cartao [&>*]:rounded-xl [&>*]:border [&>*]:border-ink-700 [&>*]:bg-ink-850">
                   {limites.map((l) => (
                     <LinhaLimite
                       key={l.key}
@@ -504,25 +530,17 @@ export default function PlanEdit() {
                   ))}
                 </div>
               </Secao>
+              </Aba>
 
               {!ehPacote && (
+                <Aba ativa={aba === 'funcoes'}>
                 <Secao id="funcoes" titulo="Funções" texto={`${ligadas} de ${funcoes.length} incluídas nesta versão.`}>
-                  <div className="mb-3 flex gap-2">
-                    <button type="button" onClick={() => alterarFuncoes(true)} className="botao-discreto px-3 py-1.5 text-sm">
-                      Ligar todas
-                    </button>
-                    <button type="button" onClick={() => alterarFuncoes(false)} className="botao-discreto px-3 py-1.5 text-sm">
-                      Desligar todas
-                    </button>
-                  </div>
-                  <ul className="cartao divide-y divide-ink-700/70">
-                    {funcoes.map((f) => (
-                      <LinhaFuncao key={f.key} recurso={f} ligada={!!form.funcoes[f.key]} aoMudar={(v) => setForm({ ...form, funcoes: { ...form.funcoes, [f.key]: v } })} />
-                    ))}
-                  </ul>
+                  <FuncoesPorModulo funcoes={funcoes} ligadas={form.funcoes} aoMudar={(novo) => setForm({ ...form, funcoes: novo })} />
                 </Secao>
+                </Aba>
               )}
 
+              <Aba ativa={aba === 'publicar'} className="space-y-4">
               <Secao id="nota" titulo="Anotação da versão" texto="Para que serve esta mudança? Aparece no histórico de versões e no registro da publicação. É opcional.">
                 <label htmlFor="nota-texto" className="sr-only">
                   Anotação da versão
@@ -553,8 +571,10 @@ export default function PlanEdit() {
                   <Esqueleto className="h-24 w-full" />
                 )}
               </Secao>
+              </Aba>
             </fieldset>
           ) : (
+            <Aba ativa={aba === 'rascunho'}>
             <section className="cartao border-dashed px-6 py-8">
               <h2 className="text-xl">Não há rascunho aberto</h2>
               <p className="mt-2 max-w-xl text-paper-300">
@@ -563,6 +583,7 @@ export default function PlanEdit() {
                   : 'Este plano ainda não tem versão nenhuma. Abra um rascunho para preencher preço, limites e funções.'}
               </p>
             </section>
+            </Aba>
           )}
         </div>
 

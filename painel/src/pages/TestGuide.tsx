@@ -3,6 +3,7 @@ import { billingStatus, getIntegration } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
 import { BotaoCopiar } from '../components/BotaoCopiar';
+import { Aba, Abas, useAbas } from '../components/Abas';
 
 /*
  * Roteiro dos testes de pagamento com o Mercado Pago de TESTE (homologacao). Os dados vem do que funcionou no primeiro teste
@@ -48,19 +49,29 @@ const CENARIOS: { cenario: string; como: string; esperado: string }[] = [
     esperado: 'Pago = plano + juros (ex.: R$ 801 em 12x = R$ 978,10); os juros aparecem como taxa do parcelamento; a nota sai pelo valor pago.',
   },
   { cenario: 'Cartão recusado', como: 'Qualquer cartão, titular OTHE', esperado: 'Cobrança continua em aberto.' },
-  { cenario: 'Pix', como: 'Entrar com o comprador de teste (abaixo); o Pix não aparece no teste, pague com o saldo da conta', esperado: 'Paga.' },
-  { cenario: 'Boleto', como: 'Preencher os dados do boleto (abaixo) e gerar', esperado: 'Boleto gerado; no teste não dá para pagar: cobrança continua em aberto.' },
+  { cenario: 'Pix', como: 'Entrar com o comprador de teste (aba Pix); o Pix não aparece no teste, pague com o saldo da conta', esperado: 'Paga.' },
+  { cenario: 'Boleto', como: 'Preencher os dados (aba Boleto) e gerar', esperado: 'Boleto gerado; no teste não dá para pagar: cobrança continua em aberto.' },
   { cenario: 'Cupom', como: 'Criar um cupom em Cupons e digitar o código na assinatura de teste; pagar como nos outros', esperado: 'A cobrança e o link já saem com o desconto; a nota sai pelo valor pago; o cupom mostra o uso.' },
   { cenario: 'Troca de credencial', como: 'Trocar o Access Token em Integrações', esperado: 'O link antigo some da cobrança; "Gerar link" cria um novo com a credencial atual.' },
 ];
 
-function Secao({ id, titulo, texto, children }: { id: string; titulo: string; texto?: React.ReactNode; children: React.ReactNode }) {
+const ABAS = [
+  { id: 'passos', nome: 'Passo a passo' },
+  { id: 'cartoes', nome: 'Cartões' },
+  { id: 'titular', nome: 'Nome do titular' },
+  { id: 'pix', nome: 'Pix' },
+  { id: 'boleto', nome: 'Boleto' },
+  { id: 'cenarios', nome: 'Cenários' },
+] as const;
+type IdDeAba = (typeof ABAS)[number]['id'];
+
+function Secao({ ativa, titulo, texto, children }: { ativa: boolean; titulo: string; texto?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section id={id} className="mt-12 scroll-mt-8">
-      <h2 className="text-xl">{titulo}</h2>
-      {texto && <p className="mt-1.5 max-w-3xl text-paper-300">{texto}</p>}
-      <div className="mt-5">{children}</div>
-    </section>
+    <Aba ativa={ativa} className="mt-4">
+      <h2 className="sr-only">{titulo}</h2>
+      {texto && <p className="mb-4 max-w-3xl text-paper-300">{texto}</p>}
+      {children}
+    </Aba>
   );
 }
 
@@ -74,7 +85,7 @@ function Valor({ texto, rotulo }: { texto: string; rotulo: string }) {
 }
 
 const th = 'px-4 py-3 text-left font-normal rotulo';
-const td = 'px-4 py-3 align-top';
+const td = 'px-4 py-2.5 align-top';
 
 export default function TestGuide() {
   useTitulo('Roteiro de testes');
@@ -86,12 +97,13 @@ export default function TestGuide() {
   const emailComprador = hml.test_buyer_email?.value ?? '';
   const codigoComprador = hml.test_buyer_code?.value ?? '';
   const producao = dados.data?.estado?.simulation === false;
+  const [aba, setAba] = useAbas<IdDeAba>(ABAS.map((x) => x.id));
 
   return (
     <>
       <header>
         <p className="rotulo">Cobrança</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Roteiro de testes</h1>
+        <h1 className="mt-2 text-[26px] leading-tight">Roteiro de testes</h1>
         <p className="mt-2 max-w-3xl text-paper-300">
           Como repetir, em homologação, os testes de pagamento com o Mercado Pago de teste. Nada aqui move dinheiro: os cartões, o Pix e o boleto são de
           mentira.
@@ -101,23 +113,11 @@ export default function TestGuide() {
             Este servidor é de produção: aqui não existe assinatura de teste. O roteiro vale para a homologação.
           </p>
         )}
-        <nav aria-label="Nesta página" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          {[
-            ['passos', 'Passo a passo'],
-            ['cartoes', 'Cartões'],
-            ['titular', 'Nome do titular'],
-            ['pix', 'Pix'],
-            ['boleto', 'Boleto'],
-            ['cenarios', 'Cenários'],
-          ].map(([id, nome]) => (
-            <a key={id} href={`#${id}`} className="text-tramo-300 underline-offset-4 hover:underline">
-              {nome}
-            </a>
-          ))}
-        </nav>
       </header>
 
-      <Secao id="passos" titulo="Passo a passo">
+      <Abas rotulo="Partes do roteiro" itens={[...ABAS]} atual={aba} aoEscolher={setAba} className="mt-4" />
+
+      <Secao ativa={aba === 'passos'} titulo="Passo a passo">
         <ol className="max-w-3xl list-decimal space-y-3 pl-5 text-paper-100 marker:text-paper-500">
           <li>
             Confira que o Mercado Pago está em <strong className="font-medium">homologação</strong>, com as credenciais de teste da aplicação, em{' '}
@@ -145,11 +145,11 @@ export default function TestGuide() {
             Volte à assinatura e toque em <strong className="font-medium">Conferir pagamento</strong>. Sem endereço público para os avisos do Mercado Pago, é
             assim que o Tramo fica sabendo.
           </li>
-          <li>Compare com a coluna &ldquo;No Tramo&rdquo; dos cenários abaixo.</li>
+          <li>Compare com a coluna &ldquo;No Tramo&rdquo; da aba Cenários.</li>
         </ol>
       </Secao>
 
-      <Secao id="cartoes" titulo="Cartões de teste" texto="Para todos: validade 11/30, CPF 12345678909 e o nome do titular conforme o resultado que você quer (APRO para aprovar).">
+      <Secao ativa={aba === 'cartoes'} titulo="Cartões de teste" texto="Para todos: validade 11/30, CPF 12345678909 e o nome do titular conforme o resultado que você quer (APRO para aprovar).">
         <div className="cartao overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="border-b border-ink-700">
@@ -176,7 +176,7 @@ export default function TestGuide() {
         </div>
       </Secao>
 
-      <Secao id="titular" titulo="O nome do titular decide o resultado" texto="No ambiente de teste do Mercado Pago, o que se escreve em &ldquo;Nome do titular&rdquo; define o que acontece com o pagamento.">
+      <Secao ativa={aba === 'titular'} titulo="O nome do titular decide o resultado" texto="No ambiente de teste do Mercado Pago, o que se escreve em &ldquo;Nome do titular&rdquo; define o que acontece com o pagamento.">
         <div className="cartao overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="border-b border-ink-700">
@@ -201,7 +201,7 @@ export default function TestGuide() {
         </div>
       </Secao>
 
-      <Secao id="pix" titulo="Pix" texto="No Pix o Mercado Pago pede para entrar na conta do comprador de teste (o e-mail da assinatura de teste é o dele).">
+      <Secao ativa={aba === 'pix'} titulo="Pix" texto="No Pix o Mercado Pago pede para entrar na conta do comprador de teste (o e-mail da assinatura de teste é o dele).">
         <div className="cartao max-w-3xl space-y-4 p-5 text-paper-100">
           {emailComprador ? (
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[auto_1fr]">
@@ -236,7 +236,7 @@ export default function TestGuide() {
         </div>
       </Secao>
 
-      <Secao id="boleto" titulo="Boleto" texto="O boleto pede documento e endereço do pagador. Dados de teste:">
+      <Secao ativa={aba === 'boleto'} titulo="Boleto" texto="O boleto pede documento e endereço do pagador. Dados de teste:">
         <div className="cartao max-w-3xl overflow-x-auto">
           <table className="w-full text-sm">
             <tbody className="divide-y divide-ink-700">
@@ -258,7 +258,7 @@ export default function TestGuide() {
         </p>
       </Secao>
 
-      <Secao id="cenarios" titulo="Cenários e o que esperar no Tramo" texto="Feitos com o Mercado Pago de teste em 21/12/2026, menos o do cartão recusado e o do cupom (ainda por fazer).">
+      <Secao ativa={aba === 'cenarios'} titulo="Cenários e o que esperar no Tramo" texto="Feitos com o Mercado Pago de teste em 21/12/2026, menos o do cartão recusado e o do cupom (ainda por fazer).">
         <div className="cartao overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="border-b border-ink-700">

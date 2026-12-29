@@ -63,6 +63,15 @@ type
     [MVCSwagResponses(409, 'Essa exce'#$00E7''#$00E3'o n'#$00E3'o tem o que estornar (NOT-REFUNDABLE)', TAdminErrorResponse)]
     procedure RefundException;
 
+    [MVCPath('/invoices')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Cobran'#$00E7'as', 'As cobran'#$00E7'as de todos os escrit'#$00F3'rios (as 200 de vencimento mais novo) e os totais. Filtros: ?group= (open, overdue, paid, refunded, canceled) &q= (parte do nome) &month= (AAAA-MM, pelo vencimento). Os totais seguem q e month, n'#$00E3'o o group.', 'listInvoices')]
+    [MVCSwagParam(plQuery, 'group', 'Situa'#$00E7''#$00E3'o', ptString, False)]
+    [MVCSwagParam(plQuery, 'q', 'Parte do nome do escrit'#$00F3'rio', ptString, False)]
+    [MVCSwagParam(plQuery, 'month', 'M'#$00EA's do vencimento, AAAA-MM', ptString, False)]
+    [MVCSwagResponses(200, 'data: totals, counts, items')]
+    procedure ListInvoices;
+
     [MVCPath('/invoices/($id)/reconcile')]
     [MVCHTTPMethod([httpPOST])]
     [MVCSwagSummary('Cobran'#$00E7'as', 'Confere no Mercado Pago os pagamentos de uma cobran'#$00E7'a (pela refer'#$00EA'ncia) e aplica o que encontrar, do mais antigo para o mais novo. Serve quando o aviso (webhook) n'#$00E3'o chegou, por exemplo no desenvolvimento sem endere'#$00E7'o p'#$00FA'blico. Repetir n'#$00E3'o faz mal: a aplica'#$00E7''#$00E3'o do pagamento '#$00E9' idempotente.', 'reconcileInvoice')]
@@ -187,6 +196,7 @@ uses
   System.SysUtils,
   System.JSON,
   System.DateUtils,
+  Fwk.Database,
   AdminAuthU,
   AdminBillingU,
   AdminClockU,
@@ -239,6 +249,16 @@ begin
     ',"real_now":' + JsonQuote(IsoUtcMs(RealNowUtc)) + '}';
 end;
 
+{ Os passos de uma cobranca: checkout_sent_at = quando foi ao Mercado Pago (o primeiro link); tax = a nota do pagamento.
+  A fatura e o alias i. }
+function ChargeStepsSql: string;
+begin
+  Result := '''checkout_sent_at'', (SELECT ' + SqlIso('min(k0.created_at)') + ' FROM invoice_checkouts k0 WHERE k0.invoice_id = i.id), ' +
+    '''tax'', (SELECT jsonb_build_object(''id'', t.id, ''status'', t.status, ''sent_to_city'', t.sent_to_city, ''number'', t.number, ' +
+    '''issued_at'', ' + SqlIso('t.issued_at') + ', ''city_sent_at'', ' + SqlIso('t.city_sent_at') + ', ''last_error'', t.last_error) ' +
+    'FROM tax_invoices t WHERE t.invoice_id = i.id)';
+end;
+
 { ---- assinaturas ---- }
 
 procedure TAdminSubsController.ListSubscriptions;
@@ -260,12 +280,48 @@ begin
       '''office_name'', c.name, ''plan_code'', p.code, ''plan_name'', p.name, ''plan_version'', v.number, ''cycle'', s.cycle, ' +
       '''price_cents'', s.price_cents, ''payment_method'', s.payment_method, ''period_start'', s.period_start, ' +
       '''period_end'', s.period_end, ''cancel_at_period_end'', s.cancel_at_period_end, ''past_due_since'', s.past_due_since, ' +
+      '''last_invoice'', (SELECT jsonb_build_object(''id'', i.public_id, ''status'', i.status, ''due_date'', i.due_date, ''paid_at'', ' + SqlIso('i.paid_at') + ', ' +
+      ChargeStepsSql + ') FROM invoices i WHERE i.subscription_id = s.id ORDER BY i.id DESC LIMIT 1), ' +
       '''created_at'', ' + SqlIso('s.created_at') + ') AS text) AS j ' +
       'FROM subscriptions s JOIN customers c ON c.id = s.customer_id JOIN plans p ON p.id = s.plan_id ' +
       'JOIN plan_versions v ON v.id = s.plan_version_id ' +
       'WHERE (:st = '''' OR s.status = :st2) AND (:q = '''' OR lower(c.name) LIKE ''%'' || lower(:q2) || ''%'') ' +
       'AND (:b = '''' OR s.id < CAST(NULLIF(:b2, '''') AS bigint)) ORDER BY s.id DESC LIMIT ' + IntToStr(LLimit),
       [PTxt('st', LStatus), PTxt('st2', LStatus), PTxt('q', LQuery), PTxt('q2', LQuery), PTxt('b', LBefore), PTxt('b2', LBefore)]));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminSubsController.ListInvoices;
+const
+  GROUP_SQL = '(CASE WHEN i.status = ''pending'' THEN ''open'' WHEN i.status IN (''refunded'', ''partially_refunded'', ''chargeback'') THEN ''refunded'' ELSE i.status END)';
+  FROM_SQL = ' FROM invoices i JOIN customers c ON c.id = i.customer_id WHERE (:q = '''' OR strpos(lower(c.name), lower(:q2)) > 0) ' +
+    'AND (:m = '''' OR to_char(i.due_date, ''YYYY-MM'') = :m2) ';
+var
+  LGroup, LQuery, LMonth, LTotals, LCounts, LItems: string;
+  LParams: TArray<TFwkParam>;
+begin
+  try
+    Authenticate;
+    RequireBilling;
+    LGroup := SafeFilter(Context.Request.QueryStringParam('group'), 20);
+    LQuery := CleanText(Context.Request.QueryStringParam('q'), 60);
+    LMonth := SafeFilter(Context.Request.QueryStringParam('month'), 7);
+    LParams := [PTxt('q', LQuery), PTxt('q2', LQuery), PTxt('m', LMonth), PTxt('m2', LMonth)];
+    { recebido = o que entrou menos o que foi devolvido; contestado nao conta (o dinheiro esta retido) }
+    LTotals := QueryJsonText('SELECT CAST(jsonb_build_object(''received_cents'', COALESCE(sum(i.paid_cents - i.refunded_cents) FILTER (WHERE i.paid_at IS NOT NULL AND i.status <> ''chargeback''), 0), ' +
+      '''open_cents'', COALESCE(sum(i.principal_cents) FILTER (WHERE i.status = ''pending''), 0), ' +
+      '''overdue_cents'', COALESCE(sum(i.principal_cents) FILTER (WHERE i.status = ''overdue''), 0)) AS text) AS j' + FROM_SQL, LParams);
+    LCounts := QueryJsonText('SELECT CAST(COALESCE(jsonb_object_agg(x.g, x.n), jsonb_build_object()) AS text) AS j FROM (SELECT ' + GROUP_SQL + ' AS g, count(*) AS n' +
+      FROM_SQL + 'GROUP BY 1) x', LParams);
+    LItems := QueryJsonRows('SELECT CAST(jsonb_build_object(''id'', i.public_id, ''subscription_id'', i.subscription_id, ''office_name'', c.name, ' +
+      '''plan_name'', (SELECT p.name FROM plan_versions v JOIN plans p ON p.id = v.plan_id WHERE v.id = i.plan_version_id), ''kind'', i.kind, ''status'', i.status, ' +
+      '''due_date'', i.due_date, ''principal_cents'', i.principal_cents, ''paid_cents'', i.paid_cents, ''refunded_cents'', i.refunded_cents, ' +
+      '''payment_method'', i.payment_method, ''paid_at'', ' + SqlIso('i.paid_at') + ', ' + ChargeStepsSql + ') AS text) AS j' + FROM_SQL +
+      'AND (:g = '''' OR ' + GROUP_SQL + ' = :g2) ORDER BY i.due_date DESC, i.id DESC LIMIT 200', LParams + [PTxt('g', LGroup), PTxt('g2', LGroup)]);
+    RenderDataText(200, '{"totals":' + LTotals + ',"counts":' + LCounts + ',"items":' + LItems + '}');
   except
     on E: Exception do
       RenderException(E);
@@ -299,7 +355,7 @@ begin
       '  ''fee_cents'', i.fee_cents, ''interest_cents'', i.interest_cents, ''paid_cents'', i.paid_cents, ''paid_at'', ' + SqlIso('i.paid_at') + ', ' +
       '  ''refunded_cents'', i.refunded_cents, ''mp_payment_id'', i.mp_payment_id, ''attempts'', i.attempts, ''charge_mode'', i.charge_mode, ' +
       '  ''financing_cents'', i.financing_cents, ''payment_method'', i.payment_method, ''installments'', i.installments, ' +
-      '  ''discount_cents'', i.discount_cents, ''coupon_code'', (SELECT cc.code FROM coupons cc WHERE cc.id = i.coupon_id), ' +
+      '  ''discount_cents'', i.discount_cents, ''coupon_code'', (SELECT cc.code FROM coupons cc WHERE cc.id = i.coupon_id), ' + ChargeStepsSql + ', ' +
       '  ''checkout'', (SELECT jsonb_build_object(''url'', k.checkout_url, ''amount_cents'', k.amount_cents, ''expires_at'', ' + SqlIso('k.expires_at') +
       ') FROM invoice_checkouts k WHERE k.invoice_id = i.id AND i.status IN (''pending'', ''overdue'') AND k.issuer = :iss ' +
       '  ORDER BY k.id DESC LIMIT 1)) ' +

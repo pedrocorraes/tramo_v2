@@ -181,6 +181,21 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   const resources = ok(r) ? r.json.data : [];
   check('30 recursos: 26 funcoes e 4 limites', resources.length >= 30 && resources.filter((x) => x.kind === 'feature').length >= 26 && resources.filter((x) => x.kind === 'limit').length >= 4, resources.length);
   check('os limites: usuarios, convidados (cliente e construtor) e armazenamento', ['max_users', 'max_guests_client', 'max_guests_builder', 'storage_gb'].every((k) => (byKey(resources, k) || {}).kind === 'limit'));
+  const dre = byKey(resources, 'finance_dre');
+  r = await call('PATCH', '/resources/finance_dre', { label: 'DRE (bateria)' });
+  check('mudar so o nome de uma funcao: a descricao fica', ok(r) && r.json.data.label === 'DRE (bateria)' && r.json.data.description === dre.description, r.json);
+  r = await call('PATCH', '/resources/finance_dre', { label: ' ' });
+  check('nome de funcao vazio: 422 VAL-RESOURCE', r.status === 422 && r.json.code === 'VAL-RESOURCE', r.json);
+  const ciclo = byKey(resources, 'project_lifecycle');
+  check('as 19 que estao em todos os planos vem como fixed, com texto', resources.filter((x) => x.kind === 'fixed' && x.label && x.description).length === 19 && !!ciclo, ciclo);
+  r = await call('PATCH', '/resources/project_lifecycle', { description: 'Texto (bateria)' });
+  check('mudar o texto de uma fixa: o nome e o kind ficam', ok(r) && r.json.data.description === 'Texto (bateria)' && r.json.data.label === ciclo.label && r.json.data.kind === 'fixed', r.json);
+  r = await call('PATCH', '/resources/project_lifecycle', { description: ciclo.description });
+  check('o texto da fixa volta', ok(r) && r.json.data.description === ciclo.description, r.json);
+  r = await call('PATCH', '/resources/max_users', { label: 'x' });
+  check('limite nao tem o texto editado: 404 RESOURCE-NOT-FOUND', r.status === 404 && r.json.code === 'RESOURCE-NOT-FOUND', r.json);
+  r = await call('PATCH', '/resources/finance_dre', { label: dre.label, description: dre.description });
+  check('os textos da funcao voltam', ok(r) && r.json.data.label === dre.label, r.json);
   r = await call('GET', '/plans');
   const plans0 = ok(r) ? r.json.data : [];
   check('os cinco da carga inicial existem: basic, pro, premium e os dois pacotes', ['basic', 'pro', 'premium', 'pacote-usuarios-pro', 'pacote-usuarios-premium'].every((c) => plans0.some((p) => p.code === c)), plans0.map((p) => p.code));
@@ -331,6 +346,7 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   section('rascunho do plano novo: o que falta para publicar');
   r = await call('GET', `/plans/${L}/draft`);
   let draft = ok(r) ? r.json.data : null;
+  check('o que esta em todos os planos nao entra na versao do plano', draft && !draft.resources.some((x) => x.kind === 'fixed' || x.key === 'project_lifecycle'));
   check('o rascunho 1 traz todos os recursos; funcoes desligadas; limites sem definir', draft && draft.number === 1 && draft.status === 'draft' && draft.resources.length >= 30 &&
     draft.resources.filter((x) => x.kind === 'feature').every((x) => x.enabled === false) && draft.resources.filter((x) => x.kind === 'limit').every((x) => x.defined === false), draft && draft.status);
   check('sem precos ainda', draft && draft.prices.monthly === null && draft.prices.annual === null, draft && draft.prices);
@@ -387,7 +403,7 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   // o aviso e a politica "padrao" vem das configuracoes
   r = await call('GET', '/settings');
   const settings0 = ok(r) ? r.json.data : [];
-  check('13 parametros de cobranca', settings0.length === 13 && ['notice_days_default', 'reminder_days', 'keep_existing_default', 'late_fee_bps', 'late_interest_monthly_bps', 'annual_cancel_fee_bps', 'first_purchase_refund_days', 'renewal_charge_days_before', 'prorata_min_cents', 'checkout_expire_days', 'rescission_days_late', 'export_days', 'tax_cancel_window_days'].every((k) => byKey(settings0, k)), settings0.map((s) => s.key));
+  check('14 parametros de cobranca', settings0.length === 14 && ['notice_days_default', 'reminder_days', 'keep_existing_default', 'late_fee_bps', 'late_interest_monthly_bps', 'annual_cancel_fee_bps', 'first_purchase_refund_days', 'renewal_charge_days_before', 'prorata_min_cents', 'checkout_expire_days', 'rescission_days_late', 'export_days', 'tax_cancel_window_days', 'reconcile_hours'].every((k) => byKey(settings0, k)), settings0.map((s) => s.key));
   const restoreBody = (keys) => Object.fromEntries(keys.map((k) => { const s = byKey(settings0, k); return [k, s.is_default ? null : s.value]; }));
   r = await call('PATCH', '/settings', { notice_days_default: 20 });
   check('mudar o aviso padrao para 20', ok(r) && byKey(r.json.data, 'notice_days_default').value === 20 && byKey(r.json.data, 'notice_days_default').is_default === false, r.json);
@@ -833,7 +849,7 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   const sw = r.json;
   check('swagger.json: 200, Swagger 2.0, titulo e versao', r.status === 200 && sw && sw.swagger === '2.0' && sw.info.title === 'Tramo Admin API' && !!sw.info.version, r.status);
   const esperadas = ['GET /admin-api/health', 'POST /admin-api/v1/auth/login', 'POST /admin-api/v1/auth/logout', 'GET /admin-api/v1/auth/me', 'POST /admin-api/v1/auth/password',
-    'GET /admin-api/v1/resources', 'GET /admin-api/v1/plans', 'POST /admin-api/v1/plans', 'GET /admin-api/v1/plans/{code}', 'PATCH /admin-api/v1/plans/{code}', 'PUT /admin-api/v1/plans/{code}/targets',
+    'GET /admin-api/v1/resources', 'PATCH /admin-api/v1/resources/{key}', 'GET /admin-api/v1/plans', 'POST /admin-api/v1/plans', 'GET /admin-api/v1/plans/{code}', 'PATCH /admin-api/v1/plans/{code}', 'PUT /admin-api/v1/plans/{code}/targets',
     'GET /admin-api/v1/plans/{code}/versions', 'GET /admin-api/v1/plans/{code}/versions/{number}', 'GET /admin-api/v1/plans/{code}/draft', 'POST /admin-api/v1/plans/{code}/draft',
     'PATCH /admin-api/v1/plans/{code}/draft', 'DELETE /admin-api/v1/plans/{code}/draft', 'GET /admin-api/v1/plans/{code}/draft/impact', 'POST /admin-api/v1/plans/{code}/draft/publish',
     'GET /admin-api/v1/publications', 'GET /admin-api/v1/installment-rules', 'POST /admin-api/v1/installment-rules', 'GET /admin-api/v1/settings', 'PATCH /admin-api/v1/settings',

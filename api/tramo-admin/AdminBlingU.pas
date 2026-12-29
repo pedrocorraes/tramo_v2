@@ -566,6 +566,8 @@ type
     function FindByReference(const AReference: string; out ANote: TTaxNote): Boolean;
     function Emit(const AReq: TTaxRequest): TTaxNote;
     procedure CancelNote(const ANoteId: string);
+    function ReadNote(const ANoteId: string; out ANote: TTaxNote): Boolean;
+    procedure SendNote(const ANoteId: string; const AAmountCents: Int64);
   end;
 
 var
@@ -691,7 +693,7 @@ begin
 end;
 
 { Le a nota no Bling (numero e links). False se o Bling nao a conhece. }
-function ReadNote(const AId: string; out ANote: TTaxNote): Boolean;
+function ReadBlingNote(const AId: string; out ANote: TTaxNote): Boolean;
 var
   LBody: string;
   LStatus: Integer;
@@ -719,6 +721,17 @@ begin
     ANote.XmlUrl := JStr(TJSONObject(LData), 'linkXML', JStr(TJSONObject(LData), 'xml'));
     ANote.IssuedAt := RealNowUtc;
     ANote.Held := IntegrationValue('nfse', 'send_to_city') <> 'sim';
+    { situacao: 0 pendente, 1 emitida, 2 disponivel para consulta, 3 cancelada (documentacao do Bling; falta conferir com
+      uma nota de verdade). Se vier outra coisa, State fica vazio e ninguem muda nada por conta disso. }
+    ANote.State := '';
+    if TJSONObject(LData).GetValue('situacao') is TJSONNumber then
+      case StrToIntDef(TJSONObject(LData).GetValue('situacao').Value, -1) of
+        0: ANote.State := 'pending';
+        1, 2: ANote.State := 'sent';
+        3: ANote.State := 'canceled';
+      end;
+    if ANote.State = 'sent' then
+      ANote.Held := False;
     Result := True;
   finally
     LVal.Free;
@@ -734,26 +747,49 @@ begin
   Result := False;
   if Trim(LId) = '' then
     Exit;
-  Result := ReadNote(LId, ANote) and (ANote.Number <> '');
+  Result := ReadBlingNote(LId, ANote) and (ANote.Number <> '');
+end;
+
+{ trava do ambiente: em homologacao so ate o valor maximo (padrao R$ 5,00); em producao, so se houver maximo }
+procedure CheckMaxValue(const AAmountCents: Int64);
+var
+  LMax: string;
+  LMaxCents: Int64;
+begin
+  LMax := IntegrationValue('nfse', 'max_cents');
+  if (LMax = '') and (IntegrationEnv('nfse') = ENV_HML) then
+    LMax := '500';
+  LMaxCents := StrToInt64Def(LMax, 0);
+  if (LMax <> '') and (AAmountCents > LMaxCents) then
+    raise ETaxBlocked.Create(Format(Pt('Nota n\u00E3o emitida: R$ %s passa do m\u00E1ximo deste ambiente (R$ %s).'),
+      [FormatFloat('0.00', AAmountCents / 100), FormatFloat('0.00', LMaxCents / 100)]));
+end;
+
+function TBlingTaxGateway.ReadNote(const ANoteId: string; out ANote: TTaxNote): Boolean;
+begin
+  Result := ReadBlingNote(ANoteId, ANote);
+end;
+
+procedure TBlingTaxGateway.SendNote(const ANoteId: string; const AAmountCents: Int64);
+var
+  LResp: string;
+  LStatus: Integer;
+begin
+  CheckMaxValue(AAmountCents);
+  LResp := NfseCall('POST', '/nfse/' + TNetEncoding.URL.Encode(ANoteId) + '/enviar', '{}', LStatus);
+  if (LStatus < 200) or (LStatus > 299) then
+    raise EProviderError.Create(BlingError(LResp, LStatus));
 end;
 
 function TBlingTaxGateway.Emit(const AReq: TTaxRequest): TTaxNote;
 var
-  LMax, LId, LText: string;
-  LMaxCents: Int64;
+  LId, LText: string;
   LBody: TJSONObject;
   LResp: string;
   LStatus: Integer;
   LVal, LData: TJSONValue;
 begin
-  { trava do ambiente: em homologacao so ate o valor maximo (padrao R$ 5,00); em producao, so se houver maximo }
-  LMax := IntegrationValue('nfse', 'max_cents');
-  if (LMax = '') and (IntegrationEnv('nfse') = ENV_HML) then
-    LMax := '500';
-  LMaxCents := StrToInt64Def(LMax, 0);
-  if (LMax <> '') and (AReq.AmountCents > LMaxCents) then
-    raise ETaxBlocked.Create(Format(Pt('Nota n\u00E3o emitida: R$ %s passa do m\u00E1ximo deste ambiente (R$ %s).'),
-      [FormatFloat('0.00', AReq.AmountCents / 100), FormatFloat('0.00', LMaxCents / 100)]));
+  CheckMaxValue(AReq.AmountCents);
   if IntegrationValue('nfse', 'service_code') = '' then
     raise ETaxBlocked.Create(Pt('Nota n\u00E3o emitida: falta o c\u00F3digo do servi\u00E7o na integra\u00E7\u00E3o Nota fiscal.'));
   { ja criada antes (a resposta da prefeitura se perdeu)? }
@@ -791,7 +827,7 @@ begin
     if (LStatus < 200) or (LStatus > 299) then
       raise EProviderError.Create(BlingError(LResp, LStatus));
   end;
-  if not ReadNote(LId, Result) then
+  if not ReadBlingNote(LId, Result) then
     raise EProviderError.Create(Pt('A nota sumiu do Bling depois de criada; confira no Bling.'));
   if (Result.Number = '') and (IntegrationValue('nfse', 'send_to_city') = 'sim') then
     raise EProviderError.Create(Pt('A nota foi enviada \u00E0 prefeitura e ainda n\u00E3o tem n\u00FAmero; o sistema confere de novo mais tarde.'));

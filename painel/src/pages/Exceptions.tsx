@@ -9,6 +9,7 @@ import { useTitulo } from '../lib/titulo';
 import { Chip } from '../components/Chip';
 import { Dialogo } from '../components/Dialogo';
 import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
+import { Paginador, usePaginas } from '../components/Paginas';
 
 type Filtro = 'open' | 'resolved' | 'all';
 const FILTROS: Array<{ valor: Filtro; texto: string }> = [
@@ -137,7 +138,7 @@ function Cartao({ p, aoMudar }: { p: Pendencia; aoMudar: () => void }) {
   const valor = valorDe(p);
   const aberta = p.status === 'open';
   return (
-    <li className="p-5 sm:p-6">
+    <li className="px-5 py-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium text-paper-50">{info.titulo}</p>
@@ -148,10 +149,20 @@ function Cartao({ p, aoMudar }: { p: Pendencia; aoMudar: () => void }) {
         <div className="flex items-center gap-4">
           {valor != null && <span className="num text-lg text-paper-50">{reais(valor)}</span>}
           <Chip tom={aberta ? 'aviso' : 'mudo'}>{aberta ? 'Aberta' : 'Resolvida'}</Chip>
+          {aberta && info.estorna && (
+            <button type="button" onClick={() => setAcao('estornar')} className="botao-primario px-3 py-1.5 text-sm">
+              <Undo2 aria-hidden className="h-4 w-4" /> {p.kind === 'refund_failed' ? 'Tentar o estorno de novo' : 'Estornar'}
+            </button>
+          )}
+          {aberta && (
+            <button type="button" onClick={() => setAcao('resolver')} className="botao-discreto px-3 py-1.5 text-sm">
+              <CheckCheck aria-hidden className="h-4 w-4" /> Resolver
+            </button>
+          )}
         </div>
       </div>
-      {info.explica && <p className="mt-3 max-w-3xl text-paper-300">{info.explica}</p>}
-      <p className="mt-2 text-sm text-paper-500">
+      {info.explica && <p className="mt-1 text-sm text-paper-300">{info.explica}</p>}
+      <p className="mt-1 text-sm text-paper-500">
         {p.subscription_id ? (
           <Link to={`/assinaturas/${p.subscription_id}`} className="text-tramo-300 underline-offset-4 hover:underline">
             Ver a assinatura {p.subscription_id}
@@ -164,22 +175,10 @@ function Cartao({ p, aoMudar }: { p: Pendencia; aoMudar: () => void }) {
         ) : null}
       </p>
       {!aberta && (
-        <p className="mt-3 text-sm text-paper-300">
+        <p className="mt-1 text-sm text-paper-300">
           Resolvida por {p.resolved_by ?? '—'} em {dataHora(p.resolved_at)}
           {p.resolution ? `: ${p.resolution}` : '.'}
         </p>
-      )}
-      {aberta && (
-        <div className="mt-4 flex flex-wrap gap-3">
-          {info.estorna && (
-            <button type="button" onClick={() => setAcao('estornar')} className="botao-primario">
-              <Undo2 aria-hidden className="h-4 w-4" /> {p.kind === 'refund_failed' ? 'Tentar o estorno de novo' : 'Estornar'}
-            </button>
-          )}
-          <button type="button" onClick={() => setAcao('resolver')} className="botao-discreto">
-            <CheckCheck aria-hidden className="h-4 w-4" /> Resolver
-          </button>
-        </div>
       )}
       <Dialogo aberto={acao === 'resolver'} aoFechar={() => setAcao(null)} titulo="Resolver a pendência">
         <Resolver p={p} aoFechar={() => setAcao(null)} aoMudar={aoMudar} />
@@ -192,22 +191,23 @@ function Cartao({ p, aoMudar }: { p: Pendencia; aoMudar: () => void }) {
 }
 
 export default function Exceptions() {
-  useTitulo('Financeiro');
+  useTitulo('Pendências financeiras');
   const [filtro, setFiltro] = useState<Filtro>('open');
   const lista = useAsync((s) => listExceptions(filtro, s), `pendencias:${filtro}`);
   const itens = lista.data;
+  const paginas = usePaginas('financeiro', itens ?? [], 4, filtro);
 
   return (
     <>
       <header>
         <p className="rotulo">Cobrança</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Financeiro</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">
+        <h1 className="mt-2 text-[26px] leading-tight">Pendências financeiras</h1>
+        <p className="mt-1 max-w-3xl text-paper-300">
           O que a cobrança não resolve sozinha e pede uma pessoa: pagamento em duplicidade, valor diferente, estorno que falhou, nota que não saiu.
         </p>
       </header>
 
-      <div role="tablist" aria-label="Situação" className="mt-6 inline-flex rounded-lg border border-ink-700 p-1">
+      <div role="tablist" aria-label="Situação" className="mt-4 inline-flex rounded-lg border border-ink-700 p-1">
         {FILTROS.map((f) => (
           <button
             key={f.valor}
@@ -222,7 +222,7 @@ export default function Exceptions() {
         ))}
       </div>
 
-      <div className="mt-8">
+      <div className="mt-4">
         {lista.loading && !itens ? (
           <div aria-busy="true" aria-label="Carregando as pendências" className="space-y-3">
             {[0, 1].map((n) => (
@@ -237,11 +237,14 @@ export default function Exceptions() {
           </Vazio>
         ) : (
           itens && (
+            <>
             <ul className="cartao divide-y divide-ink-700">
-              {itens.map((p) => (
+              {paginas.visiveis.map((p) => (
                 <Cartao key={p.id} p={p} aoMudar={lista.recarregar} />
               ))}
             </ul>
+            <Paginador p={paginas} />
+            </>
           )
         )}
       </div>

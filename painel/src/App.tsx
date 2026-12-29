@@ -18,6 +18,8 @@ const TestGuide = lazy(() => import('./pages/TestGuide'));
 const Coupons = lazy(() => import('./pages/Coupons'));
 const Users = lazy(() => import('./pages/Users'));
 const CouponDetail = lazy(() => import('./pages/CouponDetail'));
+const Cobrancas = lazy(() => import('./pages/Cobrancas'));
+const Notas = lazy(() => import('./pages/Notas'));
 const Exceptions = lazy(() => import('./pages/Exceptions'));
 const Integrations = lazy(() => import('./pages/Integrations'));
 const IntegrationDetail = lazy(() => import('./pages/IntegrationDetail'));
@@ -72,9 +74,12 @@ const roteador = createBrowserRouter([
           { path: '/cupons', element: <Coupons /> },
           { path: '/usuarios', element: <Users /> },
           { path: '/cupons/:id', element: <CouponDetail /> },
-          { path: '/financeiro', element: <Exceptions /> },
-          // endereço antigo (antes de 21/12/2026 a tela se chamava Pendências)
-          { path: '/pendencias', element: <Navigate to="/financeiro" replace /> },
+          { path: '/notas', element: <Notas /> },
+          { path: '/cobrancas', element: <Cobrancas /> },
+          { path: '/pendencias-financeiras', element: <Exceptions /> },
+          // endereços antigos da mesma tela
+          { path: '/pendencias', element: <Navigate to="/pendencias-financeiras" replace /> },
+          { path: '/financeiro', element: <Navigate to="/pendencias-financeiras" replace /> },
           { path: '/integracoes', element: <Integrations /> },
           { path: '/integracoes/:provider', element: <IntegrationDetail /> },
           { path: '/emails', element: <EmailTemplates /> },

@@ -27,8 +27,8 @@ export default function Coupons() {
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
         <div>
           <p className="rotulo">Cobrança</p>
-          <h1 className="mt-3 text-[34px] leading-tight">Cupons</h1>
-          <p className="mt-2 max-w-2xl text-paper-300">
+          <h1 className="mt-2 text-[26px] leading-tight">Cupons</h1>
+          <p className="mt-1 max-w-3xl text-paper-300">
             Códigos de desconto que o Sócio digita ao contratar. O Tramo aplica o desconto antes de gerar a cobrança: o Mercado Pago já recebe o valor com
             desconto, e a nota sai pelo valor pago.
           </p>
@@ -38,7 +38,7 @@ export default function Coupons() {
         </button>
       </header>
 
-      <div className="mt-8">
+      <div className="mt-5">
         {lista.loading && !cupons ? (
           <div aria-busy="true" aria-label="Carregando os cupons" className="space-y-3">
             {[0, 1, 2].map((n) => (

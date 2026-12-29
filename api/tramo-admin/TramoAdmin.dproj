@@ -90,6 +90,9 @@
         <DCCReference Include="AdminEmailControllerU.pas"/>
         <DCCReference Include="AdminCouponU.pas"/>
         <DCCReference Include="AdminCouponControllerU.pas"/>
+        <DCCReference Include="AdminTaxU.pas"/>
+        <DCCReference Include="AdminTransferControllerU.pas"/>
+        <DCCReference Include="AdminTaxControllerU.pas"/>
         <DCCReference Include="AdminUsersControllerU.pas"/>
         <DCCReference Include="AdminNotifyU.pas"/>
         <DCCReference Include="AdminLicenseU.pas"/>

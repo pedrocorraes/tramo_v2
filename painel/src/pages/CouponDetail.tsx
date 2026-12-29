@@ -52,7 +52,7 @@ export default function CouponDetail() {
       <header className="mt-4">
         <p className="rotulo">Cupom</p>
         <div className="mt-3 flex flex-wrap items-center gap-4">
-          <h1 className="num text-[34px] leading-tight">{c.code}</h1>
+          <h1 className="num text-[26px] leading-tight">{c.code}</h1>
           <Chip tom={s.tom}>{s.texto}</Chip>
         </div>
         <p className="mt-2 max-w-2xl text-lg text-paper-100">{regraDoCupom(c)}.</p>
@@ -62,7 +62,7 @@ export default function CouponDetail() {
         </p>
       </header>
 
-      <dl className="mt-8 grid gap-4 sm:grid-cols-3">
+      <dl className="mt-5 grid gap-4 sm:grid-cols-3">
         {[
           ['Usos', `${c.redemptions}${c.max_redemptions ? ` de ${c.max_redemptions}` : ''}`],
           ['Usos já pagos', String(c.paid_redemptions)],
@@ -77,7 +77,7 @@ export default function CouponDetail() {
 
       <Edicao c={c} planos={base.data.planos} aoGravar={setCupom} />
 
-      <section className="mt-12">
+      <section className="mt-6">
         <h2 className="text-xl">Quem usou</h2>
         <p className="mt-1.5 max-w-2xl text-paper-300">
           Um uso por escritório. Contratação que nunca foi paga (trocada por outra ou vencida) devolve o uso.
@@ -156,7 +156,7 @@ function Edicao({ c, planos, aoGravar }: { c: Cupom; planos: Parameters<typeof C
   }
 
   return (
-    <section className="mt-12">
+    <section className="mt-6">
       <h2 className="text-xl">Onde e até quando vale</h2>
       <p className="mt-1.5 max-w-2xl text-paper-300">
         O código, o desconto e a duração não mudam: quem já usou tem essa regra. Para outra regra, crie outro cupom e desative este. Desativar ou vencer

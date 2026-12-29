@@ -2,7 +2,8 @@ import React from 'react';
 import { Lock, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useUserRole } from '../../hooks/useUserRole';
-import { FeatureKey, FEATURE_LABELS, PLAN_LABELS, minPlanFor } from '../../config/plans.ts';
+import { usePlan } from '../../contexts/PlanContext.tsx';
+import { FeatureKey } from '../../config/plans.ts';
 
 // Item 276.1 (Parte E, E3 / Q-E.3 / I-3) — o cadeado: "Disponível no plano Pro/Premium" + "Conhecer os planos".
 // Só owner, admin e manager veem (a mesma mensagem para os três); team, member e convidados não veem nada.
@@ -23,11 +24,12 @@ interface UpgradeNoticeProps {
 const UpgradeNotice: React.FC<UpgradeNoticeProps> = ({ feature, variant = 'inline', className = '', label }) => {
   const role = useUserRole();
   const navigate = useNavigate();
+  const { featureText, planWith } = usePlan();
   if (!canSeeUpgradeNotice(role)) return null;
 
-  const plan = PLAN_LABELS[minPlanFor(feature)];
-  const name = label ?? FEATURE_LABELS[feature];
-  const available = `Disponível no plano ${plan}`;
+  const plan = planWith(feature);
+  const name = label ?? featureText(feature).label;
+  const available = plan ? `Disponível no plano ${plan}` : 'Não incluída no seu plano';
   const goPlans = (e?: React.MouseEvent) => { e?.preventDefault(); e?.stopPropagation(); navigate('/planos'); };
 
   if (variant === 'chip') {
@@ -35,7 +37,7 @@ const UpgradeNotice: React.FC<UpgradeNoticeProps> = ({ feature, variant = 'inlin
       <button
         type="button"
         onClick={goPlans}
-        title={`${name || FEATURE_LABELS[feature]} — ${available}. Clique para conhecer os planos.`}
+        title={`${name || featureText(feature).label} — ${available}. Clique para conhecer os planos.`}
         className={`px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-1.5 text-gray-400 hover:text-gray-600 ${className}`}
       >
         <Lock size={14} className="flex-shrink-0" />

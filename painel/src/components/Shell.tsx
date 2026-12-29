@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { FileClock, HardDrive, KeyRound, Layers, ListChecks, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
+import { Banknote, FileText, HardDrive, KeyRound, Layers, ListChecks, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { Dialogo } from './Dialogo';
 import { Logo, Simbolo } from './Logo';
@@ -14,7 +14,7 @@ interface Item {
   para?: string;
 }
 
-// O menu já mostra o painel inteiro que a API permite, para quem usa saber o que vem. Só "Faturas" (soltas, fora da assinatura) ainda não existe.
+// O menu já mostra o painel inteiro que a API permite, para quem usa saber o que vem.
 const GRUPOS: { grupo: string; itens: Item[] }[] = [
   { grupo: 'Começar', itens: [{ nome: 'Assistente de configuração', icone: ListChecks, para: '/assistente' }] },
   { grupo: 'Catálogo', itens: [{ nome: 'Planos e pacotes', icone: Layers, para: '/planos' }] },
@@ -23,8 +23,9 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
     itens: [
       { nome: 'Assinaturas', icone: Receipt, para: '/assinaturas' },
       { nome: 'Cupons', icone: TicketPercent, para: '/cupons' },
-      { nome: 'Faturas', icone: FileClock },
-      { nome: 'Financeiro', icone: TriangleAlert, para: '/financeiro' },
+      { nome: 'Cobranças', icone: Banknote, para: '/cobrancas' },
+      { nome: 'Notas fiscais', icone: FileText, para: '/notas' },
+      { nome: 'Pendências financeiras', icone: TriangleAlert, para: '/pendencias-financeiras' },
     ],
   },
   {
@@ -40,6 +41,45 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
   },
 ];
 
+/** Um item do menu. No trilho fechado só o ícone aparece; o nome continua lá para o leitor de tela. */
+function Linha({ i, trilho, soIcone, aoEscolher }: { i: Item; trilho?: boolean; soIcone?: boolean; aoEscolher?: () => void }) {
+  const Icone = i.icone;
+  const altura = trilho ? 'h-[38px] text-[14px]' : 'py-2.5';
+  const nome = <span className={soIcone ? 'sr-only' : 'font-medium'}>{i.nome}</span>;
+  if (!i.para) {
+    return (
+      <span aria-disabled="true" title={soIcone ? `${i.nome} (em breve)` : undefined} className={`flex items-center gap-3 overflow-hidden whitespace-nowrap rounded-lg px-3 text-paper-500 ${altura}`}>
+        <Icone aria-hidden className="h-[18px] w-[18px] shrink-0 text-ink-600" />
+        {nome}
+        <span hidden={soIcone} className="ml-auto rounded border border-ink-700 px-1.5 py-1 font-label text-[11px] font-semibold uppercase leading-none tracking-[0.1em] text-paper-500">
+          em breve
+        </span>
+      </span>
+    );
+  }
+  return (
+    <NavLink
+      to={i.para}
+      onClick={aoEscolher}
+      title={soIcone ? i.nome : undefined}
+      className={({ isActive }) =>
+        `group flex items-center gap-3 overflow-hidden whitespace-nowrap rounded-lg px-3 transition-colors ${altura} ${
+          // a marca do item atual: a linha de chamada da cota, na borda do item
+          isActive ? 'bg-ink-800 text-paper-50 shadow-[inset_2px_0_0_rgb(var(--tramo-400))]' : 'text-paper-300 hover:bg-ink-850 hover:text-paper-50'
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icone aria-hidden className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-tramo-400' : 'text-paper-500 group-hover:text-paper-300'}`} />
+          {nome}
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+/** O menu do celular: a lista inteira, com o nome de cada grupo. */
 function Menu_({ aoEscolher }: { aoEscolher?: () => void }) {
   return (
     <nav aria-label="Seções do painel" className="space-y-7">
@@ -47,41 +87,11 @@ function Menu_({ aoEscolher }: { aoEscolher?: () => void }) {
         <div key={g.grupo}>
           <p className="rotulo px-3">{g.grupo}</p>
           <ul className="mt-2.5 space-y-0.5">
-            {g.itens.map((i) => {
-              const Icone = i.icone;
-              return (
+            {g.itens.map((i) => (
               <li key={i.nome}>
-                {i.para ? (
-                  <NavLink
-                    to={i.para}
-                    onClick={aoEscolher}
-                    className={({ isActive }) =>
-                      `group relative flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors ${
-                        isActive ? 'bg-ink-800 text-paper-50' : 'text-paper-300 hover:bg-ink-850 hover:text-paper-50'
-                      }`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {/* a marca do item atual: a linha de chamada da cota, na borda do menu */}
-                        <span aria-hidden className={`absolute -left-4 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-tramo-400 transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`} />
-                        <Icone aria-hidden className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-tramo-400' : 'text-paper-500 group-hover:text-paper-300'}`} />
-                        <span className="font-medium">{i.nome}</span>
-                      </>
-                    )}
-                  </NavLink>
-                ) : (
-                  <span aria-disabled="true" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-paper-500">
-                    <Icone aria-hidden className="h-[18px] w-[18px] shrink-0 text-ink-600" />
-                    <span className="font-medium">{i.nome}</span>
-                    <span className="ml-auto rounded border border-ink-700 px-1.5 py-1 font-label text-[11px] font-semibold uppercase leading-none tracking-[0.1em] text-paper-500">
-                      em breve
-                    </span>
-                  </span>
-                )}
+                <Linha i={i} aoEscolher={aoEscolher} />
               </li>
-              );
-            })}
+            ))}
           </ul>
         </div>
       ))}
@@ -89,7 +99,8 @@ function Menu_({ aoEscolher }: { aoEscolher?: () => void }) {
   );
 }
 
-function Pessoa() {
+/** Quem está logado. No trilho fechado só as iniciais; aberto, os botões viram ícones e a versão continua à vista. */
+function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
   const { usuario, sair } = useAuth();
   const [trocar, setTrocar] = useState(false);
   const [trocou, setTrocou] = useState(false);
@@ -100,28 +111,46 @@ function Pessoa() {
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join('');
+  const trocarSenha = () => { setTrocou(false); setTrocar(true); };
+  const icone = 'grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-ink-600 text-paper-100 transition-colors hover:border-paper-500 hover:bg-ink-800';
+  const fechado = trilho === 'fechado';
   return (
-    <div className="border-t border-ink-700 p-4">
-      <div className="flex items-center gap-3 px-1">
-        <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-700 font-label text-[15px] font-semibold tracking-wide text-paper-50">
+    <div className="overflow-hidden border-t border-ink-700 p-4">
+      <div className={`flex items-center gap-3 ${trilho ? '' : 'px-1'}`}>
+        <span aria-hidden title={fechado ? usuario.nome : undefined} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-700 font-label text-[15px] font-semibold tracking-wide text-paper-50">
           {iniciais || '?'}
         </span>
-        <div className="min-w-0">
+        <div className={fechado ? 'sr-only' : 'min-w-0 flex-1'}>
           <p className="truncate font-medium text-paper-50">{usuario.nome}</p>
           <p className="num truncate text-xs text-paper-500">{usuario.username}</p>
         </div>
+        {trilho === 'aberto' && (
+          <>
+            <button type="button" onClick={trocarSenha} title="Trocar senha" aria-label="Trocar senha" className={icone}>
+              <KeyRound aria-hidden className="h-4 w-4" />
+            </button>
+            <button type="button" onClick={() => void sair()} title="Sair" aria-label="Sair" className={icone}>
+              <LogOut aria-hidden className="h-4 w-4" />
+            </button>
+          </>
+        )}
       </div>
-      <div className="mt-3 space-y-2">
-        <button type="button" onClick={() => { setTrocou(false); setTrocar(true); }} className="botao-discreto w-full">
-          <KeyRound aria-hidden className="h-4 w-4" />
-          Trocar senha
-        </button>
-        <button type="button" onClick={() => void sair()} className="botao-discreto w-full">
-          <LogOut aria-hidden className="h-4 w-4" />
-          Sair
-        </button>
+      {!trilho && (
+        <div className="mt-3 space-y-2">
+          <button type="button" onClick={trocarSenha} className="botao-discreto w-full">
+            <KeyRound aria-hidden className="h-4 w-4" />
+            Trocar senha
+          </button>
+          <button type="button" onClick={() => void sair()} className="botao-discreto w-full">
+            <LogOut aria-hidden className="h-4 w-4" />
+            Sair
+          </button>
+        </div>
+      )}
+      {/* sempre montada, só escondida: senão a versão seria perguntada ao servidor a cada vez que o menu abre */}
+      <div hidden={fechado} className="mt-3 whitespace-nowrap px-1">
+        <Versao />
       </div>
-      <Versao className="mt-3 px-1" />
       <Dialogo aberto={trocar} aoFechar={() => setTrocar(false)} titulo="Trocar a sua senha">
         {trocou ? (
           <div className="space-y-4">
@@ -140,6 +169,39 @@ function Pessoa() {
   );
 }
 
+/**
+ * A barra lateral do computador: um trilho estreito de ícones que abre, por cima da tela, quando o mouse ou o teclado
+ * chegam nele. Cabe inteira na altura de um notebook, sem barra de rolagem própria.
+ */
+function Trilho() {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <div className="hidden lg:block">
+      <aside
+        onMouseEnter={() => setAberto(true)}
+        onMouseLeave={() => setAberto(false)}
+        onFocus={() => setAberto(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setAberto(false)}
+        className={`fixed bottom-0 left-0 top-[var(--faixa)] z-30 flex flex-col border-r border-ink-700 bg-ink-900 transition-[width] duration-200 ${aberto ? 'w-64 shadow-2xl' : 'w-[68px]'}`}
+      >
+        <div className="flex h-14 shrink-0 items-center overflow-hidden px-[18px]">{aberto ? <Logo className="h-7 w-auto" /> : <Simbolo className="h-8 w-8" />}</div>
+        <nav aria-label="Seções do painel" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3">
+          {GRUPOS.map((g, n) => (
+            <ul key={g.grupo} aria-label={g.grupo} className={n ? 'mt-2 border-t border-ink-700 pt-2' : ''}>
+              {g.itens.map((i) => (
+                <li key={i.nome}>
+                  <Linha i={i} trilho soIcone={!aberto} />
+                </li>
+              ))}
+            </ul>
+          ))}
+        </nav>
+        <Pessoa trilho={aberto ? 'aberto' : 'fechado'} />
+      </aside>
+    </div>
+  );
+}
+
 export function Shell() {
   const [aberto, setAberto] = useState(false);
   const { pathname } = useLocation();
@@ -154,18 +216,9 @@ export function Shell() {
   }, [aberto]);
 
   return (
-    <div className="min-h-[calc(100dvh-var(--faixa))] lg:grid lg:grid-cols-[264px_1fr]">
+    <div className="min-h-[calc(100dvh-var(--faixa))] lg:grid lg:grid-cols-[68px_1fr]">
       {/* barra lateral (computador) */}
-      <aside className="sticky top-[var(--faixa)] hidden h-[calc(100dvh-var(--faixa))] flex-col border-r border-ink-700 bg-ink-900 lg:flex">
-        <div className="px-7 pb-6 pt-7">
-          <Logo className="h-8 w-auto" />
-          <p className="rotulo mt-4">Painel administrativo</p>
-        </div>
-        <div className="flex-1 overflow-y-auto px-4 py-2">
-          <Menu_ />
-        </div>
-        <Pessoa />
-      </aside>
+      <Trilho />
 
       {/* barra do alto (celular) */}
       <header className="sticky top-[var(--faixa)] z-20 border-b border-ink-700 bg-ink-900/95 backdrop-blur lg:hidden">
@@ -194,7 +247,7 @@ export function Shell() {
       </header>
 
       <main className="min-w-0">
-        <div className="mx-auto w-full max-w-[1120px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+        <div className="mx-auto w-full max-w-[1240px] px-5 py-8 sm:px-8 lg:px-12">
           <Outlet />
         </div>
       </main>

@@ -3,6 +3,10 @@
 // `<Protect feature="chave">` / `<RouteGuard feature="chave">`; nenhum limite vira constante em página.
 // O catálogo é o "o que existe e o padrão"; a fonte viva do plano de cada escritório é o planService (E2-bis).
 
+// O painel administrativo pode criar outros planos e mudar os textos das funções: na tela, o nome, o que cada plano inclui e
+// o texto de cada função vêm do planCatalogService (o que o painel publicou). Os textos e a tabela daqui são a reserva.
+
+/** Os planos de fábrica. O plano de um escritório pode ter outro código (criado no painel): ver OfficePlan.plan. */
 export type PlanId = 'basic' | 'pro' | 'premium';
 
 export const PLAN_ORDER: PlanId[] = ['basic', 'pro', 'premium'];
@@ -46,35 +50,120 @@ export type FeatureKey =
 
 export type LimitKey = 'max_users' | 'max_guests_client' | 'max_guests_builder';
 
-/** Nome de cada função como aparece para a pessoa (cadeado e página "Conhecer os planos"). */
-export const FEATURE_LABELS: Record<FeatureKey, string> = {
-  time_tracking: 'Captura de horas (cronômetro, ponto, hora manual e jornada)',
-  project_gantt: 'Cronograma do projeto',
-  briefing_standard: 'Briefing padrão',
-  finance_basic: 'Financeiro básico (receitas, despesas, fluxo de caixa, a receber e a pagar)',
-  construction: 'Aba Obra do projeto (etapas, andamento e atas)',
-  project_files: 'Arquivos do projeto',
-  time_cost_analysis: 'Análise de horas (desempenho, custo, margem e valor/hora)',
-  portfolio_gantt: 'Cronograma Geral',
-  briefing_custom_templates: 'Modelos de briefing personalizados',
-  finance_budget: 'Orçamento e metas',
-  finance_reports_advanced: 'Relatórios avançados',
-  finance_dre: 'DRE',
-  client_portal: 'Portal do cliente',
-  portal_files: 'Arquivos no portal do cliente',
-  portal_finance: 'Financeiro no portal do cliente (recibos)',
-  construction_diary: 'Diário de obra',
-  construction_templates: 'Roteiros de obra',
-  office_sectors: 'Escritório (setores)',
-  suppliers: 'Fornecedores',
-  project_quotes: 'Cotações',
-  crm_funnel: 'Proposta rápida e funil de vendas',
-  pre_sizing: 'Pré-dimensionamento',
-  metrics: 'Métricas',
-  builder_portal: 'Portal do construtor',
-  portal_construction: 'Obra compartilhada no portal',
-  white_label: 'Tema e logo do escritório',
+/** Nome e "o que é" de cada função: a reserva para quando o catálogo do painel ainda não trouxe os textos. */
+export const FEATURE_TEXTS: Record<FeatureKey, { label: string; description: string }> = {
+  time_tracking: { label: 'Cronômetro, ponto e jornada', description: 'Registro das horas trabalhadas, hora manual e jornada de cada pessoa.' },
+  project_gantt: { label: 'Cronograma do projeto', description: 'O planejado contra o realizado de cada projeto.' },
+  briefing_standard: { label: 'Briefing padrão', description: 'O formulário de briefing do Tramo, com impressão em A4 e a lista de eletros gerada a partir dele.' },
+  finance_basic: { label: 'Financeiro básico', description: 'O Painel, receitas e despesas com anexos, categorias, Fluxo de Caixa (com PDF) e A Receber / A Pagar.' },
+  construction: { label: 'Acompanhamento da obra', description: 'As etapas, o andamento e as atas da obra, para a equipe.' },
+  project_files: { label: 'Arquivos do projeto', description: 'A pasta de arquivos do projeto, para a equipe.' },
+  time_cost_analysis: { label: 'Análise de horas', description: 'Desempenho, custo, valor/hora com histórico e margem de cada projeto.' },
+  portfolio_gantt: { label: 'Cronograma Geral', description: 'Todos os projetos numa linha do tempo.' },
+  briefing_custom_templates: { label: 'Modelos de briefing personalizados', description: 'Criar, personalizar e duplicar os próprios modelos de briefing.' },
+  finance_budget: { label: 'Orçamento: metas e lançamentos programados', description: 'Metas por categoria e lançamentos que se repetem.' },
+  finance_reports_advanced: { label: 'Relatórios avançados', description: 'Relatórios por orçamento, categoria, cliente, projeto, item e fornecedor.' },
+  finance_dre: { label: 'DRE', description: 'O demonstrativo de resultado do escritório.' },
+  client_portal: { label: 'Portal do cliente', description: 'O cliente acompanha os documentos do projeto.' },
+  portal_files: { label: 'Arquivos no portal', description: 'O cliente recebe e baixa os arquivos do projeto.' },
+  portal_finance: { label: 'Recibos no portal', description: 'O cliente vê os recibos do que pagou.' },
+  construction_diary: { label: 'Diário de obra', description: 'Notas e fotos da obra.' },
+  construction_templates: { label: 'Roteiros de obra', description: 'Cronogramas de obra prontos para aplicar nos projetos, com um roteiro padrão para começar.' },
+  office_sectors: { label: 'Setores e atas dos setores', description: 'Os setores do escritório, as tarefas de cada setor e as atas das reuniões.' },
+  suppliers: { label: 'Fornecedores', description: 'O cadastro de fornecedores, com tipos e ficha de cada um, e a ligação deles com o Financeiro.' },
+  project_quotes: { label: 'Cotações do projeto', description: 'Comparar os orçamentos dos fornecedores por setor, dentro de cada projeto.' },
+  crm_funnel: { label: 'Funil de vendas e propostas', description: 'Proposta Rápida, propostas comerciais, etapas do funil, Quadro Geral da proposta e Fechar Contrato.' },
+  pre_sizing: { label: 'Pré-dimensionamento', description: 'Área útil e área bruta dentro da proposta.' },
+  metrics: { label: 'Métricas', description: 'Os indicadores do escritório.' },
+  builder_portal: { label: 'Portal do construtor', description: 'O construtor acompanha e atualiza as etapas da obra.' },
+  portal_construction: { label: 'Obra no portal', description: 'O cliente acompanha as etapas e o diário da obra.' },
+  white_label: { label: 'Tema e logo do escritório', description: 'A cor e a logo do escritório no sistema, no portal e na impressão do briefing.' },
 };
+
+/**
+ * O que está em todos os planos: nenhum plano liga ou desliga, por isso não é FeatureKey. A chave só serve para o texto
+ * editado no painel administrativo chegar aqui (os mesmos textos estão na migration 023 da tramo-admin).
+ */
+export const BASE_TEXTS = {
+  dashboard: { label: 'Dashboard', description: 'A tela inicial, com tarefas, avisos e aniversários.' },
+  my_tasks: { label: 'Minhas Tarefas', description: 'As tarefas de cada pessoa, em quadro.' },
+  personal_kanban: { label: 'Meu Kanban', description: 'Um quadro pessoal que só o dono vê, com horário, repetição e etiquetas; aparece no Calendário.' },
+  calendar: { label: 'Calendário', description: 'Os agendamentos e os prazos da equipe.' },
+  projects: { label: 'Projetos e quadro do projeto', description: 'Fases, tarefas e o Quadro Geral de cada projeto.' },
+  task_center: { label: 'Central de Tarefas', description: 'Todas as tarefas de todos os projetos num só lugar.' },
+  pipeline: { label: 'Pipeline', description: 'Os projetos por etapa. As propostas aparecem com o Funil de vendas.' },
+  process_templates: { label: 'Modelos de processo', description: 'Modelos de Arquitetura e Interiores prontos e os modelos do escritório; o projeto novo já nasce com as tarefas, descrições e estimativas.' },
+  recurring_tasks: { label: 'Tarefas recorrentes', description: 'Tarefas que se repetem sozinhas.' },
+  loose_tasks: { label: 'Tarefas avulsas e notificações', description: 'Tarefas fora de projeto e os avisos para a equipe.' },
+  project_lifecycle: { label: 'Ciclo do projeto', description: 'Recolher tarefas, acompanhamento e arquivar o projeto.' },
+  project_records: { label: 'Eletros, referências e atas do projeto', description: 'A lista de eletros, as referências e as atas de reunião de cada projeto.' },
+  clients: { label: 'Clientes', description: 'O cadastro de clientes.' },
+  team: { label: 'Equipe', description: 'Convites, papéis, jornada e cores da equipe.' },
+  settings: { label: 'Configurações', description: 'Dados do escritório, categorias e assinatura.' },
+  dark_mode: { label: 'Modo escuro', description: 'Tema claro, escuro ou o do sistema.' },
+  help_center: { label: 'Central de Ajuda', description: 'Artigos que explicam cada tela do Tramo.' },
+  mobile_use: { label: 'Uso no celular', description: 'Consulta pelo celular, com o ícone do Tramo na tela de início.' },
+  project_finance: { label: 'Financeiro do projeto e do cliente', description: 'O financeiro de cada projeto e de cada cliente, com a saúde do projeto.' },
+};
+export type BaseKey = keyof typeof BASE_TEXTS;
+
+/** Os módulos da tabela "Tramo — Planos", na ordem dela. `base` = está em todos os planos. */
+export type ModuleRow = { feature: FeatureKey } | { base: BaseKey };
+export const PLAN_MODULES: Array<{ name: string; rows: ModuleRow[] }> = [
+  {
+    name: 'Tarefas e projetos',
+    rows: [
+      { base: 'dashboard' },
+      { base: 'my_tasks' },
+      { base: 'personal_kanban' },
+      { base: 'calendar' },
+      { base: 'projects' },
+      { base: 'task_center' },
+      { base: 'pipeline' },
+      { feature: 'project_gantt' },
+      { feature: 'portfolio_gantt' },
+      { base: 'process_templates' },
+      { base: 'recurring_tasks' },
+      { base: 'loose_tasks' },
+      { base: 'project_lifecycle' },
+      { base: 'project_records' },
+      { feature: 'project_files' },
+    ],
+  },
+  { name: 'Horas', rows: [{ feature: 'time_tracking' }, { feature: 'time_cost_analysis' }] },
+  { name: 'Briefing', rows: [{ feature: 'briefing_standard' }, { feature: 'briefing_custom_templates' }] },
+  { name: 'Obra', rows: [{ feature: 'construction' }, { feature: 'construction_diary' }, { feature: 'construction_templates' }] },
+  { name: 'Cotações', rows: [{ feature: 'project_quotes' }] },
+  { name: 'Vendas', rows: [{ feature: 'crm_funnel' }, { feature: 'pre_sizing' }, { feature: 'metrics' }] },
+  {
+    name: 'Escritório',
+    rows: [
+      { base: 'clients' },
+      { feature: 'suppliers' },
+      { base: 'team' },
+      { feature: 'office_sectors' },
+      { base: 'settings' },
+      { feature: 'white_label' },
+      { base: 'dark_mode' },
+      { base: 'help_center' },
+      { base: 'mobile_use' },
+    ],
+  },
+  {
+    name: 'Financeiro',
+    rows: [
+      { feature: 'finance_basic' },
+      { base: 'project_finance' },
+      { feature: 'finance_budget' },
+      { feature: 'finance_reports_advanced' },
+      { feature: 'finance_dre' },
+    ],
+  },
+  {
+    name: 'Portal do cliente',
+    rows: [{ feature: 'client_portal' }, { feature: 'portal_files' }, { feature: 'portal_finance' }, { feature: 'portal_construction' }, { feature: 'builder_portal' }],
+  },
+];
 
 const BASIC_FEATURES: FeatureKey[] = [
   'time_tracking', 'project_gantt', 'briefing_standard', 'finance_basic', 'construction', 'project_files',
@@ -111,17 +200,4 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
   max_users: 'Usuários (equipe)',
   max_guests_client: 'Clientes no portal, por projeto',
   max_guests_builder: 'Construtores no portal, por projeto',
-};
-
-export const planHas = (plan: PlanId, feature: FeatureKey): boolean => PLAN_FEATURES[plan].includes(feature);
-
-/** O plano mais baixo que inclui a função — é o que o cadeado diz ("Disponível no plano Pro"). */
-export const minPlanFor = (feature: FeatureKey): PlanId =>
-  PLAN_ORDER.find((p) => planHas(p, feature)) ?? 'premium';
-
-/** As funções que entram em cada plano além do anterior (para a página "Conhecer os planos"). */
-export const PLAN_ADDITIONS: Record<PlanId, FeatureKey[]> = {
-  basic: [...BASIC_FEATURES],
-  pro: [...PRO_ONLY],
-  premium: [...PREMIUM_ONLY],
 };

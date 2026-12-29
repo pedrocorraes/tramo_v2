@@ -18,6 +18,17 @@ const
   ENV_HML = 'homologacao';
   ENV_PRD = 'producao';
 
+  { O e-mail nao tem ambiente para escolher: o servidor decide. }
+  EMAIL_MAILPIT = 'mailpit';      // fora da producao, com MAIL_SMTP apontando para a caixa de testes
+  EMAIL_PRODUCAO = 'producao';    // servidor de producao
+  EMAIL_SIMULADO = 'simulado';    // desenvolvimento e baterias: nada sai
+
+function EmailMode: string;
+{ A conta de envio que o servidor ja tem no .env (usuario@servidor, sem a senha); '' se nao tem ou se e a caixa de testes. }
+function EmailServerAccount: string;
+{ Da para enviar agora? }
+function EmailReady: Boolean;
+
 { As credenciais de producao so valem no servidor de producao (app.environment = prd). }
 function IntegrationProductionAllowed: Boolean;
 { Esta gravado (ou veio do .env) 'producao', mas este servidor nao e o de producao: a integracao fica no simulado. }
@@ -54,6 +65,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Diagnostics,
+  System.RegularExpressions,
   System.Generics.Collections,
   Fwk.Database,
   AdminClockU,
@@ -160,6 +172,112 @@ begin
   end;
 end;
 
+function ServerSmtp: string;
+begin
+  Result := Trim(GCfg.Get('mail.smtp', ''));
+end;
+
+function IsMailpit(const ASmtp: string): Boolean;
+begin
+  Result := TRegEx.IsMatch(ASmtp, '^smtps?://(?:[^@/]*@)?mailpit(?::[0-9]+)?(?:[/?].*)?$', [roIgnoreCase]);
+end;
+
+function EmailMode: string;
+begin
+  if IsProductionEnv then
+    Result := EMAIL_PRODUCAO
+  else if IsMailpit(ServerSmtp) then
+    Result := EMAIL_MAILPIT
+  else
+    Result := EMAIL_SIMULADO;
+end;
+
+function EmailServerAccount: string;
+var
+  LMatch: TMatch;
+begin
+  Result := '';
+  if IsMailpit(ServerSmtp) then
+    Exit;
+  LMatch := TRegEx.Match(ServerSmtp, '^smtps?://([^:/]+):.*@([^@:/?]+)', [roIgnoreCase]);
+  if LMatch.Success then
+    Result := StringReplace(LMatch.Groups[1].Value, '%40', '@', [rfReplaceAll]) + ' em ' + LMatch.Groups[2].Value;
+end;
+
+{ Usuario e senha numa URL: tudo o que nao e letra, numero ou -._~ vira %XX (UTF-8). }
+function UrlPart(const AText: string): string;
+var
+  LByte: Byte;
+begin
+  Result := '';
+  for LByte in TEncoding.UTF8.GetBytes(AText) do
+    if CharInSet(Char(LByte), ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~']) then
+      Result := Result + Char(LByte)
+    else
+      Result := Result + '%' + IntToHex(LByte, 2);
+end;
+
+{ Os dados do e-mail que o sistema usa. O que o painel guarda vale na producao; sem isso, vale o que o servidor tem. }
+function EmailValue(const AKey: string): string;
+var
+  LMode, LUser, LPassword, LHost, LPort, LScheme: string;
+  LPanel: Boolean;
+begin
+  if AKey = 'sendmail_url' then
+  begin
+    Result := Trim(GCfg.Get('mail.url', ''));
+    if Result = '' then
+      Result := 'http://sendmail:8025';
+    Exit;
+  end;
+  if AKey = 'sendmail_api_key' then
+    Exit(Trim(GCfg.Get('mail.api_key', '')));
+  Result := '';
+  LMode := EmailMode;
+  if LMode = EMAIL_SIMULADO then
+    Exit;
+  LUser := Trim(IntegrationStored('email', ENV_PRD, 'smtp_user'));
+  LPanel := (LMode = EMAIL_PRODUCAO) and (LUser <> '');
+  if AKey = 'smtp_url' then
+  begin
+    if not LPanel then
+    begin
+      // na producao a caixa de testes nunca vale: o e-mail sumiria sem ninguem perceber
+      if (LMode <> EMAIL_PRODUCAO) or not IsMailpit(ServerSmtp) then
+        Result := ServerSmtp;
+      Exit;
+    end;
+    LPassword := IntegrationStored('email', ENV_PRD, 'smtp_password');
+    if LPassword = '' then
+      Exit;
+    LHost := Trim(IntegrationStored('email', ENV_PRD, 'smtp_host'));
+    if LHost = '' then
+      LHost := IntegrationDefault('email', 'smtp_host');
+    LPort := Trim(IntegrationStored('email', ENV_PRD, 'smtp_port'));
+    if LPort = '' then
+      LPort := IntegrationDefault('email', 'smtp_port');
+    if LPort = '465' then
+      LScheme := 'smtps'
+    else
+      LScheme := 'smtp';
+    Result := LScheme + '://' + UrlPart(LUser) + ':' + UrlPart(LPassword) + '@' + LHost + ':' + LPort;
+  end
+  else if AKey = 'from_address' then
+  begin
+    if not LPanel then
+      Exit(Trim(GCfg.Get('mail.from', '')));
+    Result := Trim(IntegrationStored('email', ENV_PRD, 'from_address'));
+    if Result = '' then
+      Result := 'Tramo <' + LUser + '>';
+  end;
+end;
+
+function EmailReady: Boolean;
+begin
+  Result := (EmailMode <> EMAIL_SIMULADO) and (EmailValue('sendmail_api_key') <> '') and (EmailValue('smtp_url') <> '') and
+    (EmailValue('from_address') <> '');
+end;
+
 function IntegrationLegacyEnv(const AProvider: string): string;
 begin
   Result := ENV_SIM;
@@ -182,6 +300,8 @@ end;
 
 function IntegrationLegacy(const AProvider: string): Boolean;
 begin
+  if AProvider = 'email' then
+    Exit(False);
   EnsureLoaded;
   GLock.Enter;
   try
@@ -193,6 +313,14 @@ end;
 
 function ChosenEnv(const AProvider: string): string;
 begin
+  if AProvider = 'email' then
+  begin
+    if EmailMode = EMAIL_PRODUCAO then
+      Exit(ENV_PRD);
+    if EmailMode = EMAIL_MAILPIT then
+      Exit(ENV_HML);
+    Exit(ENV_SIM);
+  end;
   EnsureLoaded;
   GLock.Enter;
   try
@@ -269,6 +397,8 @@ var
   LDef: TFieldDef;
   LEnv: string;
 begin
+  if AProvider = 'email' then
+    Exit(EmailValue(AKey));
   FindDef(AProvider, AKey, LDef);
   LEnv := IntegrationEnv(AProvider);
   if (LEnv = ENV_SIM) or IntegrationLegacy(AProvider) then

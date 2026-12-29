@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   ApiError,
@@ -14,6 +13,7 @@ import {
 import { dataHora, lerReais, paraCampo, reais } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
+import { Aba, Abas, useAbas } from '../components/Abas';
 import { EmpresaBloco } from '../components/EmpresaBloco';
 import { Interruptor } from '../components/Interruptor';
 import { ErroTela, Esqueleto } from '../components/Estados';
@@ -24,15 +24,11 @@ const mensagem = (e: unknown, padrao: string) => {
   return e instanceof ApiError && e.requestId ? `${base} (código ${e.requestId})` : base;
 };
 
-function Secao({ id, titulo, texto, children }: { id: string; titulo: string; texto: string; children: React.ReactNode }) {
-  return (
-    <section id={id} className="mt-12 scroll-mt-8">
-      <h2 className="text-xl">{titulo}</h2>
-      <p className="mt-1.5 max-w-2xl text-paper-300">{texto}</p>
-      <div className="mt-5">{children}</div>
-    </section>
-  );
-}
+const ABAS = [
+  { id: 'parcelamento', nome: 'Parcelamento', texto: 'Quantas vezes o anual pode ser dividido no cartão. O número oferecido é o menor entre o máximo e o total dividido pela parcela mínima. Uma regra nova não muda quem já contratou.' },
+  { id: 'regras', nome: 'Regras de cobrança', texto: 'Multa, juros, prazos e avisos. Grave uma de cada vez; o valor entra em vigor na hora.' },
+  { id: 'empresa', nome: 'Dados da empresa', texto: 'Quem cobra: aparece nos e-mails e nos documentos enviados ao cliente.' },
+];
 
 /* ------------------------------------------------------------------ regras de cobrança */
 
@@ -73,18 +69,19 @@ function legivel(c: Configuracao, v: Configuracao['value']): string {
   if (c.unit === 'bps') return `${(n / 100).toString().replace('.', ',')}%`;
   if (c.unit === 'centavos') return reais(n);
   if (c.unit === 'dias') return `${n} ${n === 1 ? 'dia' : 'dias'}`;
+  if (c.unit === 'horas') return `${n} ${n === 1 ? 'hora' : 'horas'}`;
   return String(n);
 }
 
 /** "De 15 a 365 dias", "De 0% a 10%", "Cada um de 1 a 365 dias, até 6". */
 function faixa(c: Configuracao): string {
   const um = (n: number) => (c.unit === 'bps' ? `${(n / 100).toString().replace('.', ',')}%` : c.unit === 'centavos' ? reais(n) : String(n));
-  const fim = c.unit === 'dias' ? ' dias' : '';
+  const fim = c.unit === 'dias' || c.unit === 'horas' ? ` ${c.unit}` : '';
   if (c.type === 'integer_list') return `Separe por vírgula. Cada um de ${um(c.min ?? 0)} a ${um(c.max ?? 0)}${fim}, até 6.`;
   return `De ${um(c.min ?? 0)} a ${um(c.max ?? 0)}${fim}.`;
 }
 
-const sufixo = (c: Configuracao) => (c.unit === 'bps' ? '%' : c.unit === 'centavos' ? 'R$' : c.unit === 'dias' ? 'dias' : '');
+const sufixo = (c: Configuracao) => (c.unit === 'bps' ? '%' : c.unit === 'centavos' ? 'R$' : c.unit === 'dias' || c.unit === 'horas' ? c.unit : '');
 
 function LinhaDeConfiguracao({ c, aoMudar }: { c: Configuracao; aoMudar: (lista: Configuracao[]) => void }) {
   const [texto, setTexto] = useState(paraTexto(c, c.value));
@@ -113,11 +110,11 @@ function LinhaDeConfiguracao({ c, aoMudar }: { c: Configuracao; aoMudar: (lista:
   }
 
   return (
-    <li className="grid gap-x-8 gap-y-3 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <li className="cartao flex flex-col justify-between gap-3 p-4">
       <div className="min-w-0">
         <p className="font-medium text-paper-50">{c.label}</p>
-        <p className="mt-1 text-sm text-paper-300">{c.description}</p>
-        <p className="mt-2 text-sm text-paper-500">
+        <p className="mt-0.5 text-sm text-paper-300">{c.description}</p>
+        <p className="mt-1 text-[13px] text-paper-500">
           Padrão: {legivel(c, c.default)}
           {c.is_default ? ' (em uso)' : c.updated_by ? ` · mudado por ${c.updated_by} em ${dataHora(c.updated_at)}` : ''}
         </p>
@@ -181,58 +178,45 @@ export default function Settings() {
   const p = parcelamento ?? base.data?.parcelamento;
   const cs = configuracoes ?? base.data?.configuracoes;
   const emp = empresa ?? base.data?.empresa;
-  // aberta por link com #secao (ex.: "Cadastrar em Configurações → Parcelamento"): vai até a seção quando ela aparece
-  const { hash } = useLocation();
-  const carregou = base.data != null;
-  useEffect(() => {
-    if (!carregou || !hash) return;
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' });
-  }, [carregou, hash]);
+  // a aba vai no endereço: /configuracoes#parcelamento abre direto nela
+  const [aba, setAba] = useAbas(ABAS.map((a) => a.id));
 
   return (
     <>
       <header>
         <p className="rotulo">Sistema</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Configurações</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">As regras da cobrança que se ajustam sem programar. Cada mudança fica registrada na auditoria.</p>
-        <nav aria-label="Nesta página" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          <a href="#parcelamento" className="text-tramo-300 underline-offset-4 hover:underline">
-            Parcelamento
-          </a>
-          <a href="#regras" className="text-tramo-300 underline-offset-4 hover:underline">
-            Regras de cobrança
-          </a>
-          <a href="#empresa" className="text-tramo-300 underline-offset-4 hover:underline">
-            Dados da empresa
-          </a>
-        </nav>
+        <h1 className="mt-2 text-[26px] leading-tight">Configurações</h1>
+        <p className="mt-1 max-w-3xl text-paper-300">As regras da cobrança que se ajustam sem programar. Cada mudança fica registrada na auditoria.</p>
       </header>
 
+      <Abas rotulo="Assuntos" className="mt-3" itens={ABAS} atual={aba} aoEscolher={setAba} />
+      <p className="mt-3 max-w-4xl text-sm text-paper-300">{ABAS.find((a) => a.id === aba)?.texto}</p>
+
       {base.error ? (
-        <div className="mt-8">
+        <div className="mt-5">
           <ErroTela erro={base.error} aoTentar={base.recarregar} />
         </div>
       ) : !p || !cs || !emp ? (
-        <div aria-busy="true" aria-label="Carregando as configurações" className="mt-8 space-y-4">
+        <div aria-busy="true" aria-label="Carregando as configurações" className="mt-5 space-y-4">
           <Esqueleto className="h-40 w-full" />
           <Esqueleto className="h-64 w-full" />
         </div>
       ) : (
-        <>
-          <Secao id="parcelamento" titulo="Parcelamento do plano anual" texto="Quantas vezes o anual pode ser dividido no cartão. O número oferecido é o menor entre o máximo e o total dividido pela parcela mínima. Uma regra nova não muda quem já contratou.">
+        <div className="mt-3">
+          <Aba ativa={aba === 'parcelamento'}>
             <ParcelamentoBloco p={p} aoMudar={setParcelamento} />
-          </Secao>
-          <Secao id="regras" titulo="Regras de cobrança" texto="Multa, juros, prazos e avisos. Grave uma de cada vez; o valor entra em vigor na hora.">
-            <ul className="cartao divide-y divide-ink-700">
+          </Aba>
+          <Aba ativa={aba === 'regras'}>
+            <ul className="grid gap-3 lg:grid-cols-2">
               {cs.map((c) => (
                 <LinhaDeConfiguracao key={`${c.key}:${JSON.stringify(c.value)}`} c={c} aoMudar={setConfiguracoes} />
               ))}
             </ul>
-          </Secao>
-          <Secao id="empresa" titulo="Dados da empresa" texto="Quem cobra: aparece nos e-mails e nos documentos enviados ao cliente.">
+          </Aba>
+          <Aba ativa={aba === 'empresa'}>
             <EmpresaBloco e={emp} aoMudar={setEmpresa} />
-          </Secao>
-        </>
+          </Aba>
+        </div>
       )}
     </>
   );

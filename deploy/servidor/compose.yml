@@ -196,6 +196,10 @@ services:
       APP_BLING__CLIENT_SECRET: ${BLING_CLIENT_SECRET:-}
       APP_BLING__TOKEN_KEY: ${BLING_TOKEN_KEY:-}
       APP_BLING__LOOKUP: ${BLING_LOOKUP:-sim}
+      # E-mail: a chave do servico de envio e a conta do .env (homologacao: a caixa de testes, sem cadastrar nada).
+      APP_MAIL__API_KEY: ${SENDMAIL_API_KEY:-}
+      APP_MAIL__SMTP: ${MAIL_SMTP:-}
+      APP_MAIL__FROM: ${MAIL_FROM:-}
       APP_MANAGEMENT__FRONT_URL: ${MANAGEMENT_FRONT_URL:-https://${FRONT_DOMINIO:-${DOMINIO}}/assinatura}
 
   # O front (build do Vite) num nginx, que tambem repassa /api/ para a API, /auditoria/ para o painel e /admin-api/ para

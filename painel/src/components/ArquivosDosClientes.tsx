@@ -90,7 +90,7 @@ function Situacao({ p }: { p: PaginaDosArquivos }) {
   const atual = p.mode === 'external' ? externo : disco;
 
   return (
-    <div className="cartao p-6">
+    <div className="cartao p-5">
       <p className="rotulo">Hoje</p>
       <p className="mt-2 text-xl text-paper-50">
         Os arquivos dos clientes são gravados {p.mode === 'external' ? `no armazenamento externo (${SERVICOS[p.config.provider].nome}, bucket ${p.config.bucket})` : 'no disco do servidor'}.
@@ -208,7 +208,7 @@ function Configuracao({ p, aoMudar }: { p: PaginaDosArquivos; aoMudar: (n: Pagin
   );
 
   return (
-    <form onSubmit={salvar} className="cartao mt-4 p-6">
+    <form onSubmit={salvar} className="cartao p-5">
       <h3 className="text-lg font-semibold">Armazenamento externo</h3>
       <p className="mt-1 text-sm text-paper-300">Cadastrar não muda nada: os arquivos só saem do disco quando você mandar mover.</p>
       {!p.key_available && <p className="mt-3 text-sm text-warn">O servidor não tem a chave que cifra os segredos (BLING_TOKEN_KEY). Sem ela a chave secreta não pode ser gravada.</p>}
@@ -309,7 +309,7 @@ function Transferencias({ p, aoMudar }: { p: PaginaDosArquivos; aoMudar: (n: Pag
   }
 
   return (
-    <div className="cartao mt-4 p-6">
+    <div className="cartao p-5">
       <h3 className="text-lg font-semibold">Transferir</h3>
       {atual ? (
         <>
@@ -413,21 +413,21 @@ export function ArquivosDosClientes() {
   }, [acompanhando, carregar]);
 
   return (
-    <section className="mt-10">
-      <h2 className="text-2xl">Arquivos dos clientes</h2>
-      <div className="mt-4">
-        {p ? (
-          <>
+    <section aria-label="Arquivos dos clientes">
+      {p ? (
+        // a situação e a transferência de um lado, o cadastro do externo do outro
+        <div className="grid items-start gap-3 xl:grid-cols-2">
+          <div className="space-y-3">
             <Situacao p={p} />
-            <Configuracao p={p} aoMudar={setP} />
             <Transferencias p={p} aoMudar={setP} />
-          </>
-        ) : erro ? (
-          <ErroTela erro={erro} aoTentar={() => carregar()} />
-        ) : (
-          <Esqueleto className="h-60" />
-        )}
-      </div>
+          </div>
+          <Configuracao p={p} aoMudar={setP} />
+        </div>
+      ) : erro ? (
+        <ErroTela erro={erro} aoTentar={() => carregar()} />
+      ) : (
+        <Esqueleto className="h-60" />
+      )}
     </section>
   );
 }

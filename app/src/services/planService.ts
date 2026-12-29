@@ -1,13 +1,16 @@
 import { api } from '../lib/apiClient.ts';
 import {
-  FeatureKey, LimitKey, PlanId, PLAN_FEATURES, PLAN_LIMITS, PLAN_LABELS,
+  FeatureKey, LimitKey, PlanId, PLAN_FEATURES, PLAN_LIMITS,
 } from '../config/plans.ts';
 
 export type LicenseStatus = 'active' | 'trial' | 'past_due' | 'read_only';
 
 export interface OfficePlan {
   office_id: string | null;
-  plan: PlanId;
+  /** o código do plano: um dos de fábrica ou outro, criado no painel administrativo */
+  plan: string;
+  /** o nome que veio na licença (null no teste grátis e na licença manual: vale o do catálogo) */
+  plan_name: string | null;
   /** a situação que vale (o banco já aplica a carência e o somente leitura) */
   status: LicenseStatus;
   /** licença permanente (sem vencimento) */
@@ -55,6 +58,7 @@ export const writeTestOverride = (plan: PlanId | null): void => {
 const build = (officeId: string | null, plan: PlanId, source: OfficePlan['source']): OfficePlan => ({
   office_id: officeId,
   plan,
+  plan_name: null,
   status: 'active',
   permanent: false,
   valid_until: null,
@@ -74,6 +78,7 @@ const isPlanId = (v: unknown): v is PlanId => v === 'basic' || v === 'pro' || v 
 
 type DbPlan = {
   plan?: unknown;
+  plan_name?: unknown;
   source?: unknown;
   effective_status?: unknown;
   permanent?: unknown;
@@ -85,12 +90,14 @@ type DbPlan = {
 };
 
 const fromDb = (officeId: string, row: DbPlan): OfficePlan | null => {
-  if (!isPlanId(row.plan)) return null;
+  if (typeof row.plan !== 'string' || !row.plan) return null;
+  // plano criado no painel (código fora dos de fábrica): valem as funções e os limites que o banco devolveu, e só eles
   const plan = row.plan;
+  const factory = isPlanId(plan) ? plan : null;
   const features = (Array.isArray(row.features) ? row.features : [])
     .filter((f): f is FeatureKey => typeof f === 'string' && KNOWN_FEATURES.has(f));
-  if (import.meta.env.DEV) {
-    const catalog = [...PLAN_FEATURES[plan]].sort().join(',');
+  if (import.meta.env.DEV && factory) {
+    const catalog = [...PLAN_FEATURES[factory]].sort().join(',');
     if ([...features].sort().join(',') !== catalog) {
       console.warn('⚠️ planService: as funções do plano no banco diferem do src/config/plans.ts', { plan, banco: features });
     }
@@ -98,13 +105,15 @@ const fromDb = (officeId: string, row: DbPlan): OfficePlan | null => {
   const dbLimits = row.limits ?? {};
   const limits = {} as Record<LimitKey, number | null>;
   for (const key of LIMIT_KEYS) {
-    // chave ausente no banco = o limite do catálogo (nunca "sem limite" por engano); null = sem limite
-    if (!(key in dbLimits)) limits[key] = PLAN_LIMITS[plan][key];
+    // chave ausente no banco = o limite do catálogo, ou o do menor plano num plano novo (nunca "sem limite" por engano);
+    // null = sem limite
+    if (!(key in dbLimits)) limits[key] = PLAN_LIMITS[factory ?? 'basic'][key];
     else limits[key] = typeof dbLimits[key] === 'number' ? (dbLimits[key] as number) : null;
   }
   return {
     office_id: officeId,
     plan,
+    plan_name: typeof row.plan_name === 'string' && row.plan_name.trim() ? row.plan_name : null,
     status: STATUSES.includes(row.effective_status as LicenseStatus) ? (row.effective_status as LicenseStatus) : 'active',
     permanent: row.permanent === true,
     valid_until: typeof row.valid_until === 'string' ? row.valid_until : null,
@@ -176,9 +185,4 @@ export const planService = {
     results.forEach((res, i) => { if (res.data) map.set(ids[i], res.data); });
     const failed = results.find((res) => !res.success);
     return failed ? { success: false, data: map, error: failed.error } : { success: true, data: map };
-  },
-
-  planLabel(plan: PlanId | null | undefined): string {
-    return plan ? PLAN_LABELS[plan] : '—';
-  },
-};
+  },};

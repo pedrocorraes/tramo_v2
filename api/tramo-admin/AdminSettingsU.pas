@@ -122,6 +122,10 @@ begin
       Pt('Prazo para cancelar a nota fiscal'),
       Pt('Dias, desde a emiss'#$00E3'o, em que um estorno ainda pede o cancelamento da nota ao munic'#$00ED'pio. Depois disso, ' +
         'o caso vai para revis'#$00E3'o manual. Confirmar com o contador.'));
+    AddDef('reconcile_hours', skInt, 1, 1, 24, 'horas',
+      Pt('Conferir pagamentos no Mercado Pago'),
+      Pt('De quantas em quantas horas o sistema pergunta ao Mercado Pago pelas cobran'#$00E7'as em aberto, para achar um pagamento cujo ' +
+        'aviso n'#$00E3'o chegou. 1 = de hora em hora; 24 = uma vez por dia. O aviso do Mercado Pago continua valendo na hora.'));
   end;
   Result := GDefs;
 end;

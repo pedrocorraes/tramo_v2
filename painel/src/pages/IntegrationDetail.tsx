@@ -20,7 +20,7 @@ function Detalhe({ provider }: { provider: string }) {
   useTitulo(integ?.label ?? 'Integração');
 
   const voltar = (
-    <Link to="/integracoes" className="mb-8 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
+    <Link to="/integracoes" className="mb-3 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
       <ArrowLeft aria-hidden className="h-4 w-4" /> Integrações
     </Link>
   );
@@ -28,7 +28,7 @@ function Detalhe({ provider }: { provider: string }) {
     return (
       <>
         {voltar}
-        {error instanceof ApiError && error.code === 'INTEGRATION-NOT-FOUND' ? <h1 className="text-[34px] leading-tight">Essa integração não existe.</h1> : <ErroTela erro={error} aoTentar={recarregar} />}
+        {error instanceof ApiError && error.code === 'INTEGRATION-NOT-FOUND' ? <h1 className="text-[26px] leading-tight">Essa integração não existe.</h1> : <ErroTela erro={error} aoTentar={recarregar} />}
       </>
     );
   }
@@ -48,11 +48,10 @@ function Detalhe({ provider }: { provider: string }) {
     <>
       {voltar}
       <header>
-        <p className="rotulo">Integração</p>
-        <h1 className="mt-3 text-[34px] leading-tight">{integ.label}</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">{integ.description}</p>
+        <h1 className="text-[26px] leading-tight">{integ.label}</h1>
+        <p className="mt-1 max-w-3xl text-paper-300">{integ.description}</p>
       </header>
-      <div className="mt-8">
+      <div className="mt-4">
         <PainelDaIntegracao integ={integ} aoMudar={setLocal} />
       </div>
     </>

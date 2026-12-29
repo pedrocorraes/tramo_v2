@@ -4,6 +4,7 @@ import { listAudit, type RegistroDeAuditoria } from '../lib/api';
 import { dataHora } from '../lib/format';
 import { useTitulo } from '../lib/titulo';
 import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
+import { Paginador, usePaginas } from '../components/Paginas';
 
 /** O nome de cada ação, como quem usa o painel fala. */
 const ACAO: Record<string, string> = {
@@ -18,11 +19,18 @@ const ACAO: Record<string, string> = {
   password_reset: 'Senha redefinida no servidor',
   'plan.create': 'Criou plano ou pacote',
   'plan.update': 'Mudou ajustes do plano',
+  'resource.update': 'Mudou o texto de uma função',
   'plan.targets': 'Mudou os planos de um pacote',
   'draft.create': 'Abriu rascunho',
   'draft.update': 'Editou rascunho',
   'draft.delete': 'Descartou rascunho',
   'plan.publish': 'Publicou versão',
+  'catalog.receive_code': 'Gerou o código para receber planos',
+  'catalog.transfer': 'Transferiu planos para a produção',
+  'plan.transfer': 'Recebeu plano da homologação',
+  'resource.transfer': 'Recebeu textos das funções',
+  'tax.retry': 'Pôs a nota fiscal de novo na fila',
+  'tax.send': 'Enviou a nota fiscal à prefeitura',
   'catalog.sync': 'Reenviou o catálogo ao Tramo',
   'installments.create': 'Nova regra de parcelamento',
   'settings.update': 'Mudou regras de cobrança',
@@ -79,6 +87,7 @@ export default function Audit() {
   const [carregando, setCarregando] = useState(false);
   const [fim, setFim] = useState(false);
   const [rodada, setRodada] = useState(0);
+  const paginas = usePaginas('auditoria', linhas ?? [], 12, `${filtro.username}:${filtro.action}`);
 
   // a primeira página: ao entrar e a cada filtro novo
   useEffect(() => {
@@ -117,12 +126,12 @@ export default function Audit() {
     <>
       <header>
         <p className="rotulo">Sistema</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Auditoria</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">Quem fez o quê no painel, e quando. Do mais recente para o mais antigo. Nada aqui se apaga pelo painel.</p>
+        <h1 className="mt-2 text-[26px] leading-tight">Auditoria</h1>
+        <p className="mt-1 max-w-3xl text-paper-300">Quem fez o quê no painel, e quando. Do mais recente para o mais antigo. Nada aqui se apaga pelo painel.</p>
       </header>
 
       <form
-        className="mt-6 flex flex-wrap items-end gap-3"
+        className="mt-4 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           setFiltro({ username: usuario.trim().toLowerCase(), action: acao });
@@ -148,7 +157,7 @@ export default function Audit() {
         </button>
       </form>
 
-      <div className="mt-8">
+      <div className="mt-4">
         {erro && !linhas ? (
           <ErroTela erro={erro} aoTentar={() => setRodada((n) => n + 1)} />
         ) : !linhas ? (
@@ -162,14 +171,14 @@ export default function Audit() {
         ) : (
           <>
             <ul className="cartao divide-y divide-ink-700">
-              {linhas.map((l) => {
+              {paginas.visiveis.map((l) => {
                 const det = resumo(l.detail);
                 return (
-                  <li key={l.id} className="grid gap-x-6 gap-y-1 px-5 py-3.5 md:grid-cols-[170px_140px_minmax(0,1fr)] md:items-baseline">
-                    <span className="num text-[13px] text-paper-500">{dataHora(l.at)}</span>
+                  <li key={l.id} className="grid gap-x-6 gap-y-1 px-5 py-2 md:grid-cols-[210px_110px_minmax(0,1fr)] md:items-baseline">
+                    <span className="num whitespace-nowrap text-[13px] text-paper-500">{dataHora(l.at)}</span>
                     <span className="truncate font-medium text-paper-100">{l.username === '-' ? 'sem usuário' : l.username}</span>
-                    <div className="min-w-0">
-                      <p className="text-paper-100">
+                    <div className="flex min-w-0 flex-col lg:flex-row lg:items-baseline lg:gap-3">
+                      <p className="shrink-0 text-paper-100">
                         {ACAO[l.action] ?? l.action}
                         {l.entity_id ? (
                           <span className="text-paper-500">
@@ -179,7 +188,7 @@ export default function Audit() {
                         ) : null}
                       </p>
                       {(det || l.ip) && (
-                        <p className="num mt-0.5 truncate text-[12px] text-paper-500" title={det}>
+                        <p className="num min-w-0 truncate text-[12px] text-paper-500" title={det}>
                           {l.ip ? `IP ${l.ip}` : ''}
                           {l.ip && det ? ' · ' : ''}
                           {det}
@@ -191,15 +200,7 @@ export default function Audit() {
               })}
             </ul>
             {erro && <p className="mt-3 text-sm text-bad">{erro.message}</p>}
-            <div className="mt-4">
-              {fim ? (
-                <p className="text-sm text-paper-500">Isso é tudo.</p>
-              ) : (
-                <button type="button" onClick={() => void maisAntigos()} disabled={carregando} className="botao-discreto">
-                  {carregando ? 'Carregando…' : 'Mostrar mais antigos'}
-                </button>
-              )}
-            </div>
+            <Paginador p={paginas} aindaHa={!fim} aoBuscarMais={maisAntigos} buscando={carregando} />
           </>
         )}
       </div>

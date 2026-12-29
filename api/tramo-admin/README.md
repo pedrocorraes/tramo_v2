@@ -80,6 +80,8 @@ A criação e a exclusão entram na auditoria (`bling.test_order`, `bling.test_o
 
 `GET /v1/resources` lista tudo o que um plano pode ter: 30 itens, cada um `feature` (função: liga ou desliga) ou `limit` (número). Hoje: 26 funções e 4 limites (`max_users`, `max_guests_client`, `max_guests_builder`, `storage_gb`).
 
+Vêm também 19 itens `fixed` (tabela `base_functions`): o que está em todos os planos, como o Dashboard e o Ciclo do projeto. Nenhum plano liga ou desliga, e eles não aparecem nas versões; só o nome e a descrição se editam.
+
 Três regras que a tela precisa respeitar:
 
 1. **Função sem registro = desligada.** No rascunho, `enabled` vem `false` até alguém ligar.
@@ -141,7 +143,8 @@ Todas exigem `Authorization: Bearer` (exceto o login e `/admin-api/health`). Cor
 | `POST /v1/auth/logout` | sai (invalida este token) |
 | `GET /v1/auth/me` | quem sou eu |
 | `POST /v1/auth/password` | troca a própria senha: `{current_password, new_password}` (as outras sessões do usuário caem) |
-| `GET /v1/resources` | os 30 recursos (funções e limites) |
+| `GET /v1/resources` | os 30 recursos (funções e limites) e os 19 `fixed` (em todos os planos) |
+| `PATCH /v1/resources/{key}` | muda o nome (`label`, até 80) e o "o que é" (`description`, até 240) de uma função, inclusive das `fixed`; vale para todos os planos e segue no `catalog.published` (`catalog.features`), sem publicar de novo. Limite: 404 (migration 023) |
 | `GET /v1/plans` | planos e pacotes (`?kind=plan` ou `?kind=pack`) |
 | `POST /v1/plans` | cria: `{code, name, kind?, sort?, targets?, bling_skus?}` (nasce com o rascunho 1) |
 | `GET /v1/plans/{code}` | um plano: `draft`, `published`, `sellable`, `targets`, `is_trial_plan`, `bling_skus` |
@@ -310,13 +313,14 @@ Erros desta área: `404 EXCEPTION-NOT-FOUND` (não existe; no `resolve`, também
 | `GET/PUT /v1/sim/clock` | o relógio da cobrança: `{at: "2027-01-10T15:00:00Z"}` anda no tempo; `{at: null}` volta ao de verdade (`422 VAL-CLOCK` se a data não for válida) |
 | `POST /v1/scheduler/run` | roda o agendador agora (`{at}` opcional move o relógio antes). `409 SCHEDULER-BUSY` se já há uma rodada |
 | `GET /v1/scheduler/runs` | as últimas rodadas e o resumo de cada uma |
+| `GET /v1/invoices?group=&q=&month=` | as cobranças de todos os escritórios (200 de vencimento mais novo), a contagem por situação e os totais recebido, em aberto e vencido |
 | `POST /v1/invoices/{id}/reconcile` | confere no Mercado Pago os pagamentos da cobrança (pela referência) e aplica, do mais antigo ao mais novo; para quando o aviso não chegou |
 | `POST /v1/invoices/{id}/checkout` | gera o link de pagamento de uma cobrança em aberto (ou reaproveita o que ainda vale, se o valor do dia for o mesmo e o link for da credencial atual do Mercado Pago: trocar o token ou o ambiente aposenta os links antigos, que somem das telas e não são reaproveitados); `409 INVOICE-CLOSED` se ela não estiver em aberto |
 | `GET /v1/billing/status` | `{billing, simulation, mercadopago_live}`: o painel usa para mostrar o que só vale em teste |
 | `GET /v1/integrations`, `GET /v1/integrations/{provider}` | as integrações (`mercadopago`, `bling`, `nfse`, `email`): o **ambiente em uso** (`simulado`, `homologacao`, `producao`), os campos e o que está preenchido em cada ambiente. **Segredo nunca volta**: só `set` e os 4 últimos caracteres (`hint`). `legacy: true` = ainda segue as variáveis do servidor (.env). `production_blocked: true` = `producao` está gravada (ou veio do .env), mas este servidor não é o de produção: a integração fica no simulado |
 | `PUT /v1/integrations/{provider}/values/{homologacao\|producao}` | `{values: {campo: texto\|null}}`: só os enviados mudam; null apaga; em segredo, texto vazio não muda. Segredos ficam **cifrados** (pgcrypto, a chave `bling.token_key`/`ADMIN_TOKEN_KEY`; sem ela `503 CONFIG-NO-KEY`). A primeira gravação copia o que o servidor tinha no .env para o ambiente que já valia (nada muda de comportamento). A auditoria guarda só os nomes dos campos. **Mercado Pago:** o `access_token` é conferido com `GET /users/me` antes de gravar (e de novo ao trocar o ambiente e no Testar): homologação só aceita usuário de teste (`422 MP-TOKEN-NOT-TEST`), produção recusa teste e `TEST-` (`422 MP-TOKEN-IS-TEST`), token desconhecido `422 MP-TOKEN-INVALID`, sem resposta `503 MP-UNAVAILABLE`; em homologação o Tramo preenche sozinho usuário, User ID, e-mail e código do vendedor de teste (migration 011 só muda os textos de ajuda) |
 | `PUT /v1/integrations/{provider}/environment` | `{environment, confirm_production?}`. `simulado` só fora de produção (`422 ENV-NOT-ALLOWED`); homologação/produção exigem os campos obrigatórios **daquele** ambiente (`422 CONFIG-INCOMPLETE`: a credencial de um ambiente nunca serve para o outro); produção exige `confirm_production: true` e **só existe no servidor de produção** (`app.environment` = `prd`; fora dele `422 ENV-NOT-ALLOWED`) |
-| `POST /v1/integrations/{provider}/test` | confere o ambiente em uso falando com o provedor (Mercado Pago: a conta do token; e-mail: `/health` do serviço; Bling: a conexão). Não cobra nem envia nada |
+| `POST /v1/integrations/{provider}/test` | confere o ambiente em uso falando com o provedor (Mercado Pago: a conta do token; e-mail: servidor, usuário e senha, pelo `/v1/verify` do serviço, sem enviar; Bling: a conexão). Não cobra nem envia nada |
 | `POST /v1/integrations/{provider}/values/{env}/{key}/reveal` | mostra um segredo que **pode** ser lido: só as senhas dos usuários de teste do Mercado Pago (`revealable`, só em homologação; migration 010). Grava `integration.reveal` na auditoria (só o nome do campo). Tokens e chaves: `403 FIELD-NOT-REVEALABLE` |
 | `GET /v1/integrations/nfse/preview` | o corpo que seria enviado ao Bling para a nota mais recente (ou um exemplo), **sem enviar**; diz se a nota passaria do máximo do ambiente |
 | `GET /v1/email-templates`, `GET /v1/email-templates/{kind}` | os modelos dos 11 e-mails da cobrança: nome, quando sai, assunto, `is_default` (false = alguém editou), `variables` (as que valem em cada tipo) e, no de um tipo, o `html` e os dados de exemplo |
@@ -362,6 +366,21 @@ Regras:
 - Quem paga uma fatura atrasada de uma assinatura **encerrada por falta de pagamento** é reativado e **recomeça no dia do pagamento** (que passa a ser a data-base): os meses parados não são cobrados e as outras cobranças em aberto são canceladas. A multa e os juros da fatura paga continuam valendo. Assinatura só suspensa (ainda não encerrada) mantém o período da fatura. *(Resposta do Pedro, 24/12/2026.)*
 - **Nota fiscal:** é criada no Bling e **não** vai para a prefeitura (Receita): o campo `send_to_city` da integração vem desligado (migration 017), e a nota fica marcada `sent_to_city: false`.
 
+**Conferência dos pagamentos:** além do aviso do Mercado Pago, o agendador consulta lá as cobranças em aberto dos últimos 60 dias de `reconcile_hours` em `reconcile_hours` (Configurações, 1 a 24; padrão 1). Três falhas seguidas do Mercado Pago encerram a rodada.
+
+### Notas fiscais no painel (`/v1/tax-invoices`, migration 024)
+
+| Rota | O que faz |
+|---|---|
+| `GET /v1/tax-invoices?stage=&q=` | as 200 notas mais novas e a contagem por situação: `to_create`, `to_send` (criada no Bling, falta a prefeitura), `sent`, `failed`, `review`, `canceled` |
+| `POST /v1/tax-invoices/{id}/retry` | põe de novo na fila a nota que falhou e fecha a pendência dela |
+| `POST /v1/tax-invoices/{id}/refresh` | pergunta ao Bling como a nota está |
+| `POST /v1/tax-invoices/{id}/send` | **emissão de verdade**: envia à prefeitura. Desligado de fábrica: só com `manual_send` = `sim` na integração Nota fiscal, e o valor máximo do ambiente também vale |
+
+- O Bling não avisa quando alguém envia ou cancela a nota por lá: a etapa `tax_checked` do agendador confere uma vez por dia.
+- A leitura usa o campo `situacao` (0 pendente, 1 e 2 emitida, 3 cancelada), pela documentação. **Falta conferir com uma nota de verdade.** Outro valor não muda nada aqui.
+- Cada cobrança da assinatura traz `checkout_sent_at` e `tax`: são os quatro passos do painel (Mercado Pago, pagamento, nota no Bling, NFS-e enviada).
+
 
 ## Exemplo completo (curl)
 
@@ -392,6 +411,14 @@ curl -s -X POST $H/plans/teste/draft/publish -H "$AUTH" -H "$JSON" -d '{"notice_
 | `PATCH /v1/users/{id}` | `{display_name?, active?}`. Desativar derruba as sessões e impede o login (que responde como senha errada, sem dizer o motivo); ninguém desativa a si mesmo (`422 USER-SELF`). O login não muda |
 
 **Senha temporária:** quem entra com ela recebe `must_change_password: true` no login e em `GET /v1/auth/me`; até trocar (`POST /v1/auth/password`), as outras rotas respondem `403 PASSWORD-CHANGE-REQUIRED`. O painel mostra só a tela de troca e, depois, segue para onde a pessoa ia.
+
+## Levar os planos da homologação para a produção (migration 024)
+
+1. No painel da **produção**, `POST /v1/catalog/receive-code` gera um código de uso único (30 minutos; só o hash fica no banco).
+2. No da **homologação**, `POST /v1/catalog/transfer` (`{code, plans, texts, apply}`) fala com a produção de servidor a servidor, por https. `apply: false` é a prévia: a produção faz tudo e desfaz a transação.
+3. A produção recebe em `POST /v1/catalog/receive` (sem sessão: vale o código).
+
+Vai a versão publicada (ou o rascunho, se nunca foi publicada) e chega como **rascunho**: publicar é feito na produção. Nome, ordem, SKU e planos do pacote valem na hora. SKU de simulação (`SIM-`) e SKU já usado por outro plano não vão, com aviso. Não vão: cupons, parcelamento, configurações, integrações, a escolha do teste grátis e o "à venda" de plano que já existe. Os dois servidores precisam estar na mesma versão (senão `TRANSFER-VERSION` ou `TRANSFER-REFUSED`). Homologação só envia e produção só recebe.
 
 ## Armazenamento e backup (`/v1/backup`, migrations 018 e 019)
 

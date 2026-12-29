@@ -44,6 +44,7 @@ uses
   AdminPlanChangeU,
   AdminProviderU,
   AdminSettingsU,
+  AdminTaxU,
   AdminUtilU;
 
 const
@@ -473,10 +474,10 @@ begin
       if LError = '' then
       begin
         GDb.Execute('UPDATE tax_invoices SET status = ''issued'', external_id = :e, number = :n, series = :s, issued_at = CAST(:at AS timestamptz), ' +
-          'pdf_url = :p, xml_url = :x, sent_to_city = CAST(:h AS boolean), attempts = CAST(:a AS integer), last_error = '''' WHERE id = CAST(:i AS bigint) AND status = ''pending''',
+          'pdf_url = :p, xml_url = :x, sent_to_city = CAST(:h AS boolean), city_sent_at = CASE WHEN CAST(:h2 AS boolean) THEN CAST(:cs AS timestamptz) END, attempts = CAST(:a AS integer), last_error = '''' WHERE id = CAST(:i AS bigint) AND status = ''pending''',
           [PTxt('e', LNote.Id), PTxt('n', LNote.Number), PTxt('s', LNote.Series), PTxt('at', IsoUtcMs(LNote.IssuedAt)),
            PTxt('p', LNote.PdfUrl), PTxt('x', LNote.XmlUrl),
-           PTxt('h', LowerCase(BoolToStr(not LNote.Held, True))), PNum('a', LAttempts), PNum('i', LTaxId)]);
+           PTxt('h', LowerCase(BoolToStr(not LNote.Held, True))), PTxt('h2', LowerCase(BoolToStr(not LNote.Held, True))), PTxt('cs', IsoUtcMs(ANow)), PNum('a', LAttempts), PNum('i', LTaxId)]);
         Inc(LCount);
       end
       else if LAttempts >= TAX_MAX_ATTEMPTS then
@@ -497,11 +498,13 @@ begin
   Result := LCount;
 end;
 
-{ ---- 10: conciliacao diaria ---- }
+{ ---- 10: conciliacao, de tantas em tantas horas (configuracao reconcile_hours) ---- }
 
 function StepReconcile(const ANow: TDateTime): Integer;
 var
-  LKey, LLast, LToday: string;
+  LKey: string;
+  LLast: TDateTime;
+  LFailed: Integer;
   LRows: TFwkRowSet;
   LRow: TFwkRow;
   LPays: TArray<TGatewayPayment>;
@@ -510,11 +513,12 @@ var
   LCount: Integer;
 begin
   Result := 0;
-  LKey := 'reconcile_last';
-  LToday := FormatIsoDate(UtcToBrtDate(ANow));
-  LLast := QueryScalar('SELECT value FROM scheduler_state WHERE key = :k', [PTxt('k', LKey)]);
-  if LLast = LToday then
+  LKey := 'reconcile_last_at';
+  { LLast > ANow = o relogio de teste voltou: confere }
+  if TryParseIsoInstant(QueryScalar('SELECT value FROM scheduler_state WHERE key = :k', [PTxt('k', LKey)]), LLast) and (LLast <= ANow) and
+    ((ANow - LLast) * 1440 < SettingInt('reconcile_hours') * 60 - 0.5) then
     Exit;
+  LFailed := 0;
   LCount := 0;
   LRows := GDb.Query('SELECT CAST(public_id AS text) AS public_id FROM invoices WHERE status IN (''pending'', ''overdue'') ' +
     'AND created_at > CAST(:n AS timestamptz) - interval ''60 days'' ORDER BY id LIMIT 500', [PTxt('n', IsoUtcMs(ANow))]);
@@ -523,9 +527,16 @@ begin
     begin
       try
         LPays := PaymentGateway.FindByReference(VarText(LRow['public_id']));
+        LFailed := 0;
       except
         on E: EProviderError do
+        begin
+          { tres falhas seguidas = o Mercado Pago esta fora do ar: para, em vez de prender o agendador; a proxima rodada confere }
+          Inc(LFailed);
+          if LFailed >= 3 then
+            Break;
           Continue;
+        end;
       end;
       for LPay in LPays do
         if LPay.Status = 'approved' then
@@ -543,7 +554,7 @@ begin
     LRows.Free;
   end;
   GDb.Execute('INSERT INTO scheduler_state (key, value, updated_at) VALUES (:k, :v, now()) ' +
-    'ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()', [PTxt('k', LKey), PTxt('v', LToday)]);
+    'ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()', [PTxt('k', LKey), PTxt('v', IsoUtcMs(ANow))]);
   Result := LCount;
 end;
 
@@ -582,6 +593,7 @@ begin
   Step('overdue', function: Integer begin Result := StepOverdue(ANow); end);
   Step('cancellations_finished', function: Integer begin Result := StepFinishCancellations(ANow); end);
   Step('tax_invoices', function: Integer begin Result := StepTaxInvoices(ANow); end);
+  Step('tax_checked', function: Integer begin Result := StepCheckNotes(ANow); end);
   Step('reconciled', function: Integer begin Result := StepReconcile(ANow); end);
   Step('license_events_delivered', function: Integer
     begin

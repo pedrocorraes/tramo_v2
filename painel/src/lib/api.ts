@@ -144,6 +144,8 @@ export interface Plan {
 export interface VersionResource {
   key: string;
   label: string;
+  /** O que é, em uma frase. */
+  description: string;
   kind: 'feature' | 'limit';
   unit: string;
   /** Limite sem registro = indefinido (impede publicar). Função sempre vem definida. */
@@ -290,6 +292,9 @@ export interface BlingEstado {
   connected_at: string | null;
 }
 
+/** O link de redirecionamento a cadastrar no aplicativo do Bling: a própria API recebe a volta e conclui a conexão. */
+export const blingLinkDeRedirecionamento = () => new URL(`${BASE}/integracoes/bling/callback`, window.location.origin).href;
+
 /** O pedido de venda de teste no Bling: só o pedido, sem nota, contas nem estoque. */
 export interface PedidoDeTesteBling {
   id: number;
@@ -315,6 +320,26 @@ export type EstadoDoPedidoDeTeste = BlingEstado & { order: PedidoDeTesteBling | 
 export type SituacaoAssinatura = 'pending' | 'active' | 'past_due' | 'suspended' | 'canceled';
 export type FormaDePagamento = 'card' | 'pix' | 'boleto';
 
+export interface NotaDaCobranca {
+  id: number;
+  status: 'pending' | 'issued' | 'canceled' | 'review' | 'failed';
+  sent_to_city: boolean;
+  number: string;
+  issued_at: string | null;
+  city_sent_at: string | null;
+  last_error: string;
+}
+
+/** O que basta para saber em que passo uma cobrança está. */
+export interface PassosDaCobranca {
+  status: string;
+  paid_at: string | null;
+  /** Quando a cobrança foi mandada ao Mercado Pago (o primeiro link). */
+  checkout_sent_at: string | null;
+  /** A nota fiscal do pagamento; null enquanto não há pagamento. */
+  tax: NotaDaCobranca | null;
+}
+
 export interface AssinaturaDaLista {
   id: number;
   status: SituacaoAssinatura;
@@ -330,10 +355,11 @@ export interface AssinaturaDaLista {
   period_end: string | null;
   cancel_at_period_end: boolean;
   past_due_since: string | null;
+  last_invoice: (PassosDaCobranca & { id: string; due_date: string }) | null;
   created_at: string;
 }
 
-export interface CobrancaDaAssinatura {
+export interface CobrancaDaAssinatura extends PassosDaCobranca {
   /** O identificador público (UUID) da cobrança: é a referência no Mercado Pago. */
   id: string;
   kind: string;
@@ -608,6 +634,11 @@ export interface Integracao {
   values: Record<'homologacao' | 'producao', Record<string, ValorDeCampo>>;
   /** Campos obrigatórios ainda vazios, por ambiente. */
   missing: Record<'homologacao' | 'producao', string[]>;
+  /** Só no e-mail, que não tem ambiente para escolher: caixa de testes, produção ou simulado (desenvolvimento). */
+  email_mode?: 'mailpit' | 'producao' | 'simulado';
+  email_ready?: boolean;
+  /** Conta de envio que o servidor já tem no .env ("usuario em servidor"); '' se nenhuma. */
+  server_account?: string;
 }
 export interface ResumoDeIntegracao {
   provider: string;
@@ -616,6 +647,7 @@ export interface ResumoDeIntegracao {
   environment: AmbienteDeIntegracao;
   legacy: boolean;
   missing: string[];
+  email_mode?: 'mailpit' | 'producao' | 'simulado';
 }
 
 export const listIntegrations = (signal?: AbortSignal) => api.get<ResumoDeIntegracao[]>('/integrations', signal);
@@ -906,6 +938,17 @@ export const listUsers = (signal?: AbortSignal) => api.get<UsuarioDoPainel[]>('/
 export const createUser = (username: string, display_name: string) => api.post<UsuarioComSenha>('/users', { username, display_name });
 export const updateUser = (id: number, body: { display_name?: string; active?: boolean }) => api.patch<UsuarioDoPainel>(`/users/${id}`, body);
 export const resetUserPassword = (id: number) => api.post<UsuarioComSenha>(`/users/${id}/reset-password`);
+/** Um item do catálogo. `fixed` = está em todos os planos: nenhum plano liga ou desliga, só o texto se edita. */
+export interface Recurso {
+  key: string;
+  label: string;
+  description: string;
+  kind: 'feature' | 'limit' | 'fixed';
+}
+export const listResources = (signal?: AbortSignal) => api.get<Recurso[]>('/resources', signal);
+/** Muda o nome e o texto de uma função. Vale para todos os planos e segue para o Tramo sem publicar de novo. */
+export const updateResource = (key: string, textos: { label: string; description: string }) =>
+  api.patch<{ key: string; label: string; description: string }>(`/resources/${encodeURIComponent(key)}`, textos);
 export const listPlans = (signal?: AbortSignal) => api.get<Plan[]>('/plans', signal);
 export const getPlan = (code: string, signal?: AbortSignal) => api.get<Plan>(`/plans/${encodeURIComponent(code)}`, signal);
 export const listVersions = (code: string, signal?: AbortSignal) =>
@@ -933,3 +976,91 @@ export async function getServidor(signal?: AbortSignal): Promise<Servidor> {
   };
 }
 export const getAmbienteDoServidor = (signal?: AbortSignal) => getServidor(signal).then((s) => s.ambiente);
+
+// ---- levar os planos da homologação para a produção ----
+
+export interface PlanoTransferido {
+  code: string;
+  name: string;
+  kind: 'plan' | 'pack';
+  action: 'create' | 'update' | 'same' | 'skip';
+  /** O que muda: name, sort, sku_monthly, sku_annual, version, targets. */
+  changed: string[];
+  prices?: Partial<Record<'monthly' | 'annual', number>>;
+  prices_before?: Partial<Record<'monthly' | 'annual', number>>;
+  warnings: string[];
+}
+export interface TransferenciaDoCatalogo {
+  environment: string;
+  applied: boolean;
+  plans: PlanoTransferido[];
+  texts: number;
+}
+
+/** O código que a homologação usa: o endereço desta API (para ninguém digitar) e a chave de uso único. */
+export async function gerarCodigoDeRecebimento(): Promise<{ codigo: string; venceEm: string }> {
+  const r = await request<{ token: string; expires_at: string }>('POST', '/catalog/receive-code', { body: {} });
+  const endereco = new URL(BASE, window.location.origin).href;
+  const base64 = btoa(endereco).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return { codigo: `${base64}.${r.token}`, venceEm: r.expires_at };
+}
+
+export const transferirCatalogo = (body: { code: string; plans?: string[]; texts: boolean; apply: boolean }) =>
+  request<TransferenciaDoCatalogo>('POST', '/catalog/transfer', { body });
+
+// ---- notas fiscais ----
+
+export type EtapaDaNota = 'to_create' | 'to_send' | 'sent' | 'failed' | 'review' | 'canceled';
+export interface NotaFiscal {
+  id: number;
+  stage: EtapaDaNota;
+  office_name: string;
+  document: string;
+  amount_cents: number;
+  number: string;
+  external_id: string;
+  pdf_url: string;
+  attempts: number;
+  last_error: string;
+  subscription_id: number | null;
+  paid_at: string | null;
+  next_attempt_at: string | null;
+  issued_at: string | null;
+  city_sent_at: string | null;
+  checked_at: string | null;
+}
+export interface NotasFiscais {
+  counts: Partial<Record<EtapaDaNota, number>>;
+  /** false = o Bling é simulado neste servidor. */
+  real: boolean;
+  can_send: boolean;
+  items: NotaFiscal[];
+}
+
+export const listNotas = (f: { stage: string; q: string }, signal?: AbortSignal) =>
+  request<NotasFiscais>('GET', `/tax-invoices?${new URLSearchParams(f)}`, { signal });
+export const acaoDaNota = (id: number, acao: 'retry' | 'refresh' | 'send') => request<NotaFiscal>('POST', `/tax-invoices/${id}/${acao}`, { body: {} });
+
+// ---- cobranças de todos os escritórios ----
+
+export type GrupoDeCobranca = 'open' | 'overdue' | 'paid' | 'refunded' | 'canceled';
+export interface CobrancaDaLista extends PassosDaCobranca {
+  id: string;
+  subscription_id: number;
+  office_name: string;
+  plan_name: string;
+  kind: string;
+  due_date: string;
+  principal_cents: number;
+  paid_cents: number | null;
+  refunded_cents: number;
+  payment_method: FormaDePagamento;
+}
+export interface Cobrancas {
+  /** Seguem a busca e o mês, não a situação escolhida. */
+  totals: { received_cents: number; open_cents: number; overdue_cents: number };
+  counts: Partial<Record<GrupoDeCobranca, number>>;
+  items: CobrancaDaLista[];
+}
+export const listCobrancas = (f: { group: string; q: string; month: string }, signal?: AbortSignal) =>
+  request<Cobrancas>('GET', `/invoices?${new URLSearchParams(f)}`, { signal });

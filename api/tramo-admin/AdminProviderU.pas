@@ -78,6 +78,7 @@ type
     XmlUrl: string;
     IssuedAt: TDateTime;    { UTC }
     Held: Boolean;          { criada no Bling e NAO enviada a prefeitura }
+    State: string;          { so em ReadNote: pending, sent, canceled; '' = o provedor nao disse }
   end;
 
   IPaymentGateway = interface
@@ -95,6 +96,10 @@ type
     { Pode ter emitido a nota e falhar na resposta: quem chama procura por FindByReference antes de tentar de novo. }
     function Emit(const AReq: TTaxRequest): TTaxNote;
     procedure CancelNote(const ANoteId: string);
+    { Como a nota esta hoje no provedor. False = ele nao a conhece. }
+    function ReadNote(const ANoteId: string; out ANote: TTaxNote): Boolean;
+    { EMISSAO DE VERDADE: manda a prefeitura uma nota ja criada. ETaxBlocked se o valor passa do maximo do ambiente. }
+    procedure SendNote(const ANoteId: string; const AAmountCents: Int64);
   end;
 
   { Um servico (produto tipo S) do Bling como a consulta de SKU o enxerga. So leitura. }
@@ -178,6 +183,8 @@ type
     function FindByReference(const AReference: string; out ANote: TTaxNote): Boolean;
     function Emit(const AReq: TTaxRequest): TTaxNote;
     procedure CancelNote(const ANoteId: string);
+    function ReadNote(const ANoteId: string; out ANote: TTaxNote): Boolean;
+    procedure SendNote(const ANoteId: string; const AAmountCents: Int64);
   end;
 
   { Bling simulado, so a consulta de SKU: existe todo SKU que comeca com SIM- (sem diferenca de caixa). }
@@ -439,7 +446,9 @@ begin
   Result.Id := VarText(ARow['id']);
   Result.Number := VarText(ARow['number']);
   Result.Series := '1';
-  Result.Held := False;
+  { como no Bling de verdade: so vai a prefeitura se a integracao manda }
+  Result.Held := IntegrationValue('nfse', 'send_to_city') <> 'sim';
+  Result.State := '';
   Result.PdfUrl := 'https://sim.bling.invalid/nfse/' + Result.Id + '.pdf';
   Result.XmlUrl := 'https://sim.bling.invalid/nfse/' + Result.Id + '.xml';
   if not TryParseIsoInstant(VarText(ARow['issued']), Result.IssuedAt) then
@@ -488,6 +497,27 @@ procedure TSimTaxGateway.CancelNote(const ANoteId: string);
 begin
   GDb.Execute('UPDATE sim_tax_notes SET status = ''canceled'', canceled_at = now() WHERE id = :i',
     [PTxt('i', ANoteId)]);
+end;
+
+function TSimTaxGateway.ReadNote(const ANoteId: string; out ANote: TTaxNote): Boolean;
+var
+  LRow: TFwkRow;
+begin
+  Result := GDb.QueryOne('SELECT ' + NOTE_COLS + ', status FROM sim_tax_notes WHERE id = :i', [PTxt('i', ANoteId)], LRow);
+  if Result then
+    try
+      ANote := RowToNote(LRow);
+      if VarText(LRow['status']) = 'canceled' then
+        ANote.State := 'canceled';
+    finally
+      LRow.Free;
+    end;
+end;
+
+procedure TSimTaxGateway.SendNote(const ANoteId: string; const AAmountCents: Int64);
+begin
+  if SimTakeMode('bling') <> '' then
+    raise EProviderError.Create('Simulado: o Bling n' + #$00E3 + 'o respondeu.');
 end;
 
 { ---- consulta de SKU no Bling simulado ---- }

@@ -17,13 +17,13 @@ export default function Integrations() {
     <>
       <header>
         <p className="rotulo">Sistema</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Integrações</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">
-          Cada integração tem um <strong className="font-medium text-paper-100">ambiente em uso</strong> (simulado, homologação ou produção) e as credenciais de cada ambiente, guardadas separadas. Trocar o ambiente muda na hora o que o Tramo usa, sem mexer no servidor.
+        <h1 className="mt-2 text-[26px] leading-tight">Integrações</h1>
+        <p className="mt-1 max-w-3xl text-paper-300">
+          Cada integração tem um <strong className="font-medium text-paper-100">ambiente em uso</strong> (simulado, homologação ou produção) e as credenciais de cada ambiente, guardadas separadas. Trocar o ambiente muda na hora o que o Tramo usa, sem mexer no servidor. O e-mail é a exceção: o próprio servidor decide o ambiente.
         </p>
       </header>
 
-      <div className="mt-8">
+      <div className="mt-5">
         {loading && !data ? (
           <div aria-busy="true" aria-label="Carregando as integrações" className="space-y-3">
             {[0, 1, 2, 3].map((n) => (
@@ -45,7 +45,7 @@ export default function Integrations() {
                       {i.legacy && i.environment !== 'simulado' && <p className="mt-1.5 text-sm text-paper-500">Usando as variáveis do servidor (.env). Salve aqui para o painel passar a guardar.</p>}
                     </div>
                     <div className="flex items-center gap-3 md:justify-end">
-                      <Chip tom={TOM[i.environment]}>{NOME_DO_AMBIENTE[i.environment]}</Chip>
+                      <Chip tom={TOM[i.environment]}>{i.email_mode === 'mailpit' ? 'Caixa de testes' : NOME_DO_AMBIENTE[i.environment]}</Chip>
                       <ArrowUpRight aria-hidden className="h-5 w-5 shrink-0 text-ink-600 transition-colors group-hover:text-tramo-400" />
                     </div>
                   </Link>

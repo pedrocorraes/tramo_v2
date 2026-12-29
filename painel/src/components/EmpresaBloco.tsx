@@ -56,13 +56,13 @@ export function EmpresaBloco({ e, aoMudar }: { e: Empresa; aoMudar: (n: Empresa)
   }
 
   return (
-    <div className="cartao p-6">
+    <div className="cartao p-5">
       {e.complete ? (
         <p className="text-sm text-ok">Todos os campos obrigatórios estão preenchidos.</p>
       ) : (
         <p className="text-sm text-warn">Faltam {e.missing.length} campos obrigatórios (marcados abaixo). Eles aparecem nos e-mails e nos documentos para o cliente.</p>
       )}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="mt-3 grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         {CAMPOS.map((c) => {
           const falta = e.missing.includes(c.k);
           return (
@@ -77,7 +77,12 @@ export function EmpresaBloco({ e, aoMudar }: { e: Empresa; aoMudar: (n: Empresa)
                 placeholder={c.dica}
                 className={`campo mt-2 w-full ${falta && !valores[c.k].trim() ? 'border-warn/60' : ''}`}
               />
-              {c.ajuda && <span className="mt-1.5 block text-sm leading-relaxed text-paper-500">{c.ajuda}</span>}
+              {c.ajuda && (
+                <details className="mt-1 text-sm text-paper-500">
+                  <summary className="cursor-pointer text-tramo-300">Para que serve</summary>
+                  <span className="mt-1 block leading-relaxed">{c.ajuda}</span>
+                </details>
+              )}
             </label>
           );
         })}
@@ -92,7 +97,7 @@ export function EmpresaBloco({ e, aoMudar }: { e: Empresa; aoMudar: (n: Empresa)
           Dados gravados.
         </p>
       )}
-      <div className="mt-5 flex flex-wrap items-center gap-4">
+      <div className="sticky bottom-0 -mx-5 -mb-5 mt-4 flex flex-wrap items-center gap-4 rounded-b-xl border-t border-ink-700 bg-ink-850 px-5 py-3">
         <button type="button" onClick={() => void salvar()} disabled={enviando || mudados.length === 0} className="botao-primario">
           {enviando ? 'Gravando…' : mudados.length > 0 ? `Gravar (${mudados.length} ${mudados.length === 1 ? 'campo' : 'campos'})` : 'Gravar'}
         </button>

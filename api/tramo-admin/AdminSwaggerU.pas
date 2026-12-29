@@ -308,6 +308,17 @@ type
     property Resources: TObjectList<TDraftResourceChange> read FResources write FResources;
   end;
 
+  TResourceTextBody = class
+  private
+    FLabel: string;
+    FDescription: string;
+  public
+    [MVCSwagJSONSchemaField(stString, 'label', 'Nome da fun'#$00E7''#$00E3'o, como aparece no painel e no app (at'#$00E9' 80 caracteres).', False)]
+    property LabelText: string read FLabel write FLabel;
+    [MVCSwagJSONSchemaField(stString, 'description', 'O que a fun'#$00E7''#$00E3'o faz (at'#$00E9' 240 caracteres).', False)]
+    property Description: string read FDescription write FDescription;
+  end;
+
   TPublishBody = class
   private
     FPolicy: string;

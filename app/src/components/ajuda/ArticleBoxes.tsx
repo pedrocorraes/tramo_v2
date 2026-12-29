@@ -5,13 +5,14 @@ import { useRoleLabels } from '../../contexts/RoleLabelsContext.tsx';
 import { useUserRole } from '../../hooks/useUserRole.ts';
 import { HelpFrontmatter } from '../../utils/helpFrontmatter.ts';
 import { rolesInOrder, MANAGEMENT_ROLES } from '../../services/helpContent.ts';
-import { FEATURE_LABELS, FeatureKey, PLAN_LABELS, minPlanFor } from '../../config/plans.ts';
+import { FEATURE_TEXTS, FeatureKey } from '../../config/plans.ts';
+import { usePlan } from '../../contexts/PlanContext.tsx';
 import { canSeeUpgradeNotice } from '../plans/UpgradeNotice.tsx';
 
 // Central de Ajuda — as caixas "Quem pode" e "Plano", GERADAS do cabeçalho do artigo (planta, seção 3.6):
 //   - Quem pode usa os nomes que o escritório deu aos papéis (decisão 5); todos os cinco = "toda a equipe"; os papéis de
 //     `so_na_equipe` vêm à parte, "só nos projetos em que estão na equipe" (revisão da Rodada 3);
-//   - Plano sai do catálogo (minPlanFor): se o catálogo mudar, o artigo muda sozinho. Para a gestão, com o link
+//   - Plano sai do catálogo do painel (planWith): se o catálogo mudar, o artigo muda sozinho. Para a gestão, com o link
 //     "Conhecer os planos", como o cadeado (Q-E.3); para Coordenador e Colaborador, só o aviso.
 
 const ALL_INTERNAL = ['owner', 'admin', 'manager', 'team', 'member'];
@@ -45,14 +46,15 @@ export const QuemPodeBox: React.FC<{ meta: HelpFrontmatter; compact?: boolean }>
 
 export const PlanoBox: React.FC<{ meta: HelpFrontmatter; compact?: boolean }> = ({ meta, compact }) => {
   const role = useUserRole();
+  const { featureText, planWith } = usePlan();
   const feature = meta.plano as FeatureKey;
-  if (!feature || !(feature in FEATURE_LABELS)) return null;
-  const plano = PLAN_LABELS[minPlanFor(feature)];
+  if (!feature || !(feature in FEATURE_TEXTS)) return null;
+  const plano = planWith(feature);
   return (
     <div className={`flex items-start gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-gray-700 ${compact ? 'px-3 py-2 text-xs' : 'px-4 py-3 text-sm'}`}>
       <Lock size={compact ? 14 : 16} className="mt-0.5 shrink-0 text-gray-400" />
       <p>
-        <span className="font-semibold text-gray-900">Plano:</span> {FEATURE_LABELS[feature]} — disponível a partir do plano <strong>{plano}</strong>.
+        <span className="font-semibold text-gray-900">Plano:</span> {featureText(feature).label} — {plano ? <>disponível a partir do plano <strong>{plano}</strong></> : 'fora dos planos à venda no momento'}.
         {canSeeUpgradeNotice(role) && (
           <>
             {' '}

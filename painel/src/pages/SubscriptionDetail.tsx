@@ -17,14 +17,16 @@ import { regraDoCupom } from '../lib/cupons';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
 import { Chip } from '../components/Chip';
+import { PassosDaCobranca } from '../components/PassosDaCobranca';
 import { ErroTela, Esqueleto } from '../components/Estados';
+import { Aba, Abas, useAbas, type ItemDeAba } from '../components/Abas';
 
 function Bloco({ titulo, texto, children }: { titulo: string; texto?: string; children: React.ReactNode }) {
   return (
-    <section className="mt-12">
-      <h2 className="text-xl">{titulo}</h2>
-      {texto && <p className="mt-1.5 max-w-2xl text-paper-300">{texto}</p>}
-      <div className="mt-5">{children}</div>
+    <section className="mt-3">
+      <h2 className="sr-only">{titulo}</h2>
+      {texto && <p className="max-w-3xl text-sm text-paper-300">{texto}</p>}
+      <div className="mt-2">{children}</div>
     </section>
   );
 }
@@ -96,7 +98,7 @@ function Cobranca({ c, estado, aoMudar }: { c: CobrancaDaAssinatura; estado: Est
   }
 
   return (
-    <li className="p-5 sm:p-6">
+    <li className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-medium text-paper-50">{TIPO_COBRANCA[c.kind] ?? c.kind}</p>
@@ -117,6 +119,8 @@ function Cobranca({ c, estado, aoMudar }: { c: CobrancaDaAssinatura; estado: Est
           <Chip tom={s.tom}>{s.texto}</Chip>
         </div>
       </div>
+
+      <PassosDaCobranca c={c} />
 
       {c.status === 'paid' || c.paid_cents ? (
         <p className="mt-3 text-sm text-paper-300">
@@ -201,9 +205,10 @@ export default function SubscriptionDetail() {
   const a = base.data?.assinatura;
   const estado = base.data?.estado ?? null;
   useTitulo(a ? `Assinatura de ${a.customer.name}` : 'Assinatura');
+  const [aba, setAba] = useAbas<string>(['cobrancas', 'cadastro', 'estornos', 'notas', 'historico']);
 
   const voltar = (
-    <Link to="/assinaturas" className="mb-8 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
+    <Link to="/assinaturas" className="mb-3 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
       <ArrowLeft aria-hidden className="h-4 w-4" /> Assinaturas
     </Link>
   );
@@ -213,7 +218,7 @@ export default function SubscriptionDetail() {
     return (
       <>
         {voltar}
-        {naoExiste ? <h1 className="text-[34px] leading-tight">Esta assinatura não existe.</h1> : <ErroTela erro={base.error} aoTentar={base.recarregar} />}
+        {naoExiste ? <h1 className="text-[26px] leading-tight">Esta assinatura não existe.</h1> : <ErroTela erro={base.error} aoTentar={base.recarregar} />}
       </>
     );
   }
@@ -237,7 +242,7 @@ export default function SubscriptionDetail() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="rotulo">Assinatura {a.id}</p>
-          <h1 className="mt-3 text-[34px] leading-tight">{a.customer.name}</h1>
+          <h1 className="mt-2 text-[26px] leading-tight">{a.customer.name}</h1>
           <p className="mt-2 text-paper-300">
             Plano {a.plan.name}, versão {a.plan.version}, {CICLO[a.cycle].toLowerCase()}
           </p>
@@ -245,7 +250,25 @@ export default function SubscriptionDetail() {
         <Chip tom={s.tom}>{s.texto}</Chip>
       </header>
 
-      <dl className="cartao mt-8 grid gap-x-8 gap-y-5 p-6 sm:grid-cols-2 lg:grid-cols-4">
+      <Abas
+        rotulo="Partes da assinatura"
+        className="mt-3"
+        atual={aba}
+        aoEscolher={setAba}
+        itens={
+          [
+            { id: 'cobrancas', nome: 'Cobranças' },
+            { id: 'cadastro', nome: 'Cadastro' },
+            ...(a.refunds.length > 0 ? [{ id: 'estornos', nome: 'Estornos' }] : []),
+            ...(a.tax_invoices.length > 0 ? [{ id: 'notas', nome: 'Notas fiscais' }] : []),
+            { id: 'historico', nome: 'Histórico' },
+          ] satisfies ItemDeAba<string>[]
+        }
+      />
+      {a.cancel_at_period_end && <p className="mt-3 text-sm text-warn">Cancelamento pedido: vale até o fim do período.</p>}
+
+      <Aba ativa={aba === 'cadastro'}>
+      <dl className="cartao mt-3 grid gap-x-6 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <Fato rotulo="Valor">
           <span className="num">{reais(a.price_cents)}</span> · {CICLO[a.cycle].toLowerCase()}
         </Fato>
@@ -279,8 +302,9 @@ export default function SubscriptionDetail() {
           <span className="num break-all text-[13px]">{a.customer.tramo_office_id}</span>
         </Fato>
       </dl>
-      {a.cancel_at_period_end && <p className="mt-3 text-sm text-warn">Cancelamento pedido: vale até o fim do período.</p>}
+      </Aba>
 
+      <Aba ativa={aba === 'cobrancas'}>
       <Bloco titulo="Cobranças" texto="Da mais nova para a mais antiga. O link de pagamento fica na cobrança em aberto.">
         {a.invoices.length === 0 ? (
           <p className="text-paper-500">Nenhuma cobrança ainda.</p>
@@ -292,8 +316,10 @@ export default function SubscriptionDetail() {
           </ul>
         )}
       </Bloco>
+      </Aba>
 
       {a.refunds.length > 0 && (
+        <Aba ativa={aba === 'estornos'}>
         <Bloco titulo="Estornos">
           <ul className="cartao divide-y divide-ink-700">
             {a.refunds.map((r) => (
@@ -306,23 +332,27 @@ export default function SubscriptionDetail() {
             ))}
           </ul>
         </Bloco>
+        </Aba>
       )}
 
       {a.tax_invoices.length > 0 && (
-        <Bloco titulo="Notas fiscais" texto="Hoje as notas são simuladas: a emissão de verdade ainda não está ligada.">
+        <Aba ativa={aba === 'notas'}>
+        <Bloco titulo="Notas fiscais" texto="Uma nota por pagamento. Para tentar de novo, conferir no Bling ou enviar à prefeitura, use Cobrança, Notas fiscais.">
           <ul className="cartao divide-y divide-ink-700">
             {a.tax_invoices.map((n) => (
               <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                 <span className="text-paper-100">
                   {n.number ? `Nota ${n.number}` : 'Nota sem número'} · <span className="num">{reais(n.amount_cents)}</span>
                 </span>
-                <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{n.status === 'issued' && !n.sent_to_city ? 'Criada no Bling, não enviada' : (SITUACAO_NOTA[n.status] ?? n.status)}</Chip>
+                <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{n.status === 'issued' && !n.sent_to_city ? 'Falta enviar à prefeitura' : (SITUACAO_NOTA[n.status] ?? n.status)}</Chip>
               </li>
             ))}
           </ul>
         </Bloco>
+        </Aba>
       )}
 
+      <Aba ativa={aba === 'historico'}>
       <Bloco titulo="Histórico">
         {a.events.length === 0 ? (
           <p className="text-paper-500">Nada registrado ainda.</p>
@@ -337,6 +367,7 @@ export default function SubscriptionDetail() {
           </ul>
         )}
       </Bloco>
+      </Aba>
     </>
   );
 }

@@ -35,6 +35,8 @@ uses
   AdminBlingControllerU,
   AdminEmailControllerU,
   AdminCouponControllerU,
+  AdminTransferControllerU,
+  AdminTaxControllerU,
   AdminUsersControllerU,
   AdminBackupControllerU,
   AdminStorageControllerU,
@@ -134,6 +136,8 @@ begin
   FMVC.AddController(TAdminBlingController);
   FMVC.AddController(TAdminEmailController);
   FMVC.AddController(TAdminCouponController);
+  FMVC.AddController(TAdminTransferController);
+  FMVC.AddController(TAdminTaxController);
   FMVC.AddController(TAdminUsersController);
   FMVC.AddController(TAdminBackupController);
   FMVC.AddController(TAdminStorageController);

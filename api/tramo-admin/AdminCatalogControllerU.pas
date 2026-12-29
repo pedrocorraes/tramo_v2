@@ -20,10 +20,20 @@ type
   public
     [MVCPath('/resources')]
     [MVCHTTPMethod([httpGET])]
-    [MVCSwagSummary('Recursos', 'Lista os recursos que o Tramo sabe controlar (fun'#$00E7''#$00F5'es que ligam e desligam, e limites com n'#$00FA'mero). S'#$00F3' leitura: um recurso novo entra depois de programado no Tramo. data: lista de {key, label, kind (feature|limit), unit, description, sort}.', 'listResources')]
+    [MVCSwagSummary('Recursos', 'Lista os recursos que o Tramo sabe controlar (fun'#$00E7''#$00F5'es que ligam e desligam, e limites com n'#$00FA'mero). Um recurso novo entra depois de programado no Tramo. data: lista de {key, label, kind (feature|limit|fixed), unit, description, sort}. fixed = est'#$00E1' em todos os planos: s'#$00F3' o texto se edita.', 'listResources')]
     [MVCSwagResponses(200, 'Lista de recursos')]
     [MVCSwagResponses(401, 'Sem sess'#$00E3'o (SESSION)', TAdminErrorResponse)]
     procedure ListResources;
+
+    [MVCPath('/resources/($key)')]
+    [MVCHTTPMethod([httpPATCH])]
+    [MVCSwagSummary('Recursos', 'Muda o nome e a descri'#$00E7''#$00E3'o de uma fun'#$00E7''#$00E3'o (s'#$00F3' o que for enviado muda). Vale para todos os planos e segue para o Tramo sem publicar de novo. A chave n'#$00E3'o muda: '#$00E9' ela que o app confere.', 'updateResource')]
+    [MVCSwagParam(plPath, 'key', 'Chave da fun'#$00E7''#$00E3'o', ptString, True)]
+    [MVCSwagParam(plBody, 'body', 'Os textos', TResourceTextBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'A fun'#$00E7''#$00E3'o como ficou')]
+    [MVCSwagResponses(404, 'Fun'#$00E7''#$00E3'o desconhecida (RESOURCE-NOT-FOUND)', TAdminErrorResponse)]
+    [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-RESOURCE)', TAdminErrorResponse)]
+    procedure UpdateResource;
 
     [MVCPath('/plans')]
     [MVCHTTPMethod([httpGET])]
@@ -220,7 +230,7 @@ begin
     '  ''monthly'', (SELECT x.amount_cents FROM plan_version_prices x WHERE x.version_id = v.id AND x.cycle = ''monthly''), ' +
     '  ''annual'', (SELECT x.amount_cents FROM plan_version_prices x WHERE x.version_id = v.id AND x.cycle = ''annual'')), ' +
     '''resources'', (SELECT COALESCE(jsonb_agg(jsonb_build_object(' +
-    '    ''key'', r.key, ''label'', r.label, ''kind'', r.kind, ''unit'', r.unit, ' +
+    '    ''key'', r.key, ''label'', r.label, ''description'', r.description, ''kind'', r.kind, ''unit'', r.unit, ' +
     '    ''defined'', (r.kind = ''feature'' OR x.resource_key IS NOT NULL), ' +
     '    ''enabled'', CASE WHEN r.kind = ''feature'' THEN COALESCE(x.enabled, false) ELSE NULL END, ' +
     '    ''value'', CASE WHEN r.kind = ''limit'' THEN x.limit_value ELSE NULL END, ' +
@@ -435,16 +445,97 @@ end;
 
 { ---------------------------------------------------------------------------------------------------------------- }
 
+const
+  { funcoes e limites, mais o que esta em todos os planos (kind fixed: so tem texto, nenhum plano liga ou desliga) }
+  ALL_RESOURCES = '(SELECT key, label, kind, unit, description, sort FROM resources UNION ALL ' +
+    'SELECT key, label, ''fixed'', '''', description, sort FROM base_functions) r';
+
 procedure TAdminCatalogController.ListResources;
 begin
   try
     Authenticate;
     RenderDataText(200, QueryJsonRows(
       'SELECT CAST(jsonb_build_object(''key'', key, ''label'', label, ''kind'', kind, ''unit'', unit, ' +
-      '''description'', description, ''sort'', sort) AS text) AS j FROM resources ORDER BY sort, key', nil));
+      '''description'', description, ''sort'', sort) AS text) AS j FROM ' + ALL_RESOURCES + ' ORDER BY sort, key', nil));
   except
     on E: Exception do
       RenderException(E);
+  end;
+end;
+
+procedure TAdminCatalogController.UpdateResource;
+var
+  LUser: TAdminUser;
+  LBody: TJSONObject;
+  LKey, LLabel, LDescription, LJson: string;
+  LHasLabel, LHasDescription: Boolean;
+begin
+  LBody := nil;
+  try
+    try
+      LUser := Authenticate;
+      LKey := Copy(Trim(Context.Request.Params['key']), 1, 60);
+      LBody := ReadBody;
+      LHasLabel := JVal(LBody, 'label') <> nil;
+      LHasDescription := JVal(LBody, 'description') <> nil;
+      if not (LHasLabel or LHasDescription) then
+        raise EAdminHttp.Create(422, 'VAL-RESOURCE', Pt('Envie ao menos um campo: label ou description.'));
+      if LHasLabel then
+      begin
+        LLabel := TextField(LBody, 'label', 80, False, 'VAL-RESOURCE');
+        if LLabel = '' then
+          raise EAdminHttp.Create(422, 'VAL-RESOURCE', Pt('Informe o nome da fun'#$00E7''#$00E3'o.'));
+      end;
+      LDescription := TextField(LBody, 'description', 240, False, 'VAL-RESOURCE');
+      RunTx(
+        procedure(const ATx: IFwkTransaction)
+        var
+          LOld: TFwkRowSet;
+          LFrom, LOldLabel, LOldDescription: string;
+          LAudit: TJSONObject;
+        begin
+          { so funcao: o nome e a unidade dos limites sao fixos }
+          LFrom := 'resources WHERE kind = ''feature'' AND key = :k';
+          if QueryScalar('SELECT key AS v FROM base_functions WHERE key = :k', [P('k', LKey)], ATx) <> '' then
+            LFrom := 'base_functions WHERE key = :k';
+          LOld := GDb.Query('SELECT label, description FROM ' + LFrom + ' FOR UPDATE', [P('k', LKey)], ATx);
+          try
+            if LOld.Count = 0 then
+              raise EAdminHttp.Create(404, 'RESOURCE-NOT-FOUND', Pt('Esta fun'#$00E7''#$00E3'o n'#$00E3'o existe no cat'#$00E1'logo.'));
+            LOldLabel := VarText(LOld[0]['label']);
+            LOldDescription := VarText(LOld[0]['description']);
+          finally
+            LOld.Free;
+          end;
+          if not LHasLabel then
+            LLabel := LOldLabel;
+          if not LHasDescription then
+            LDescription := LOldDescription;
+          if (LLabel <> LOldLabel) or (LDescription <> LOldDescription) then
+          begin
+            GDb.Execute('UPDATE ' + StringReplace(LFrom, ' WHERE', ' SET label = :l, description = :d WHERE', []),
+              [P('l', LLabel), P('d', LDescription), P('k', LKey)], ATx);
+            LAudit := TJSONObject.Create;
+            try
+              LAudit.AddPair('label', TJSONObject.Create.AddPair('from', LOldLabel).AddPair('to', LLabel));
+              LAudit.AddPair('description', TJSONObject.Create.AddPair('from', LOldDescription).AddPair('to', LDescription));
+              AuditAdd(ATx, LUser.Username, 'resource.update', 'resource', LKey, ClientIp, LAudit.ToJSON);
+            finally
+              LAudit.Free;
+            end;
+            { os textos vao no catalogo do Tramo, na mesma transacao }
+            QueueCatalogEvent(ATx, BillingNowUtc, False);
+          end;
+          LJson := QueryScalar('SELECT CAST(jsonb_build_object(''key'', key, ''label'', label, ''kind'', kind, ''unit'', unit, ' +
+            '''description'', description, ''sort'', sort) AS text) AS v FROM ' + ALL_RESOURCES + ' WHERE key = :k', [P('k', LKey)], ATx);
+        end);
+      RenderDataText(200, LJson);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
   end;
 end;
 

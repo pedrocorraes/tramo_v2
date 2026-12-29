@@ -31,8 +31,8 @@ export default function Users() {
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
         <div>
           <p className="rotulo">Sistema</p>
-          <h1 className="mt-3 text-[34px] leading-tight">Usuários</h1>
-          <p className="mt-2 max-w-2xl text-paper-300">
+          <h1 className="mt-2 text-[26px] leading-tight">Usuários</h1>
+          <p className="mt-1 max-w-3xl text-paper-300">
             Quem entra neste painel. Todos podem tudo. O usuário novo recebe uma senha temporária, mostrada uma vez aqui, e troca a senha no primeiro
             acesso.
           </p>
@@ -42,7 +42,7 @@ export default function Users() {
         </button>
       </header>
 
-      <div className="mt-8">
+      <div className="mt-5">
         {lista.loading && !usuarios ? (
           <Esqueleto className="h-40 w-full" />
         ) : lista.error ? (
@@ -51,7 +51,7 @@ export default function Users() {
           usuarios && (
             <ul className="cartao divide-y divide-ink-700">
               {usuarios.map((u) => (
-                <li key={u.id} className={`grid gap-x-6 gap-y-3 p-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center ${u.active ? '' : 'opacity-70'}`}>
+                <li key={u.id} className={`grid gap-x-6 gap-y-3 px-5 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center ${u.active ? '' : 'opacity-70'}`}>
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 font-medium text-paper-50">
                       <span className="truncate">{u.display_name || u.username}</span>

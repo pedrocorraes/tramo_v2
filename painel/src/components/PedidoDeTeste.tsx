@@ -68,7 +68,7 @@ export function PedidoDeTeste() {
   }
 
   return (
-    <section className="cartao mt-6 p-6" aria-label="Pedido de teste">
+    <section className="cartao mt-3 p-5" aria-label="Pedido de teste">
       <h2 className="text-xl">Pedido de teste</h2>
       <p className="mt-1.5 max-w-3xl text-paper-300">
         Cria no Bling um pedido de venda com o serviço de um plano, para conferir se a ligação funciona. Só o pedido: não gera nota fiscal, não lança contas a receber e não mexe em estoque.

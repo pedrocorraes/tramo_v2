@@ -97,7 +97,7 @@ begin
   LEmail := QueryScalar('SELECT alert_email FROM backup_settings WHERE id = 1', nil);
   Result := '{"items":' + LItems + ',"destinations":' + LDestinations + ',"runs":' + LRuns +
     ',"alert_email":' + JsonQuote(LEmail) + ',"password_on_server":' + LProtected +
-    ',"email_real":' + LowerCase(BoolToStr(IntegrationIsReal('email'), True)) + '}';
+    ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
 end;
 
 function ReadInt(const ABody: TJSONObject; const AName, ALabel: string; const AMin, AMax, ADefault: Int64): Int64;

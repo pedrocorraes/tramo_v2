@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Eye, EyeOff, PlugZap, Trash2 } from 'lucide-react';
 import {
   ApiError,
+  blingLinkDeRedirecionamento,
   previewNfse,
   putIntegrationEnvironment,
   putIntegrationValues,
@@ -13,6 +14,7 @@ import {
   type PreviaDaNota,
 } from '../lib/api';
 import { EXPLICA_AMBIENTE, NOME_DO_AMBIENTE } from '../lib/integracoes';
+import { Aba, Abas, useAbas, type ItemDeAba } from './Abas';
 import { BlingConexao } from './BlingConexao';
 import { BotaoCopiar } from './BotaoCopiar';
 import { Chip } from './Chip';
@@ -27,7 +29,7 @@ const mensagem = (e: unknown, padrao: string) => {
 type AmbienteComCredencial = 'homologacao' | 'producao';
 
 /** As credenciais de UM ambiente: o que já está preenchido e o que se digita agora. Segredo nunca volta do servidor. */
-function CartaoDeCredenciais({ integ, ambiente, aoMudar }: { integ: Integracao; ambiente: AmbienteComCredencial; aoMudar: (i: Integracao) => void }) {
+function CartaoDeCredenciais({ integ, ambiente, aoMudar, titulo, recolhidos = [] }: { integ: Integracao; ambiente: AmbienteComCredencial; aoMudar: (i: Integracao) => void; titulo?: string; /** campos que já vêm preenchidos: ficam fechados */ recolhidos?: string[] }) {
   const [digitado, setDigitado] = useState<Record<string, string>>({});
   const [apagar, setApagar] = useState<Record<string, boolean>>({});
   const [enviando, setEnviando] = useState(false);
@@ -62,41 +64,54 @@ function CartaoDeCredenciais({ integ, ambiente, aoMudar }: { integ: Integracao; 
     }
   }
 
+  // as seções do provedor (no Mercado Pago: aplicação e usuários de teste) viram abas
+  const secoes = [...new Set(campos.map((c) => c.section ?? ''))];
+  const [secao, setSecao] = useAbas(secoes, { noEndereco: false });
+  const visiveis = campos.filter((c) => !recolhidos.includes(c.key) && (c.section ?? '') === secao);
+  // da segunda seção em diante, enche a primeira coluna antes da segunda (vendedor de um lado, comprador do outro)
+  const emColunas = secoes.indexOf(secao) > 0;
+
+  // função que desenha, não componente: assim o campo não perde o que se digita a cada tecla
+  function campo(c: CampoDeIntegracao) {
+    return (
+      <div key={c.key} className="min-w-0">
+        <Campo key={`${c.key}:${valores[c.key]?.hint ?? ''}`} provider={integ.provider} c={c} atual={valores[c.key]} ambiente={ambiente} digitado={digitado[c.key]} apagando={!!apagar[c.key]} aoDigitar={(v) => setDigitado({ ...digitado, [c.key]: v })} aoApagar={(v) => setApagar({ ...apagar, [c.key]: v })} />
+      </div>
+    );
+  }
+
   return (
-    <section className="cartao p-6" aria-label={`Credenciais de ${NOME_DO_AMBIENTE[ambiente]}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl">Credenciais de {NOME_DO_AMBIENTE[ambiente].toLowerCase()}</h2>
-        {emUso && <Chip tom="marca">Em uso</Chip>}
+    <section className="cartao p-5" aria-label={titulo ?? `Credenciais de ${NOME_DO_AMBIENTE[ambiente]}`}>
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="text-lg">{titulo ?? `Credenciais de ${NOME_DO_AMBIENTE[ambiente].toLowerCase()}`}</h2>
+        {emUso && !titulo && <Chip tom="marca">Em uso</Chip>}
+        {faltam.length > 0 && <p className="text-sm text-warn">Falta preencher: {faltam.map((k) => integ.fields.find((f) => f.key === k)?.label ?? k).join(', ')}.</p>}
       </div>
-      {faltam.length > 0 && (
-        <p className="mt-2 text-sm text-warn">
-          Falta preencher: {faltam.map((k) => integ.fields.find((f) => f.key === k)?.label ?? k).join(', ')}.
-        </p>
-      )}
-      <div className="mt-5 space-y-5">
-        {campos.map((c, i) => (
-          <div key={c.key}>
-            {c.section && c.section !== campos[i - 1]?.section && (
-              <h3 className={`mb-4 text-base font-medium text-paper-100 ${i > 0 ? 'mt-3 border-t border-ink-700 pt-6' : ''}`}>{c.section}</h3>
-            )}
-            <Campo key={`${c.key}:${valores[c.key]?.hint ?? ''}`} provider={integ.provider} c={c} atual={valores[c.key]} ambiente={ambiente} digitado={digitado[c.key]} apagando={!!apagar[c.key]} aoDigitar={(v) => setDigitado({ ...digitado, [c.key]: v })} aoApagar={(v) => setApagar({ ...apagar, [c.key]: v })} />
-          </div>
-        ))}
+      {secoes.length > 1 && <Abas rotulo="Grupos de campos" className="mt-2" itens={secoes.map((x) => ({ id: x, nome: x || 'Gerais' }))} atual={secao} aoEscolher={setSecao} />}
+      <div className={`mt-4 grid items-start gap-x-6 gap-y-4 md:grid-cols-2 ${emColunas ? 'md:grid-flow-col' : ''}`} style={emColunas ? { gridTemplateRows: `repeat(${Math.ceil(visiveis.length / 2)}, auto)` } : undefined}>
+        {visiveis.map(campo)}
       </div>
-      {erro && (
-        <p role="alert" className="mt-4 text-sm text-bad">
-          {erro}
-        </p>
+      {recolhidos.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm text-paper-300 hover:text-paper-50">Servidor de envio e remetente (já vêm preenchidos)</summary>
+          <div className="mt-4 grid items-start gap-x-6 gap-y-4 md:grid-cols-2">{campos.filter((c) => recolhidos.includes(c.key)).map(campo)}</div>
+        </details>
       )}
-      {ok && total === 0 && (
-        <p role="status" className="mt-4 text-sm text-ok">
-          Gravado.
-        </p>
-      )}
-      <div className="mt-5">
-        <button type="button" onClick={() => void salvar()} disabled={enviando || total === 0} className="botao-primario">
+      {/* sempre à vista: não é preciso rolar até o fim para gravar */}
+      <div className="sticky bottom-0 -mx-5 -mb-5 mt-4 flex flex-wrap items-center gap-3 rounded-b-xl border-t border-ink-700 bg-ink-850 px-5 py-3">
+        <button type="button" onClick={() => void salvar()} disabled={enviando || total === 0} className="botao-primario !py-2">
           {enviando ? 'Gravando…' : total > 0 ? `Gravar (${total} ${total === 1 ? 'campo' : 'campos'})` : 'Gravar'}
         </button>
+        {erro && (
+          <p role="alert" className="text-sm text-bad">
+            {erro}
+          </p>
+        )}
+        {ok && total === 0 && (
+          <p role="status" className="text-sm text-ok">
+            Gravado.
+          </p>
+        )}
       </div>
     </section>
   );
@@ -183,17 +198,25 @@ function Campo({
           {erroRevelar}
         </p>
       )}
-      <p className="mt-1.5 text-sm leading-relaxed text-paper-500">{c.help}</p>
-      <div className="mt-1 flex flex-wrap items-center gap-4">
+      {/* a ajuda recolhida e os botões do campo dividem a mesma linha */}
+      <div className="mt-1 flex flex-wrap items-start gap-x-4 gap-y-1">
+      {(c.help?.length ?? 0) > 90 ? (
+        <details className="open:basis-full">
+          <summary className="cursor-pointer text-[13px] text-paper-500 hover:text-paper-100">Onde encontrar e para que serve</summary>
+          <p className="mt-1 text-sm leading-relaxed text-paper-500">{c.help}</p>
+        </details>
+      ) : (
+        c.help && <p className="basis-full text-[13px] text-paper-500">{c.help}</p>
+      )}
         {copiavel && <BotaoCopiar texto={atual!.value!} rotulo={c.label} />}
         {c.revealable && preenchido && (
-          <button type="button" onClick={() => void revelar()} disabled={revelando} className="inline-flex items-center gap-1.5 text-sm text-paper-500 hover:text-paper-50">
+          <button type="button" onClick={() => void revelar()} disabled={revelando} className="inline-flex items-center gap-1.5 text-[13px] text-paper-500 hover:text-paper-50">
             {revelado !== null ? <EyeOff aria-hidden className="h-3.5 w-3.5" /> : <Eye aria-hidden className="h-3.5 w-3.5" />}
             {revelando ? 'Abrindo…' : revelado !== null ? 'Esconder' : 'Mostrar'}
           </button>
         )}
         {atual?.set && (
-          <button type="button" onClick={() => aoApagar(!apagando)} className="inline-flex items-center gap-1.5 text-sm text-paper-500 hover:text-bad">
+          <button type="button" onClick={() => aoApagar(!apagando)} className="inline-flex items-center gap-1.5 text-[13px] text-paper-500 hover:text-bad">
             <Trash2 aria-hidden className="h-3.5 w-3.5" /> {apagando ? 'Não apagar' : 'Apagar este valor'}
           </button>
         )}
@@ -219,7 +242,7 @@ function PreviaDaNotaFiscal() {
     }
   }
   return (
-    <section className="cartao mt-6 p-6" aria-label="Prévia da nota">
+    <section className="cartao p-5" aria-label="Prévia da nota">
       <h2 className="text-xl">Antes da primeira nota</h2>
       <p className="mt-1.5 max-w-3xl text-paper-300">
         Mostra exatamente o que o Tramo mandaria ao Bling, sem mandar nada. Leve ao contador para conferir a descrição, o código do serviço e os valores. Em homologação só sai nota até o valor máximo; acima disso a nota fica travada e vira pendência.
@@ -250,11 +273,88 @@ function PreviaDaNotaFiscal() {
 }
 
 /**
+ * O e-mail não tem ambiente para escolher: fora da produção vai tudo para a caixa de testes e nada se cadastra;
+ * na produção pede a conta que envia. Depois de gravar, a senha é conferida sozinha.
+ */
+function PainelDoEmail({ integ, aoMudar }: { integ: Integracao; aoMudar: (i: Integracao) => void }) {
+  const [teste, setTeste] = useState<{ ok: boolean | null; message: string } | null>(null);
+  const [testando, setTestando] = useState(false);
+  const modo = integ.email_mode;
+
+  async function testar() {
+    setTestando(true);
+    setTeste(null);
+    try {
+      setTeste(await testIntegration(integ.provider));
+    } catch (e) {
+      setTeste({ ok: false, message: mensagem(e, 'Não consegui testar.') });
+    } finally {
+      setTestando(false);
+    }
+  }
+
+  const botao = (
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      <button type="button" onClick={() => void testar()} disabled={testando} className="botao-discreto">
+        <PlugZap aria-hidden className="h-4 w-4" /> {testando ? 'Testando…' : 'Testar o envio'}
+      </button>
+      {teste && (
+        <span role="status" className={`text-sm ${teste.ok === true ? 'text-ok' : teste.ok === false ? 'text-bad' : 'text-paper-300'}`}>
+          {teste.message}
+        </span>
+      )}
+    </div>
+  );
+
+  if (modo !== 'producao') {
+    return (
+      <section className="cartao p-6" aria-label="Envio de e-mail">
+        <h2 className="text-xl">Nada a cadastrar</h2>
+        <p className="mt-1.5 max-w-3xl text-paper-300">
+          {modo === 'mailpit'
+            ? 'Neste servidor os e-mails vão para a caixa de testes e não chegam a ninguém. A conta que envia de verdade é cadastrada no painel do servidor de produção.'
+            : 'Desenvolvimento: o envio é simulado e nenhum e-mail sai.'}
+        </p>
+        {modo === 'mailpit' && (
+          <a href="/mailpit/" target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-tramo-400 underline">
+            Abrir a caixa de testes
+          </a>
+        )}
+        {modo === 'mailpit' && botao}
+      </section>
+    );
+  }
+
+  return (
+    <>
+      <section className="cartao p-6" aria-label="Envio de e-mail">
+        <h2 className="text-xl">{integ.email_ready ? 'Pronto para enviar' : 'Falta a conta que envia'}</h2>
+        <p className="mt-1.5 max-w-3xl text-paper-300">
+          {integ.server_account && !integ.values.producao.smtp_user?.set
+            ? `O servidor já tem uma conta de envio (${integ.server_account}). Preencha abaixo só se quiser usar outra para os avisos de cobrança.`
+            : 'Informe o e-mail que envia e a senha dele. O resto o sistema monta.'}
+        </p>
+        {botao}
+      </section>
+      <div className="mt-6">
+        <CartaoDeCredenciais integ={integ} ambiente="producao" titulo="Conta que envia" recolhidos={['smtp_host', 'smtp_port', 'from_address']} aoMudar={(i) => { aoMudar(i); void testar(); }} />
+      </div>
+    </>
+  );
+}
+
+/**
  * Tudo o que se configura numa integração: o ambiente em uso, as credenciais e, no Bling, a conexão e o pedido de teste.
  * Usado na página da integração e no assistente de configuração (que passa `somente` para mostrar só as credenciais do
  * ambiente daquele servidor).
  */
-export function PainelDaIntegracao({ integ, aoMudar, somente }: { integ: Integracao; aoMudar: (i: Integracao) => void; somente?: AmbienteComCredencial }) {
+export function PainelDaIntegracao(props: PropsDoPainel) {
+  return props.integ.provider === 'email' ? <PainelDoEmail integ={props.integ} aoMudar={props.aoMudar} /> : <PainelComAmbientes {...props} />;
+}
+
+type PropsDoPainel = { integ: Integracao; aoMudar: (i: Integracao) => void; somente?: AmbienteComCredencial };
+
+function PainelComAmbientes({ integ, aoMudar, somente }: PropsDoPainel) {
   const [trocando, setTrocando] = useState<AmbienteDeIntegracao | null>(null);
   const [confirmacao, setConfirmacao] = useState('');
   const [salvando, setSalvando] = useState(false);
@@ -264,6 +364,21 @@ export function PainelDaIntegracao({ integ, aoMudar, somente }: { integ: Integra
   const [conexoes, setConexoes] = useState(0);
 
   const producaoPermitida = integ.allowed_environments.includes('producao');
+  // Fora da produção, o cartão de produção só aparece se já houver algo gravado, para poder apagar.
+  const comHomologacao = somente !== 'producao';
+  const comProducao = somente !== 'homologacao' && (producaoPermitida || Object.values(integ.values.producao).some((v) => v.set));
+  const doisAmbientes = comHomologacao && comProducao;
+  const bling = integ.provider === 'bling';
+  const abas: ItemDeAba<string>[] = [
+    ...(comHomologacao ? [{ id: 'homologacao', nome: doisAmbientes ? 'Credenciais de homologação' : 'Credenciais' }] : []),
+    ...(comProducao ? [{ id: 'producao', nome: doisAmbientes ? 'Credenciais de produção' : 'Credenciais' }] : []),
+    ...(bling ? [{ id: 'conexao', nome: 'Conexão' }, { id: 'pedido', nome: 'Pedido de teste' }] : []),
+    ...(integ.provider === 'nfse' ? [{ id: 'previa', nome: 'Antes da primeira nota' }] : []),
+  ];
+  const emUso = integ.environment === 'producao' && comProducao ? 'producao' : abas[0]?.id;
+  // no Bling com as credenciais já preenchidas, o que falta fazer é conectar
+  const faltaNoEmUso = integ.environment === 'simulado' ? true : (integ.missing[integ.environment]?.length ?? 0) > 0;
+  const [aba, setAba] = useAbas(abas.map((x) => x.id), { inicial: bling && !faltaNoEmUso ? 'conexao' : emUso });
 
   async function trocar(novo: AmbienteDeIntegracao) {
     setSalvando(true);
@@ -294,10 +409,9 @@ export function PainelDaIntegracao({ integ, aoMudar, somente }: { integ: Integra
 
   return (
     <>
-      <section className="cartao p-6" aria-label="Ambiente em uso">
-        <h2 className="text-xl">Ambiente em uso</h2>
-        <p className="mt-1.5 text-paper-300">É o que o Tramo usa agora. Cada ambiente tem as próprias credenciais, abaixo.</p>
-        <div role="radiogroup" aria-label="Ambiente em uso" className="mt-4 grid gap-3 sm:grid-cols-3">
+      <section className="cartao flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3" aria-label="Ambiente em uso">
+        <h2 className="text-base">Ambiente em uso</h2>
+        <div role="radiogroup" aria-label="Ambiente em uso" className="flex gap-1 rounded-lg border border-ink-700 p-1">
           {integ.allowed_environments.map((a) => {
             const ativo = integ.environment === a && !integ.production_blocked;
             return (
@@ -307,65 +421,89 @@ export function PainelDaIntegracao({ integ, aoMudar, somente }: { integ: Integra
                 role="radio"
                 aria-checked={ativo}
                 disabled={salvando}
+                title={EXPLICA_AMBIENTE[a]}
                 onClick={() => {
                   if (ativo) return;
                   setErro(null);
                   if (a === 'producao') setTrocando(a);
                   else void trocar(a);
                 }}
-                className={`rounded-lg border p-4 text-left transition-colors ${ativo ? 'border-tramo-400 bg-tramo-400/10' : 'border-ink-700 hover:border-ink-600 hover:bg-ink-800'}`}
+                className={`rounded-md px-4 py-1.5 font-medium transition-colors ${ativo ? 'bg-tramo-400 text-ink-950' : 'text-paper-300 hover:bg-ink-800 hover:text-paper-50'}`}
               >
-                <span className="flex items-center justify-between gap-2 font-medium text-paper-50">
-                  {NOME_DO_AMBIENTE[a]}
-                  {ativo && <Chip tom="marca">Em uso</Chip>}
-                </span>
-                <span className="mt-1.5 block text-sm leading-relaxed text-paper-300">{EXPLICA_AMBIENTE[a]}</span>
+                {NOME_DO_AMBIENTE[a]}
               </button>
             );
           })}
         </div>
-        {integ.production_blocked ? (
-          <p role="alert" className="mt-4 text-sm text-warn">
-            A produção estava escolhida para esta integração, mas este servidor não é o de produção. Por segurança ela está no simulado. Escolha Simulado ou Homologação para confirmar.
-          </p>
-        ) : (
-          !producaoPermitida && <p className="mt-4 text-sm text-paper-300">Este servidor não é o de produção, por isso a opção Produção não aparece aqui. As credenciais reais são cadastradas no painel do servidor de produção.</p>
-        )}
-        {integ.legacy && integ.environment !== 'simulado' && (
-          <p className="mt-4 text-sm text-warn">Hoje esta integração usa as variáveis do servidor (.env). Ao gravar qualquer campo aqui, os valores passam a ficar guardados pelo painel, separados por ambiente.</p>
-        )}
-        {erro && (
-          <p role="alert" className="mt-4 text-sm text-bad">
-            {erro}
-          </p>
-        )}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" onClick={() => void testar()} disabled={testando} className="botao-discreto">
-            <PlugZap aria-hidden className="h-4 w-4" /> {testando ? 'Testando…' : 'Testar o ambiente em uso'}
-          </button>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
           {teste && (
             <span role="status" className={`text-sm ${teste.ok === true ? 'text-ok' : teste.ok === false ? 'text-bad' : 'text-paper-300'}`}>
               {teste.message}
             </span>
           )}
+          <button type="button" onClick={() => void testar()} disabled={testando} className="botao-discreto !py-2">
+            <PlugZap aria-hidden className="h-4 w-4" /> {testando ? 'Testando…' : 'Testar o ambiente em uso'}
+          </button>
         </div>
+        <p className="w-full text-[13px] text-paper-500">
+          {integ.environment === 'simulado' || integ.production_blocked ? EXPLICA_AMBIENTE.simulado : EXPLICA_AMBIENTE[integ.environment]}
+          {!producaoPermitida && ' A produção se configura no painel do servidor de produção.'}
+        </p>
+        {integ.production_blocked && (
+          <p role="alert" className="w-full text-sm text-warn">
+            A produção estava escolhida para esta integração, mas este servidor não é o de produção. Por segurança ela está no simulado. Escolha Simulado ou Homologação para confirmar.
+          </p>
+        )}
+        {integ.legacy && integ.environment !== 'simulado' && (
+          <p className="w-full text-sm text-warn">Hoje esta integração usa as variáveis do servidor (.env). Ao gravar qualquer campo aqui, os valores passam a ficar guardados pelo painel, separados por ambiente.</p>
+        )}
+        {erro && (
+          <p role="alert" className="w-full text-sm text-bad">
+            {erro}
+          </p>
+        )}
       </section>
 
-      {integ.provider === 'nfse' && <PreviaDaNotaFiscal />}
+      {abas.length > 1 && <Abas rotulo="O que configurar" className="mt-3" itens={abas} atual={aba} aoEscolher={setAba} />}
 
-      {integ.provider === 'bling' && (
-        <div className="mt-6">
-          <p className="mb-2 text-sm text-paper-500">A conexão (autorização no Bling) vale para o ambiente em uso: homologação e produção guardam cada uma o seu token.</p>
-          <BlingConexao key={integ.environment} aoMudar={() => { setConexoes((n) => n + 1); aoMudar(integ); }} />
-          <PedidoDeTeste key={`${integ.environment}:${conexoes}`} />
-        </div>
+      {comHomologacao && (
+        <Aba ativa={aba === 'homologacao'} className="mt-3">
+          <CartaoDeCredenciais integ={integ} ambiente="homologacao" aoMudar={aoMudar} />
+        </Aba>
       )}
-
-      <div className="mt-8 grid gap-6 xl:grid-cols-2">
-        {somente !== 'producao' && <CartaoDeCredenciais integ={integ} ambiente="homologacao" aoMudar={aoMudar} />}
-        {/* Fora da produção, só aparece se já houver algo gravado, para poder apagar. */}
-        {somente !== 'homologacao' && (producaoPermitida || Object.values(integ.values.producao).some((v) => v.set)) && <CartaoDeCredenciais integ={integ} ambiente="producao" aoMudar={aoMudar} />}
-      </div>
+      {comProducao && (
+        <Aba ativa={aba === 'producao'} className="mt-3">
+          <CartaoDeCredenciais integ={integ} ambiente="producao" aoMudar={aoMudar} />
+        </Aba>
+      )}
+      {integ.provider === 'nfse' && (
+        <Aba ativa={aba === 'previa'} className="mt-3">
+          <PreviaDaNotaFiscal />
+        </Aba>
+      )}
+      {bling && (
+        <>
+          <Aba ativa={aba === 'conexao'} className="mt-3">
+            <div className="cartao space-y-4 p-5">
+              <div>
+                <p className="rotulo">Link de redirecionamento</p>
+                <p className="mt-1 text-sm text-paper-300">Cadastre no aplicativo do Bling, em Dados básicos. É fixo para este servidor e conclui a conexão sozinho.</p>
+                <p className="mt-2 flex flex-wrap items-center gap-3">
+                  <span className="num break-all text-sm text-paper-100">{blingLinkDeRedirecionamento()}</span>
+                  <BotaoCopiar texto={blingLinkDeRedirecionamento()} rotulo="o link de redirecionamento" />
+                </p>
+              </div>
+              <div className="border-t border-ink-700 pt-4">
+                <BlingConexao key={integ.environment} aoMudar={() => { setConexoes((n) => n + 1); aoMudar(integ); }} />
+                <p className="mt-3 text-[13px] text-paper-500">A autorização vale para o ambiente em uso: homologação e produção guardam cada uma o seu token.</p>
+              </div>
+            </div>
+          </Aba>
+          <Aba ativa={aba === 'pedido'}>
+            <PedidoDeTeste key={`${integ.environment}:${conexoes}`} />
+          </Aba>
+        </>
+      )}
 
       <Dialogo aberto={trocando === 'producao'} aoFechar={() => { setTrocando(null); setConfirmacao(''); }} titulo="Usar a produção?" ocupado={salvando}>
         <div className="space-y-4">

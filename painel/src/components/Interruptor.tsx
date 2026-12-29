@@ -31,7 +31,7 @@ export function Interruptor({ marcado, aoMudar, children, apoio, desligado = fal
         aria-hidden
         className="relative mt-0.5 h-[22px] w-10 shrink-0 rounded-full border border-ink-600 bg-ink-900 transition-colors after:absolute after:left-[3px] after:top-[3px] after:h-4 after:w-4 after:rounded-full after:bg-paper-500 after:transition-transform peer-checked:border-tramo-400 peer-checked:bg-tramo-400/25 peer-checked:after:translate-x-[18px] peer-checked:after:bg-tramo-400 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-tramo-400"
       />
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className={marcado ? 'text-paper-100' : 'text-paper-300'}>{children}</span>
         {apoio && <span className="mt-0.5 block text-sm text-paper-500">{apoio}</span>}
       </span>

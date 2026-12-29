@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { planService, OfficePlan, isPlanTestAvailable, readTestOverride, writeTestOverride } from '../services/planService.ts';
-import { FeatureKey, LimitKey, PlanId, PLAN_LABELS } from '../config/plans.ts';
+import { planCatalogService, DEFAULT_CATALOG, featureText, firstPlanWith, PlanCatalog } from '../services/planCatalogService.ts';
+import { BaseKey, FeatureKey, LimitKey, PlanId } from '../config/plans.ts';
 
 // Item 276.1 (Parte E, E2) — o plano do escritório da sessão. Carrega depois do `isLoading` do useAuth (nunca decide
 // com o plano ainda não carregado), relê ao voltar para a aba (no máximo a cada 30 s, como o papel — Item 241) e
@@ -9,7 +10,8 @@ import { FeatureKey, LimitKey, PlanId, PLAN_LABELS } from '../config/plans.ts';
 // `useOfficePlan(office_id)` nas telas do portal; aqui `plan` fica nulo.
 
 interface PlanContextValue {
-  plan: PlanId | null;
+  /** o código do plano (pode ser um criado no painel administrativo) */
+  plan: string | null;
   info: OfficePlan | null;
   isLoading: boolean;
   /** o plano inclui a função (todas, quando for uma lista)? */
@@ -17,6 +19,11 @@ interface PlanContextValue {
   /** limite do plano (null = sem limite) */
   limit: (key: LimitKey) => number | null;
   planLabel: string;
+  /** os planos e os textos das funções como estão no painel administrativo */
+  catalog: PlanCatalog;
+  featureText: (feature: FeatureKey | BaseKey) => { label: string; description: string };
+  /** nome do primeiro plano à venda que inclui a função (null = nenhum) */
+  planWith: (feature: FeatureKey) => string | null;
   refresh: () => Promise<void>;
   /** Item 276.2: override de teste (só em desenvolvimento, por navegador) */
   testAvailable: boolean;
@@ -39,6 +46,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const identity = user && !user.is_guest ? `${user.id}|${user.office_id ?? ''}` : null;
   const officeId = user && !user.is_guest ? (user.office_id ?? null) : null;
   const [loaded, setLoaded] = useState<{ identity: string | null; info: OfficePlan | null } | null>(null);
+  const [catalog, setCatalog] = useState<PlanCatalog>(DEFAULT_CATALOG);
   const [testOverride, setTestOverrideState] = useState<PlanId | null>(() => readTestOverride());
   const [version, setVersion] = useState(0);
   const lastLoadRef = useRef(0);
@@ -48,6 +56,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoaded({ identity: null, info: null });
       return;
     }
+    // o catálogo só muda textos: não segura a tela, e se falhar fica o que já estava
+    void planCatalogService.get().then((c) => { if (c.data) setCatalog(c.data); });
     const res = await planService.getOfficePlan(officeId);
     // erro de leitura: mantém o plano que já estava; sem nenhum ainda, usa a reserva do planService (Item 277 —
     // nunca tranca a tela por uma falha momentânea)
@@ -90,13 +100,16 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return list.every((f) => info.features.includes(f));
     },
     limit: (key) => (info ? info.limits[key] ?? null : null),
-    planLabel: info ? PLAN_LABELS[info.plan] : '—',
+    planLabel: info ? info.plan_name ?? catalog.plans.find((p) => p.code === info.plan)?.name ?? info.plan : '—',
+    catalog,
+    featureText: (feature) => featureText(catalog, feature),
+    planWith: (feature) => firstPlanWith(catalog, feature)?.name ?? null,
     refresh: load,
     testAvailable: isPlanTestAvailable(),
     testOverride,
     setTestOverride,
     version,
-  }), [info, isLoading, load, testOverride, setTestOverride, version]);
+  }), [info, isLoading, catalog, load, testOverride, setTestOverride, version]);
 
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>;
 };

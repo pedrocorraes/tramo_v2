@@ -35,7 +35,7 @@ function ListaDePassos({ atual, conferencia, aoIr }: { atual: PassoId; conferenc
               <button
                 type="button"
                 onClick={() => aoIr(p.id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${ativo ? 'border-tramo-400 bg-tramo-400/10 text-paper-50' : 'border-ink-700 text-paper-300 hover:bg-ink-850 hover:text-paper-50 xl:border-transparent'}`}
+                className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${ativo ? 'border-tramo-400 bg-tramo-400/10 text-paper-50' : 'border-ink-700 text-paper-300 hover:bg-ink-850 hover:text-paper-50 xl:border-transparent'}`}
               >
                 {situacao ? <Marca situacao={situacao} /> : <ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-paper-500" />}
                 <span className="font-medium">{p.nome}</span>
@@ -52,13 +52,13 @@ function ListaDePassos({ atual, conferencia, aoIr }: { atual: PassoId; conferenc
 function Planos({ d }: { d: DadosDoAssistente }) {
   const planos = d.planos.filter((p) => p.kind === 'plan');
   return (
-    <div className="cartao p-6">
+    <div className="cartao p-5">
       {planos.length === 0 ? (
         <p className="text-paper-300">Ainda não há plano cadastrado.</p>
       ) : (
         <ul className="divide-y divide-ink-700">
           {planos.map((p) => (
-            <li key={p.code} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+            <li key={p.code} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 first:pt-0 last:pb-0">
               <Link to={`/planos/${p.code}`} className="font-medium text-paper-50 underline-offset-4 hover:underline">
                 {p.name}
               </Link>
@@ -75,7 +75,7 @@ function Planos({ d }: { d: DadosDoAssistente }) {
           ))}
         </ul>
       )}
-      <div className="mt-5 flex flex-wrap gap-3">
+      <div className="mt-3 flex flex-wrap gap-3">
         <Link to="/planos" className="botao-discreto">
           Abrir os planos
         </Link>
@@ -96,13 +96,13 @@ function Revisao({ d, conferencia, aoIr }: { d: DadosDoAssistente; conferencia: 
       <p className={faltam === 0 ? 'text-ok' : 'text-warn'}>
         {faltam === 0 ? 'Este servidor está configurado.' : faltam === 1 ? 'Falta um passo para terminar.' : `Faltam ${faltam} passos para terminar.`}
       </p>
-      <ul className="cartao mt-4 divide-y divide-ink-700">
+      <ul className="mt-3 grid gap-3 lg:grid-cols-2">
         {PASSOS_DO_ASSISTENTE.map((p) => {
           if (p.id === 'revisao') return null;
           const c: Conferencia = conferencia[p.id];
           return (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 sm:px-6">
-              <div className="min-w-0 flex-1 basis-60">
+            <li key={p.id} className="cartao flex flex-wrap content-start items-center gap-x-3 gap-y-2 px-4 py-3">
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="font-medium text-paper-50">{p.nome}</p>
                 <p className="text-sm text-paper-300">{c.frase}</p>
               </div>
@@ -114,7 +114,7 @@ function Revisao({ d, conferencia, aoIr }: { d: DadosDoAssistente; conferencia: 
           );
         })}
       </ul>
-      <div className="cartao mt-6 space-y-3 p-6">
+      <div className="cartao mt-3 space-y-2 px-5 py-4 text-sm">
         <h3 className="text-lg">O que o assistente não liga</h3>
         <p className={notaLigada ? 'text-warn' : 'text-paper-300'}>
           <strong className="font-medium text-paper-100">Nota fiscal:</strong>{' '}
@@ -148,7 +148,7 @@ const TEXTO: Record<PassoId, string> = {
   empresa: 'Quem cobra. Aparece nos e-mails e nos documentos enviados ao cliente.',
   mercadopago: 'Por onde o cliente paga. Preencha o Access Token, grave e depois escolha o ambiente.',
   bling: 'De onde vêm os SKUs e os preços. Preencha o aplicativo, escolha o ambiente, conecte e faça o pedido de teste.',
-  email: 'Os avisos de cobrança que o cliente recebe. No simulado, nenhum e-mail sai.',
+  email: 'Os avisos de cobrança que o cliente recebe.',
   planos: 'O que o cliente encontra para assinar. Um plano só aparece com preço publicado e marcado como à venda.',
   parcelamento: 'Em quantas vezes o plano anual pode ser pago no cartão.',
   backup: 'A cópia do banco de dados fora deste servidor.',
@@ -200,29 +200,46 @@ export default function Assistant() {
     <>
       <header>
         <p className="rotulo">Começar</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Assistente de configuração</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">
+        <h1 className="mt-2 text-[26px] leading-tight">Assistente de configuração</h1>
+        <p className="mt-1 text-sm text-paper-300">
           {d.ambiente === 'prd'
             ? 'Configura o servidor de produção, com as credenciais reais. O que foi feito na homologação não vem para cá.'
             : 'Configura este servidor de testes, com credenciais de teste. A produção tem o próprio painel e o próprio assistente.'}
         </p>
       </header>
 
-      <div className="mt-8 grid gap-8 xl:grid-cols-[210px_minmax(0,1fr)]">
+      <div className="mt-5 grid gap-6 xl:grid-cols-[210px_minmax(0,1fr)]">
         <ListaDePassos atual={atual} conferencia={conferencia} aoIr={irPara} />
         <div className="min-w-0">
-          <h2 ref={titulo} tabIndex={-1} className="text-2xl outline-none">
-            {PASSOS_DO_ASSISTENTE[indice].nome}
-          </h2>
-          <p className="mt-1.5 max-w-2xl text-paper-300">{TEXTO[atual]}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 ref={titulo} tabIndex={-1} className="text-xl outline-none">
+                {PASSOS_DO_ASSISTENTE[indice].nome}
+              </h2>
+              {situacao && <Chip tom={PALAVRA[situacao.situacao].tom}>{PALAVRA[situacao.situacao].texto}</Chip>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {anterior && (
+                <button type="button" onClick={() => irPara(anterior.id)} className="botao-discreto px-3 !py-2 text-sm">
+                  <ArrowLeft aria-hidden className="h-4 w-4" /> {anterior.nome}
+                </button>
+              )}
+              {proximo && (
+                <button type="button" onClick={() => irPara(proximo.id)} className="botao-primario px-3 !py-2 text-sm">
+                  {proximo.nome} <ArrowRight aria-hidden className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="mt-1 text-sm text-paper-300">{TEXTO[atual]}</p>
           {situacao && (
-            <p role="status" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-paper-300">
-              <Chip tom={PALAVRA[situacao.situacao].tom}>{PALAVRA[situacao.situacao].texto}</Chip>
+            <p role="status" className="text-sm text-paper-500">
+              <span className="sr-only">{PALAVRA[situacao.situacao].texto}: </span>
               {situacao.frase}
             </p>
           )}
 
-          <div className="mt-6">
+          <div className="mt-3">
             {atual === 'empresa' && <EmpresaBloco e={d.empresa} aoMudar={recarregar} />}
             {integ && <PainelDaIntegracao key={integ.provider} integ={integ} aoMudar={recarregar} somente={ambienteDasCredenciais(d)} />}
             {atual === 'planos' && <Planos d={d} />}
@@ -232,27 +249,12 @@ export default function Assistant() {
                 <p className="max-w-2xl text-paper-300">
                   Cadastre o destino (pasta na hospedagem ou Backblaze B2), ligue o backup do banco de dados e informe o e-mail que recebe o aviso de falha. A senha que protege os arquivos fica no servidor e é criada pelo TramoServices.
                 </p>
-                <Link to="/armazenamento" className="botao-primario mt-5">
+                <Link to="/armazenamento#backup" className="botao-primario mt-5">
                   Configurar armazenamento e backup
                 </Link>
               </div>
             )}
             {atual === 'revisao' && <Revisao d={d} conferencia={conferencia} aoIr={irPara} />}
-          </div>
-
-          <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-ink-700 pt-6">
-            {anterior ? (
-              <button type="button" onClick={() => irPara(anterior.id)} className="botao-discreto">
-                <ArrowLeft aria-hidden className="h-4 w-4" /> {anterior.nome}
-              </button>
-            ) : (
-              <span />
-            )}
-            {proximo && (
-              <button type="button" onClick={() => irPara(proximo.id)} className="botao-primario">
-                {proximo.nome} <ArrowRight aria-hidden className="h-4 w-4" />
-              </button>
-            )}
           </div>
         </div>
       </div>

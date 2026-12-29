@@ -79,6 +79,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.Classes,
   System.StrUtils,
   System.JSON,
   System.Net.HttpClient,
@@ -209,6 +210,12 @@ begin
     Result.AddPair('fields', LFields);
     Result.AddPair('values', LValues);
     Result.AddPair('missing', LMiss);
+    if AProvider = 'email' then
+    begin
+      Result.AddPair('email_mode', EmailMode);
+      Result.AddPair('email_ready', TJSONBool.Create(EmailReady));
+      Result.AddPair('server_account', EmailServerAccount);
+    end;
     LEnvs[0] := ENV_HML;
     LEnvs[1] := ENV_PRD;
     for I := 0 to 1 do
@@ -254,7 +261,11 @@ begin
           if LSecret then
           begin
             if LStored <> '' then
-              LOne.AddPair('hint', Hint(LStored));
+              // senha de gente nao mostra nem o final; chave e token mostram os 4 ultimos, para conferir qual e
+              if LKey = 'smtp_password' then
+                LOne.AddPair('hint', Hint(''))
+              else
+                LOne.AddPair('hint', Hint(LStored));
           end
           else
             LOne.AddPair('value', LStored);
@@ -265,6 +276,14 @@ begin
       end;
     finally
       LRows.Free;
+    end;
+    // e-mail: so falta algo na producao, e so enquanto nao der para enviar
+    if (AProvider = 'email') and ((EmailMode <> EMAIL_PRODUCAO) or EmailReady) then
+    begin
+      LMiss.RemovePair(ENV_HML).Free;
+      LMiss.RemovePair(ENV_PRD).Free;
+      LMiss.AddPair(ENV_HML, TJSONArray.Create);
+      LMiss.AddPair(ENV_PRD, TJSONArray.Create);
     end;
   except
     Result.Free;
@@ -296,6 +315,8 @@ begin
             LItem.AddPair('description', JStr(LDetail, 'description'));
             LItem.AddPair('environment', JStr(LDetail, 'environment'));
             LItem.AddPair('legacy', TJSONBool.Create(TJSONBool(JVal(LDetail, 'legacy')).AsBoolean));
+            if VarText(LRow['provider']) = 'email' then
+              LItem.AddPair('email_mode', EmailMode);
             if JStr(LDetail, 'environment') = ENV_SIM then
               LItem.AddPair('missing', TJSONArray.Create)
             else
@@ -355,6 +376,9 @@ begin
       if not (JVal(LBody, 'values') is TJSONObject) then
         raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Pt('Envie "values" com os campos a gravar.'));
       LValues := TJSONObject(JVal(LBody, 'values'));
+      if (LProvider = 'email') and ((EmailMode <> EMAIL_PRODUCAO) or (LEnv <> ENV_PRD)) then
+        raise EAdminHttp.Create(422, 'ENV-AUTOMATIC', Pt('Neste servidor n\u00E3o se cadastra e-mail: fora da produ\u00E7\u00E3o ' +
+          'as mensagens ficam na caixa de testes. A conta que envia \u00E9 cadastrada no painel do servidor de produ\u00E7\u00E3o.'));
       { confere tudo antes de gravar qualquer coisa }
       for LPair in LValues do
       begin
@@ -391,6 +415,11 @@ begin
           raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Format(Pt('%s precisa ser sim ou nao.'), [LKey]));
         if (LText <> '') and (not LSecret) and TRegEx.IsMatch(LText, '[\x00-\x1F]') then
           raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Format(Pt('%s tem caracteres de controle.'), [LKey]));
+        if (LText <> '') and (LKey = 'smtp_host') and
+          (not TRegEx.IsMatch(LText, '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$')) then
+          raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Pt('Informe s\u00F3 o nome do servidor de envio, por exemplo smtp.hostinger.com.'));
+        if (LText <> '') and (LKey = 'smtp_port') and not TRegEx.IsMatch(LText, '^(25|465|587|2525)$') then
+          raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Pt('A porta de envio \u00E9 465, 587, 25 ou 2525.'));
       end;
       // o Access Token do Mercado Pago: confere de quem e antes de gravar (e ultimo: so chama o Mercado Pago se o resto passou)
       LMpChecked := False;
@@ -512,6 +541,8 @@ begin
           'usa credenciais de produ\u00E7\u00E3o. Use simulado ou homologa\u00E7\u00E3o; a produ\u00E7\u00E3o se liga no painel do servidor de produ\u00E7\u00E3o.'));
       if (LEnv = ENV_PRD) and not ((JVal(LBody, 'confirm_production') is TJSONBool) and TJSONBool(JVal(LBody, 'confirm_production')).AsBoolean) then
         raise EAdminHttp.Create(422, 'CONFIRM-REQUIRED', Pt('Produ\u00E7\u00E3o precisa de confirma\u00E7\u00E3o (confirm_production: true).'));
+      if LProvider = 'email' then
+        raise EAdminHttp.Create(422, 'ENV-AUTOMATIC', Pt('O e-mail n\u00E3o tem ambiente para escolher: o servidor decide.'));
       IntegrationAdoptLegacy(LProvider, LUser.Username);
       if LEnv <> ENV_SIM then
       begin
@@ -619,6 +650,68 @@ begin
   end;
 end;
 
+function Reply(const AOk: Integer; const AMessage: string): TJSONObject; forward;
+
+{ Confere servidor, usuario e senha no servico de envio (/v1/verify), sem enviar e-mail nenhum. }
+function EmailCheck: TJSONObject;
+var
+  LClient: THttpClient;
+  LBody: TJSONObject;
+  LStream: TStringStream;
+  LResp: IHTTPResponse;
+  LJson, LError: TJSONValue;
+  LCode, LUrl: string;
+begin
+  if not EmailReady then
+    Exit(Reply(0, Pt('Informe o e-mail que envia e a senha dele.')));
+  LUrl := IntegrationValue('email', 'sendmail_url');
+  LClient := THttpClient.Create;
+  LBody := TJSONObject.Create;
+  LStream := nil;
+  try
+    LBody.AddPair('smtp', IntegrationValue('email', 'smtp_url'));
+    LStream := TStringStream.Create(LBody.ToJSON, TEncoding.UTF8);
+    LClient.ConnectionTimeout := 5000;
+    LClient.ResponseTimeout := 30000;
+    try
+      LResp := LClient.Post(LUrl + '/v1/verify', LStream, nil,
+        [TNetHeader.Create('X-Api-Key', IntegrationValue('email', 'sendmail_api_key')),
+         TNetHeader.Create('Content-Type', 'application/json')]);
+    except
+      on E: Exception do
+        Exit(Reply(0, Pt('N\u00E3o consegui falar com o servi\u00E7o de e-mail deste servidor.')));
+    end;
+    if LResp.StatusCode = 200 then
+    begin
+      if EmailMode = EMAIL_MAILPIT then
+        Exit(Reply(1, Pt('A caixa de testes respondeu. Os e-mails ficam nela e n\u00E3o chegam a ningu\u00E9m.')));
+      Exit(Reply(1, Pt('Servidor, e-mail e senha conferidos.')));
+    end;
+    { so o codigo do erro: a resposta pode citar o servidor e o usuario }
+    LCode := '';
+    LJson := TJSONObject.ParseJSONValue(LResp.ContentAsString(TEncoding.UTF8));
+    try
+      if LJson is TJSONObject then
+      begin
+        LError := TJSONObject(LJson).GetValue('error');
+        if (LError is TJSONObject) and (TJSONObject(LError).GetValue('code') <> nil) then
+          LCode := TJSONObject(LError).GetValue('code').Value;
+      end;
+    finally
+      LJson.Free;
+    end;
+    if LCode = 'SMTP_AUTH' then
+      Exit(Reply(0, Pt('O servidor de e-mail recusou o e-mail ou a senha.')));
+    if (LCode = 'SMTP_DNS') or (LCode = 'SMTP_CONNECT') or (LCode = 'SMTP_TIMEOUT') or (LCode = 'SMTP_TLS') then
+      Exit(Reply(0, Pt('N\u00E3o consegui conectar. Confira o servidor de envio e a porta.')));
+    Result := Reply(0, Format(Pt('A conex\u00E3o n\u00E3o foi aceita (HTTP %d %s).'), [LResp.StatusCode, Copy(LCode, 1, 40)]));
+  finally
+    LStream.Free;
+    LBody.Free;
+    LClient.Free;
+  end;
+end;
+
 function Reply(const AOk: Integer; const AMessage: string): TJSONObject;
 begin
   Result := TJSONObject.Create;
@@ -673,24 +766,7 @@ begin
     end;
     if LProvider = 'email' then
     begin
-      LUrl := IntegrationValue('email', 'sendmail_url');
-      LClient := THttpClient.Create;
-      try
-        LClient.ConnectionTimeout := 5000;
-        LClient.ResponseTimeout := 5000;
-        try
-          LResp := LClient.Get(LUrl + '/health');
-          if LResp.StatusCode = 200 then
-            RenderOk(Reply(1, Pt('O servi\u00E7o de e-mail respondeu.')))
-          else
-            RenderOk(Reply(0, Format(Pt('O servi\u00E7o de e-mail respondeu HTTP %d.'), [LResp.StatusCode])));
-        except
-          on E: Exception do
-            RenderOk(Reply(0, Pt('N\u00E3o consegui falar com o servi\u00E7o de e-mail neste endere\u00E7o.')));
-        end;
-      finally
-        LClient.Free;
-      end;
+      RenderOk(EmailCheck);
       Exit;
     end;
     if LProvider = 'bling' then

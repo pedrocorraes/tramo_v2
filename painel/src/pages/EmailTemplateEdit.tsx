@@ -30,7 +30,7 @@ export default function EmailTemplateEdit() {
     return (
       <>
         <Voltar />
-        {error instanceof ApiError && error.code === 'EMAIL-TEMPLATE-NOT-FOUND' ? <h1 className="text-[34px] leading-tight">Esse tipo de e-mail não existe.</h1> : <ErroTela erro={error} aoTentar={recarregar} />}
+        {error instanceof ApiError && error.code === 'EMAIL-TEMPLATE-NOT-FOUND' ? <h1 className="text-[26px] leading-tight">Esse tipo de e-mail não existe.</h1> : <ErroTela erro={error} aoTentar={recarregar} />}
       </>
     );
   }
@@ -50,7 +50,7 @@ export default function EmailTemplateEdit() {
 
 function Voltar() {
   return (
-    <Link to="/emails" className="mb-8 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
+    <Link to="/emails" className="mb-3 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
       <ArrowLeft aria-hidden className="h-4 w-4" /> E-mails da cobrança
     </Link>
   );
@@ -168,13 +168,42 @@ function Editor({ inicial }: { inicial: ModeloDeEmailCompleto }) {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="rotulo">E-mail da cobrança</p>
-          <h1 className="mt-3 text-[30px] leading-tight">{salvo.label}</h1>
-          <p className="mt-2 max-w-3xl text-paper-300">{salvo.sent_when}</p>
+          <h1 className="mt-2 text-[26px] leading-tight">{salvo.label}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-paper-300">{salvo.sent_when}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {sujo ? <Chip tom="aviso">Não gravado</Chip> : salvo.is_default ? <Chip>De fábrica</Chip> : <Chip tom="marca">Editado</Chip>}
+          {sujo && (
+            <button type="button" onClick={() => { setAssunto(salvo.subject); setHtml(salvo.html); }} disabled={salvando} className="botao-discreto">
+              Desfazer o que mudei
+            </button>
+          )}
+          {!salvo.is_default && !sujo && (
+            <button type="button" onClick={() => void restaurar()} disabled={salvando} className="botao-discreto">
+              <RotateCcw aria-hidden className="h-4 w-4" /> Voltar ao de fábrica
+            </button>
+          )}
+          <button type="button" onClick={() => void gravar()} disabled={!sujo || salvando || !!problema || assunto.trim() === ''} className="botao-primario">
+            {salvando ? 'Gravando…' : 'Gravar modelo'}
+          </button>
         </div>
       </header>
+
+      {problema && (
+        <p role="alert" className="mt-3 text-sm text-bad">
+          {problema}
+        </p>
+      )}
+      {erro && (
+        <p role="alert" className="mt-3 text-sm text-bad">
+          {erro}
+        </p>
+      )}
+      {aviso && !sujo && (
+        <p role="status" className="mt-3 text-sm text-ok">
+          {aviso}
+        </p>
+      )}
 
       {/* no celular, uma coisa de cada vez */}
       <div role="tablist" aria-label="Editar ou ver a prévia" className="mt-6 inline-flex rounded-lg border border-ink-700 p-1 lg:hidden">
@@ -185,7 +214,7 @@ function Editor({ inicial }: { inicial: ModeloDeEmailCompleto }) {
         ))}
       </div>
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section className={aba === 'editar' ? '' : 'hidden lg:block'} aria-label="Edição">
           <label htmlFor="email-assunto" className="rotulo block">
             Assunto
@@ -200,23 +229,20 @@ function Editor({ inicial }: { inicial: ModeloDeEmailCompleto }) {
             className="campo mt-2 w-full"
           />
 
-          <p className="rotulo mt-6">Variáveis deste e-mail</p>
-          <p className="mt-1 text-sm text-paper-500">Clique para inserir onde o cursor está. O valor de cada uma entra sozinho em cada envio.</p>
-          <ul className="mt-3 flex flex-wrap gap-2">
+          <p className="rotulo mt-4">Variáveis deste e-mail</p>
+          <p className="mt-1 text-sm text-paper-500">Clique para inserir onde o cursor está. Passe o mouse para ver o que é cada uma.</p>
+          <ul className="mt-2 flex flex-wrap gap-1.5">
             {salvo.variables.map((v) => (
               <li key={v.name}>
-                <button type="button" onClick={() => inserir(v.name)} title={v.label} className="rounded-md border border-ink-600 bg-ink-900 px-2.5 py-1.5 text-left text-sm text-paper-100 transition-colors hover:border-tramo-400 hover:text-tramo-300">
+                <button type="button" onClick={() => inserir(v.name)} title={v.label} className="rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-left text-xs text-paper-100 transition-colors hover:border-tramo-400 hover:text-tramo-300">
                   <span className="num">{`{{${v.name}}}`}</span>
-                  <span className="ml-2 text-paper-500">{v.label.replace(/ \(.*\)$/, '')}</span>
+                  <span className="sr-only">: {v.label}</span>
                 </button>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-sm text-paper-500">
-            Para mostrar um trecho só quando a variável tem valor: <span className="num text-paper-300">{'{{#if valor}}…{{/if}}'}</span>. Um bloco não entra dentro de outro.
-          </p>
 
-          <label htmlFor="email-html" className="rotulo mt-6 block">
+          <label htmlFor="email-html" className="rotulo mt-4 block">
             Corpo (HTML)
           </label>
           <textarea
@@ -227,41 +253,17 @@ function Editor({ inicial }: { inicial: ModeloDeEmailCompleto }) {
             onFocus={() => (ultimoCampo.current = 'html')}
             spellCheck={false}
             wrap="off"
-            className="campo num mt-2 h-[460px] w-full resize-y overflow-auto whitespace-pre text-[13px] leading-relaxed"
+            className="campo num mt-2 h-[calc(100vh-540px)] min-h-[200px] w-full resize-y overflow-auto whitespace-pre text-[13px] leading-relaxed"
           />
-          <p className="mt-1 text-sm text-paper-500">Use estilos na própria tag (style="…"): os programas de e-mail ignoram o resto. Script, iframe e formulário não são aceitos.</p>
+          <details className="mt-1 text-sm text-paper-500">
+            <summary className="cursor-pointer text-tramo-300">Regras do HTML e trechos condicionais</summary>
+            <p className="mt-1">Use estilos na própria tag (style="…"): os programas de e-mail ignoram o resto. Script, iframe e formulário não são aceitos.</p>
+            <p className="mt-1">
+              Para mostrar um trecho só quando a variável tem valor: <span className="num text-paper-300">{'{{#if valor}}…{{/if}}'}</span>. Um bloco não entra dentro de outro.
+            </p>
+          </details>
+          {salvo.updated_by && <p className="mt-2 text-sm text-paper-500">Última edição por {salvo.updated_by} em {dataHora(salvo.updated_at)}</p>}
 
-          {problema && (
-            <p role="alert" className="mt-4 text-sm text-bad">
-              {problema}
-            </p>
-          )}
-          {erro && (
-            <p role="alert" className="mt-4 text-sm text-bad">
-              {erro}
-            </p>
-          )}
-          {aviso && !sujo && (
-            <p role="status" className="mt-4 text-sm text-ok">
-              {aviso}
-            </p>
-          )}
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => void gravar()} disabled={!sujo || salvando || !!problema || assunto.trim() === ''} className="botao-primario">
-              {salvando ? 'Gravando…' : 'Gravar modelo'}
-            </button>
-            {sujo && (
-              <button type="button" onClick={() => { setAssunto(salvo.subject); setHtml(salvo.html); }} disabled={salvando} className="botao-discreto">
-                Desfazer o que mudei
-              </button>
-            )}
-            {!salvo.is_default && !sujo && (
-              <button type="button" onClick={() => void restaurar()} disabled={salvando} className="botao-discreto">
-                <RotateCcw aria-hidden className="h-4 w-4" /> Voltar ao de fábrica
-              </button>
-            )}
-          </div>
-          {salvo.updated_by && <p className="mt-3 text-sm text-paper-500">Última edição por {salvo.updated_by} em {dataHora(salvo.updated_at)}</p>}
         </section>
 
         <section className={`${aba === 'previa' ? '' : 'hidden lg:block'}`} aria-label="Prévia">
@@ -289,7 +291,7 @@ function Editor({ inicial }: { inicial: ModeloDeEmailCompleto }) {
             title="Prévia do e-mail"
             sandbox=""
             srcDoc={previa?.html ?? ''}
-            className="mt-3 h-[640px] rounded-lg border border-ink-700 bg-white"
+            className="mt-3 h-[calc(100vh-360px)] min-h-[320px] rounded-lg border border-ink-700 bg-white"
             style={{ width: largura === 'pc' ? '100%' : '390px', maxWidth: '100%' }}
           />
           <p className="mt-2 text-sm text-paper-500">A prévia usa dados de exemplo; imagens de outros endereços não aparecem aqui, mas aparecem no e-mail.</p>

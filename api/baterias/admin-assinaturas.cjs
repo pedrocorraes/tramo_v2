@@ -517,7 +517,7 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
   psql('DELETE FROM integration_values; DELETE FROM integration_env;');
   await new Promise((res) => setTimeout(res, 3500));
   let r = await call('GET', '/integrations');
-  check('4 integracoes, todas no simulado (jeito antigo, sem nada salvo)', ok(r) && r.json.data.length === 4 && r.json.data.every((i) => i.environment === 'simulado' && i.legacy === true), ok(r) && r.json.data.map((i) => [i.provider, i.environment, i.legacy]));
+  check('4 integracoes, todas no simulado (jeito antigo, sem nada salvo)', ok(r) && r.json.data.length === 4 && r.json.data.every((i) => i.environment === 'simulado' && i.legacy === (i.provider !== 'email')), ok(r) && r.json.data.map((i) => [i.provider, i.environment, i.legacy]));
   r = await raw('GET', V1 + '/integrations');
   check('sem login: 401', r.status === 401);
   check('a nota nao vai para a prefeitura sem alguem ligar: send_to_city vem desligado', q1(`SELECT default_value FROM integration_fields WHERE provider = 'nfse' AND key = 'send_to_city'`) === 'nao');
@@ -1434,6 +1434,73 @@ scenario('nota fiscal: resposta perdida do Bling nao duplica; falhas seguidas vi
   check('painel: tax_failed nao se resolve com estorno (422 EXCEPTION-NO-REFUND)', failedWith(r, 422, 'EXCEPTION-NO-REFUND'), r.json);
   r = await call('POST', `/exceptions/${excOf(b.office, 'tax_failed')[0].id}/resolve`, { note: 'Nota emitida a mao no Bling.' });
   check('painel: resolver com anotacao', ok(r), r.json);
+
+  // painel, Notas fiscais (024)
+  const notaDe = async (off) => { const l = await call('GET', '/tax-invoices'); return ok(l) ? l.json.data.items.find((n) => n.id === qn(`SELECT id FROM tax_invoices WHERE reference = '${off.first}'`)) : null; };
+  let n = await notaDe(b);
+  check('Notas fiscais: a que falhou aparece como failed, com o erro', n && n.stage === 'failed' && n.last_error !== '' && n.attempts === 8, n);
+  r = await call('POST', `/tax-invoices/${n.id}/send`);
+  check('enviar uma nota que nem foi criada: 409 TAX-STATE', failedWith(r, 409, 'TAX-STATE'), r.json);
+  await call('POST', '/sim/mode', { provider: 'bling', mode: '' });
+  r = await call('POST', `/tax-invoices/${n.id}/retry`);
+  check('tentar de novo: volta para a fila, com as tentativas zeradas', ok(r) && r.json.data.stage === 'to_create' && r.json.data.attempts === 0, r.json);
+  await tick(new Date(when + 3 * DAY));
+  n = await notaDe(b);
+  check('a nota e criada no Bling e fica por enviar a prefeitura (o envio vem desligado)', n.stage === 'to_send' && n.sent_to_city === false && n.city_sent_at === null && n.number !== '', n);
+  r = await call('GET', '/tax-invoices?stage=to_send');
+  check('filtro e contagem por situacao', ok(r) && r.json.data.items.every((x) => x.stage === 'to_send') && r.json.data.counts.to_send >= 1 && r.json.data.real === false, r.json && r.json.data && r.json.data.counts);
+  r = await call('POST', `/tax-invoices/${n.id}/retry`);
+  check('nota ja criada nao volta para a fila: 409 TAX-STATE', failedWith(r, 409, 'TAX-STATE'), r.json);
+  const sid = subRow(b.office)[0];
+  const passos = async () => { const x = (await call('GET', '/subscriptions/' + sid)).json.data.invoices.find((i) => i.id === b.first); const y = (await call('GET', '/subscriptions?limit=200')).json.data.find((i) => String(i.id) === String(sid)); return { x, y }; };
+  let ps = await passos();
+  check('a assinatura mostra os passos: mandada ao Mercado Pago, paga, nota criada e nao enviada', ps.x.checkout_sent_at && ps.x.paid_at && ps.x.tax.status === 'issued' && ps.x.tax.sent_to_city === false && ps.y.last_invoice.tax.id === n.id, ps);
+  r = await call('POST', `/tax-invoices/${n.id}/refresh`);
+  check('conferir no Bling: marca a hora e nao muda a situacao', ok(r) && r.json.data.checked_at && r.json.data.stage === 'to_send', r.json);
+  const dois = await Promise.all([0, 1].map(() => call('POST', `/tax-invoices/${n.id}/send`)));
+  check('dois envios ao mesmo tempo: so um vale', dois.filter(ok).length === 1 && dois.filter((x) => failedWith(x, 409, 'TAX-STATE')).length === 1, dois.map((x) => x.json));
+  ps = await passos();
+  check('...e o passo da prefeitura fica feito', ps.x.tax.sent_to_city === true && ps.x.tax.city_sent_at, ps.x.tax);
+  psql(`UPDATE sim_tax_notes SET status = 'canceled' WHERE reference = '${a.first}'`);
+  psql("DELETE FROM scheduler_state WHERE key = 'tax_check_last'");
+  await tick(new Date(when + 3 * DAY + 60000));
+  check('nota cancelada direto no Bling: a conferencia diaria descobre', taxOf(a.office)[0].status === 'canceled', taxOf(a.office)[0]);
+  // Cobrancas: a lista de todos os escritorios
+  r = await call('GET', '/invoices');
+  const li = ok(r) ? r.json.data : { items: [], counts: {}, totals: {} };
+  const ib = li.items.find((i) => i.id === b.first);
+  check('Cobrancas: a paga aparece com escritorio, plano, valor e os passos', ib && ib.status === 'paid' && ib.subscription_id === Number(sid) && ib.plan_name && ib.paid_cents > 0 && ib.tax.sent_to_city === true, ib);
+  check('os totais batem com o banco', li.totals.received_cents === qn("SELECT COALESCE(sum(paid_cents - refunded_cents), 0) FROM invoices WHERE paid_at IS NOT NULL AND status <> 'chargeback'") && li.totals.overdue_cents === qn("SELECT COALESCE(sum(principal_cents), 0) FROM invoices WHERE status = 'overdue'"), li.totals);
+  r = await call('GET', '/invoices?group=paid');
+  check('filtro por situacao', ok(r) && r.json.data.items.length === Math.min(200, li.counts.paid) && r.json.data.items.every((i) => i.status === 'paid'), r.json && li.counts);
+  r = await call('GET', '/invoices?month=1999-01');
+  check('mes sem cobranca: vazio e totais zerados', ok(r) && r.json.data.items.length === 0 && r.json.data.totals.received_cents === 0, r.json);
+  check('sem login: 401', (await raw('GET', V1 + '/invoices')).status === 401);
+
+  // a conferencia de hora em hora acha o pagamento cujo aviso nao chegou
+  const inst = (h) => tick(new Date(when + 4 * DAY + h * 3600000));
+  await inst(0);
+  const p1 = await newOffice({ users: 1 });
+  const p1c = (await contract(p1, { method: 'pix' })).json.data.invoice;
+  await call('POST', '/sim/mercadopago/payments', { reference: p1c.id, amount_cents: qn(`SELECT principal_cents FROM invoices WHERE public_id = '${p1c.id}'`), status: 'approved', method: 'pix' });
+  await inst(0.5);
+  check('meia hora depois: ainda nao conferiu', subRow(p1.office)[1] === 'pending', subRow(p1.office));
+  await inst(1.02);
+  check('uma hora depois: achou o pagamento sem aviso e ativou', subRow(p1.office)[1] === 'active', [subRow(p1.office), p1c]);
+  await call('PATCH', '/settings', { reconcile_hours: 6 });
+  await inst(2);
+  const s6 = q1("SELECT value FROM scheduler_state WHERE key = 'reconcile_last_at'");
+  await inst(7);
+  const s7 = q1("SELECT value FROM scheduler_state WHERE key = 'reconcile_last_at'");
+  await inst(7.1);
+  check('mudar para 6 horas vale na hora', s6 === s7 && q1("SELECT value FROM scheduler_state WHERE key = 'reconcile_last_at'") !== s7, [s6, s7]);
+  check('0 horas nao existe: recusado', (await call('PATCH', '/settings', { reconcile_hours: 0 })).status === 422);
+  await call('PATCH', '/settings', { reconcile_hours: null });
+
+  // com o Bling de verdade configurado, o envio pelo painel nasce trancado (nada sai daqui: a trava e antes da chamada)
+  check('enviar pelo painel vem desligado de fabrica', q1("SELECT default_value FROM integration_fields WHERE provider = 'nfse' AND key = 'manual_send'") === 'nao');
+  for (const c of ['retry', 'refresh', 'send']) check('sem login, ' + c + ': 401', (await raw('POST', V1 + `/tax-invoices/${n.id}/${c}`, { body: {} })).status === 401);
+  check('nota inexistente: 404', failedWith(await call('POST', '/tax-invoices/99999999/refresh'), 404, 'NOT-FOUND'));
   r = await call('POST', '/sim/mode', { provider: 'bling', mode: '' });
   check('simulador: modo desligado', ok(r), r.json);
 });

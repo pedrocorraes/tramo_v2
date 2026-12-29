@@ -19,6 +19,7 @@ import {
 import { dataHora } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
+import { Aba, Abas, useAbas } from '../components/Abas';
 import { ArquivosDosClientes } from '../components/ArquivosDosClientes';
 import { Chip } from '../components/Chip';
 import { Dialogo } from '../components/Dialogo';
@@ -86,7 +87,7 @@ function avisos(p: PaginaDoBackup): { tom: 'text-bad' | 'text-warn'; texto: stri
     leves.unshift({ tom: 'text-warn', texto: 'O servidor não tem a senha dos backups. Sem ela nada é enviado para fora. Defina a senha no TramoServices, em Backups.' });
   }
   if (!p.alert_email) leves.push({ tom: 'text-warn', texto: 'Sem e-mail de aviso, uma falha só aparece nesta tela.' });
-  else if (!p.email_real) leves.push({ tom: 'text-warn', texto: 'O envio de e-mail está simulado: o aviso de falha não chega. Ligue a integração de e-mail em Integrações.' });
+  else if (!p.email_real) leves.push({ tom: 'text-warn', texto: 'O envio de e-mail não está funcionando: o aviso de falha não chega. Confira em Integrações, E-mail.' });
   return [...graves, ...leves];
 }
 
@@ -140,20 +141,21 @@ function Regras({ p, aoMudar }: { p: PaginaDoBackup; aoMudar: (n: PaginaDoBackup
 
   return (
     <form onSubmit={(e) => void salvar(e)}>
-      <div className="space-y-4">
+      <div className="space-y-3">
         {regras.map((r) => {
           const t = TIPOS[r.item];
           const minimo = FREQUENCIAS[r.frequency].minimo;
           return (
-            <fieldset key={r.item} className="cartao p-6">
+            <fieldset key={r.item} className="cartao px-4 py-3">
               <legend className="sr-only">{t.nome}</legend>
-              <Interruptor marcado={r.enabled} aoMudar={(v) => mudar(r.item, { enabled: v })} apoio={t.texto}>
-                <span className="text-lg font-semibold">{t.nome}</span>
+              <Interruptor marcado={r.enabled} aoMudar={(v) => mudar(r.item, { enabled: v })}>
+                <span className="font-semibold">{t.nome}</span>
+                <span className="ml-2 text-sm text-paper-500">{t.texto}</span>
               </Interruptor>
               {!r.enabled ? (
-                <p className="mt-4 text-sm text-warn">{t.desligado}</p>
+                <p className="mt-2 text-sm text-warn">{t.desligado}</p>
               ) : (
-                <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="block">
                     <span className="rotulo block">Frequência</span>
                     <select value={r.frequency} onChange={(e) => mudar(r.item, { frequency: e.target.value as Frequencia })} className="campo mt-2 w-full">
@@ -205,31 +207,33 @@ function Regras({ p, aoMudar }: { p: PaginaDoBackup; aoMudar: (n: PaginaDoBackup
         })}
       </div>
 
-      <div className="cartao mt-4 p-6">
-        <div className="sm:max-w-sm">
-          <Campo
-            rotulo="E-mail de aviso de falha"
-            type="email"
-            value={email}
-            onChange={(e) => {
-              setOk(false);
-              setEmail(e.target.value);
-            }}
-          />
+      <div className="cartao sticky bottom-0 z-10 mt-3 px-4 py-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-full sm:max-w-sm">
+            <Campo
+              rotulo="E-mail de aviso de falha"
+              type="email"
+              value={email}
+              onChange={(e) => {
+                setOk(false);
+                setEmail(e.target.value);
+              }}
+            />
+          </div>
+          <button type="submit" disabled={enviando} className="botao-primario">
+            {enviando ? 'Gravando…' : 'Gravar regras'}
+          </button>
+          {ok && (
+            <p role="status" className="py-2.5 text-sm text-ok">
+              Gravado. Vale a partir do próximo backup.
+            </p>
+          )}
         </div>
         {erro && (
-          <p role="alert" className="mt-4 text-sm text-bad">
+          <p role="alert" className="mt-3 text-sm text-bad">
             {erro}
           </p>
         )}
-        {ok && (
-          <p role="status" className="mt-4 text-sm text-ok">
-            Gravado. Vale a partir do próximo backup.
-          </p>
-        )}
-        <button type="submit" disabled={enviando} className="botao-primario mt-5">
-          {enviando ? 'Gravando…' : 'Gravar regras'}
-        </button>
       </div>
     </form>
   );
@@ -346,7 +350,7 @@ function Destinos({ p, aoMudar }: { p: PaginaDoBackup; aoMudar: (n: PaginaDoBack
   }
 
   return (
-    <section className="mt-12">
+    <section>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl">Destinos</h2>
@@ -421,58 +425,71 @@ export default function Backups() {
   const [salvo, setSalvo] = useState<PaginaDoBackup | null>(null);
   const p = salvo ?? data;
 
+  const [aba, setAba] = useAbas(['arquivos', 'backup', 'destinos', 'execucoes']);
+  const lista = p ? avisos(p) : [];
+  const falhas = p ? p.runs.filter((r) => r.status === 'failed').length : 0;
+
+  const carregando = error ? <ErroTela erro={error} aoTentar={recarregar} /> : <Esqueleto className="h-72" />;
+
   return (
     <div>
-      <h1 className="text-3xl">Armazenamento e backup</h1>
-      <p className="mt-2 max-w-2xl text-paper-300">
-        Onde ficam os arquivos dos clientes e como cada tipo de dado é copiado.
-      </p>
+      <h1 className="text-[26px] leading-tight">Armazenamento e backup</h1>
+      <p className="mt-1 max-w-3xl text-paper-300">Onde ficam os arquivos dos clientes e como cada tipo de dado é copiado.</p>
 
-      <ArquivosDosClientes />
+      <Abas
+        rotulo="Assuntos"
+        className="mt-3"
+        atual={aba}
+        aoEscolher={setAba}
+        itens={[
+          { id: 'arquivos', nome: 'Arquivos dos clientes' },
+          { id: 'backup', nome: 'Backup', alerta: lista.length },
+          { id: 'destinos', nome: 'Destinos' },
+          { id: 'execucoes', nome: 'Últimas execuções', alerta: falhas },
+        ]}
+      />
 
-      <h2 className="mt-16 border-t border-ink-700 pt-10 text-2xl">Backup</h2>
-      <p className="mt-2 max-w-2xl text-paper-300">
-        Cada tipo de dado tem a sua regra: se é copiado, com que frequência, para onde vai e por quanto tempo fica. O que sai do servidor vai num arquivo com senha.
-      </p>
+      <Aba ativa={aba === 'arquivos'} className="mt-3">
+        <ArquivosDosClientes />
+      </Aba>
 
-      {error ? (
-        <div className="mt-8">
-          <ErroTela erro={error} aoTentar={recarregar} />
-        </div>
-      ) : !p ? (
-        <Esqueleto className="mt-8 h-72" />
-      ) : (
-        <>
-          {avisos(p).length > 0 && (
-            <ul className="cartao mt-8 space-y-2 p-5 text-sm">
-              {avisos(p).map((a) => (
-                <li key={a.texto} className={a.tom}>
-                  {a.texto}
-                </li>
-              ))}
-            </ul>
-          )}
-          <h3 className="mt-10 text-xl">O que copiar</h3>
-          <div className="mt-4">
-            <Regras p={p} aoMudar={setSalvo} />
-          </div>
-          <Destinos p={p} aoMudar={setSalvo} />
-          <h2 className="mt-12 text-xl">Últimas execuções</h2>
-          <div className="mt-4">
-            {p.runs.length === 0 ? (
-              <Vazio titulo="Nenhum backup informado ainda">
-                A lista se enche quando o backup roda no servidor: a cada publicação e, em produção, todo dia às 03:30 (UTC).
-              </Vazio>
-            ) : (
-              <ul className="cartao divide-y divide-ink-700">
-                {p.runs.map((r) => (
-                  <Execucao key={r.id} r={r} />
+      <Aba ativa={aba === 'backup'} className="mt-3">
+        {!p || error ? (
+          carregando
+        ) : (
+          <>
+            {lista.length > 0 && (
+              <ul className="cartao mb-3 grid gap-x-6 gap-y-1 px-4 py-2.5 text-sm lg:grid-cols-2">
+                {lista.map((a) => (
+                  <li key={a.texto} className={a.tom}>
+                    {a.texto}
+                  </li>
                 ))}
               </ul>
             )}
-          </div>
-        </>
-      )}
+            <p className="mb-3 max-w-4xl text-sm text-paper-300">Cada tipo de dado tem a sua regra: se é copiado, com que frequência, para onde vai e por quanto tempo fica. O que sai do servidor vai num arquivo com senha.</p>
+            <Regras p={p} aoMudar={setSalvo} />
+          </>
+        )}
+      </Aba>
+
+      <Aba ativa={aba === 'destinos'} className="mt-3">
+        {!p || error ? carregando : <Destinos p={p} aoMudar={setSalvo} />}
+      </Aba>
+
+      <Aba ativa={aba === 'execucoes'} className="mt-3">
+        {!p || error ? (
+          carregando
+        ) : p.runs.length === 0 ? (
+          <Vazio titulo="Nenhum backup informado ainda">A lista se enche quando o backup roda no servidor: a cada publicação e, em produção, todo dia às 03:30 (UTC).</Vazio>
+        ) : (
+          <ul className="cartao divide-y divide-ink-700">
+            {p.runs.map((r) => (
+              <Execucao key={r.id} r={r} />
+            ))}
+          </ul>
+        )}
+      </Aba>
     </div>
   );
 }

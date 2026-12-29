@@ -86,27 +86,27 @@ export default function PlanNew() {
 
   return (
     <>
-      <Link to="/planos" className="mb-8 inline-flex items-center gap-2 text-paper-300 transition-colors hover:text-paper-50">
+      <Link to="/planos" className="mb-3 inline-flex items-center gap-2 text-paper-300 transition-colors hover:text-paper-50">
         <ArrowLeft aria-hidden className="h-4 w-4" /> Planos e pacotes
       </Link>
 
       <header>
         <p className="rotulo">Cadastro, passo 1 de 4</p>
-        <h1 className="mt-3 text-[34px] leading-tight">Novo {rotulo}</h1>
+        <h1 className="mt-2 text-[26px] leading-tight">Novo {rotulo}</h1>
         <div className="mt-6">
           <Passos passos={PASSOS} atual={1} />
         </div>
       </header>
 
       <form
-        className="mt-10 max-w-3xl space-y-10 pb-10"
+        className="mt-4 grid items-start gap-4 xl:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
           void avancar();
         }}
         noValidate
       >
-        <section className="cartao p-6">
+        <section className="cartao p-5">
           <fieldset>
             <legend className="rotulo">O que é</legend>
             <div className="mt-4 flex flex-wrap gap-3">
@@ -130,7 +130,7 @@ export default function PlanNew() {
             </div>
           </fieldset>
 
-          <div className="mt-6 grid gap-5 border-t border-ink-700 pt-6 sm:grid-cols-2">
+          <div className="mt-4 grid gap-5 border-t border-ink-700 pt-4 sm:grid-cols-2">
             <div>
               <label htmlFor="novo-nome" className="rotulo block">
                 Nome que o cliente vê
@@ -175,13 +175,13 @@ export default function PlanNew() {
           </div>
         </section>
 
-        <section className="cartao p-6">
+        <section className="cartao p-5">
           <h2 className="text-xl">Serviço no Bling</h2>
           <p className="mt-1.5 max-w-2xl text-paper-300">
             A nota fiscal sai pelo serviço cadastrado no Bling, um por ciclo de venda. Cadastre o serviço lá primeiro e informe o código (SKU) aqui: a Tramo confere que ele existe, que é um serviço e que nenhum outro item usa. Sem isso o cadastro não avança.
           </p>
 
-          <fieldset className="mt-6">
+          <fieldset className="mt-4">
             <legend className="rotulo">Ciclos que este {rotulo} vende</legend>
             <div className="mt-4 flex flex-wrap gap-3">
               {(
@@ -201,7 +201,7 @@ export default function PlanNew() {
             </div>
           </fieldset>
 
-          <div className="mt-6 grid gap-6 border-t border-ink-700 pt-6 lg:grid-cols-2">
+          <div className="mt-4 grid gap-4 border-t border-ink-700 pt-4 lg:grid-cols-2">
             {mensal && <CampoSku id="novo-sku-mensal" rotulo="SKU mensal" valor={skuM} aoMudar={setSkuM} estado={estM} aoTentar={tentarM} apoio="O serviço usado nas notas das cobranças mensais." />}
             {anual && (
               <CampoSku
@@ -220,12 +220,12 @@ export default function PlanNew() {
         </section>
 
         {erro && (
-          <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-[14px] text-bad">
+          <p role="alert" className="xl:col-span-2 rounded-lg border border-bad/40 bg-bad/10 px-4 py-3 text-[14px] text-bad">
             {erro}
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4 xl:col-span-2">
           <button type="submit" disabled={!pronto || enviando} className="botao-primario">
             {enviando ? 'Criando…' : 'Criar e seguir para o preço'}
             {!enviando && <ArrowRight aria-hidden className="h-4 w-4" />}

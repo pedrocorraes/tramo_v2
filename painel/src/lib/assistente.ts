@@ -61,6 +61,13 @@ function integracao(d: DadosDoAssistente, i: Integracao): Conferencia {
   return { situacao: 'pronto', frase: `Em ${nome}, com as credenciais preenchidas.` };
 }
 
+function email(d: DadosDoAssistente): Conferencia {
+  const i = d.email;
+  if (i.email_mode === 'mailpit') return { situacao: 'pronto', frase: 'Os e-mails vão para a caixa de testes. Nada a cadastrar.' };
+  if (i.email_mode === 'simulado') return { situacao: 'teste', frase: 'Simulado: nenhum e-mail sai. Nada a cadastrar aqui.' };
+  return i.email_ready ? { situacao: 'pronto', frase: 'Conta de envio configurada.' } : { situacao: 'falta', frase: 'Falta o e-mail que envia e a senha dele.' };
+}
+
 export function conferir(d: DadosDoAssistente): Record<Exclude<PassoId, 'revisao'>, Conferencia> {
   const faltamDaEmpresa = d.empresa.missing.length;
   let bling = integracao(d, d.bling);
@@ -76,7 +83,7 @@ export function conferir(d: DadosDoAssistente): Record<Exclude<PassoId, 'revisao
     empresa: faltamDaEmpresa === 0 ? { situacao: 'pronto', frase: 'Completos.' } : { situacao: 'falta', frase: faltamDaEmpresa === 1 ? 'Falta um campo.' : `Faltam ${faltamDaEmpresa} campos.` },
     mercadopago: integracao(d, d.mercadopago),
     bling,
-    email: integracao(d, d.email),
+    email: email(d),
     planos:
       vendaveis.length === 0
         ? { situacao: 'falta', frase: 'Nenhum plano à venda com preço publicado.' }

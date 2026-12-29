@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight } from 'lucide-react';
 import { listEmailTemplates } from '../lib/api';
 import { dataHora } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
@@ -15,13 +14,13 @@ export default function EmailTemplates() {
     <>
       <header>
         <p className="rotulo">Sistema</p>
-        <h1 className="mt-3 text-[34px] leading-tight">E-mails da cobrança</h1>
-        <p className="mt-2 max-w-2xl text-paper-300">
+        <h1 className="mt-2 text-[26px] leading-tight">E-mails da cobrança</h1>
+        <p className="mt-1 max-w-4xl text-paper-300">
           O texto de cada e-mail que o Tramo envia ao cliente. Cada tipo tem um modelo em HTML, que você edita e confere na prévia antes de gravar. Os valores (nome do escritório, valor, datas) entram sozinhos nos marcadores.
         </p>
       </header>
 
-      <div className="mt-8">
+      <div className="mt-5">
         {loading && !data ? (
           <div aria-busy="true" aria-label="Carregando os modelos" className="space-y-3">
             {[0, 1, 2, 3].map((n) => (
@@ -32,23 +31,22 @@ export default function EmailTemplates() {
           <ErroTela erro={error} aoTentar={recarregar} />
         ) : (
           data && (
-            <ul className="cartao divide-y divide-ink-700">
+            <ul className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
               {data.map((m) => (
-                <li key={m.kind}>
-                  <Link to={`/emails/${m.kind}`} className="group grid gap-x-6 gap-y-2 p-5 transition-colors hover:bg-ink-800 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
+                <li key={m.kind} className="min-w-0">
+                  <Link to={`/emails/${m.kind}`} className="cartao group flex h-full flex-col gap-1 px-4 py-3 transition-colors hover:bg-ink-800">
                     <div className="min-w-0">
-                      <p className="font-medium text-paper-50">{m.label}</p>
-                      <p className="mt-0.5 text-sm text-paper-300">{m.sent_when}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="truncate font-medium text-paper-50" title={m.label}>{m.label}</p>
+                        {m.is_default ? <Chip>De fábrica</Chip> : <Chip tom="marca">Editado</Chip>}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[13px] text-paper-300" title={m.sent_when}>{m.sent_when}</p>
                     </div>
-                    <p className="truncate text-paper-100" title={m.subject}>
+                    <p className="truncate text-sm text-paper-100" title={m.subject}>
                       <span className="text-paper-500">Assunto: </span>
                       {m.subject}
                     </p>
-                    <div className="flex items-center gap-3 md:justify-end">
-                      {m.is_default ? <Chip>De fábrica</Chip> : <Chip tom="marca">Editado</Chip>}
-                      {!m.is_default && m.updated_by && <span className="hidden text-sm text-paper-500 xl:inline">{m.updated_by}, {dataHora(m.updated_at)}</span>}
-                      <ArrowUpRight aria-hidden className="h-5 w-5 shrink-0 text-ink-600 transition-colors group-hover:text-tramo-400" />
-                    </div>
+                    {!m.is_default && m.updated_by && <p className="truncate text-[13px] text-paper-500">Editado por {m.updated_by}, {dataHora(m.updated_at)}</p>}
                   </Link>
                 </li>
               ))}
@@ -56,7 +54,7 @@ export default function EmailTemplates() {
           )
         )}
       </div>
-      <p className="mt-6 max-w-2xl text-sm text-paper-500">
+      <p className="mt-3 text-sm text-paper-500">
         Hoje o envio dos e-mails é simulado (nenhum cliente recebe de verdade até o servidor de e-mail ser ligado), mas o texto que sai já é o destes modelos.
       </p>
     </>

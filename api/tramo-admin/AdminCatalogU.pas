@@ -21,6 +21,7 @@ type
   TResMeta = record
     Key: string;
     LabelText: string;
+    Description: string;
     Kind: string;       { feature | limit }
     UnitName: string;
   end;
@@ -153,12 +154,13 @@ var
   LItem: TResMeta;
 begin
   Result := TList<TResMeta>.Create;
-  LRows := GDb.Query('SELECT key, label, kind, unit FROM resources ORDER BY sort, key', nil, ATx);
+  LRows := GDb.Query('SELECT key, label, description, kind, unit FROM resources ORDER BY sort, key', nil, ATx);
   try
     for LRow in LRows do
     begin
       LItem.Key := VarText(LRow['key']);
       LItem.LabelText := VarText(LRow['label']);
+      LItem.Description := VarText(LRow['description']);
       LItem.Kind := VarText(LRow['kind']);
       LItem.UnitName := VarText(LRow['unit']);
       Result.Add(LItem);

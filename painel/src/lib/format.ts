@@ -50,15 +50,6 @@ export const horaDe = (d: Date): string => hora.format(d);
 /** Valor mensal equivalente de um plano anual (centavos, arredondado para baixo). */
 export const porMes = (anualCentavos: number): number => Math.floor(anualCentavos / 12);
 
-/**
- * Os rótulos das funções vêm como "Título (detalhe, detalhe)". A tela mostra o título em destaque e o detalhe em
- * cinza, em vez de uma linha comprida.
- */
-export function partirRotulo(rotulo: string): { titulo: string; detalhe: string } {
-  const m = /^(.*?)\s*\((.*)\)\s*$/.exec(rotulo);
-  return m ? { titulo: m[1], detalhe: m[2] } : { titulo: rotulo, detalhe: '' };
-}
-
 /** "10 usuários", "2 por projeto", "20 GB". */
 export function valorDoLimite(valor: number | null, unlimited: boolean | null, unidade: string): string {
   if (unlimited) return 'sem limite';

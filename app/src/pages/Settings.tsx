@@ -3,7 +3,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Building, Save, Upload, Loader, CreditCard, Palette, Check, Pipette, Crown, Lock, Copy, Users, Sparkles } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { teamService } from '../services/teamService';
-import { PLAN_LABELS } from '../config/plans.ts';
 import { usePlan } from '../contexts/PlanContext.tsx';
 import { daysUntil } from '../services/planService.ts';
 import { Protect } from '../components/auth/Protect.tsx';
@@ -47,7 +46,7 @@ const Settings: React.FC = () => {
   const isOwner = user?.role === 'owner';
   // Item 276.3: tema e logo do escritório são Premium — fora do plano, a aba Aparência e a logo ficam com cadeado
   // (cor e logo gravadas ficam guardadas e não são aplicadas — 276.4)
-  const { has: planHas, info: planInfo, isLoading: planLoading } = usePlan();
+  const { has: planHas, info: planInfo, planLabel, isLoading: planLoading } = usePlan();
   const whiteLabelEnabled = planHas('white_label');
   const navigate = useNavigate();
   // Item 276.6 (E-7a): aba Assinatura — plano, situação, usuários (N de M), armazenamento a definir e o identificador
@@ -549,7 +548,7 @@ const Settings: React.FC = () => {
                 <p className="text-gray-400 text-sm font-medium mb-1">PLANO ATUAL</p>
                 <h2 className="text-3xl font-bold mb-1 flex items-center gap-3">
                   <Crown size={28} className="text-amber-400" />
-                  {planLoading ? '…' : `Tramo ${planInfo ? PLAN_LABELS[planInfo.plan] : '—'}`}
+                  {planLoading ? '…' : `Tramo ${planLabel}`}
                 </h2>
                 {import.meta.env.DEV && planInfo?.source === 'test' && <p className="text-xs text-amber-300 mb-3">Modo de teste: este é o plano escolhido no seletor de teste, não a licença do escritório.</p>}
                 {planInfo?.status === 'read_only' && <p className="text-xs text-red-200 mb-3">Somente leitura: você vê e exporta tudo; criar e editar voltam quando a assinatura for regularizada. Nenhum dado foi apagado.</p>}

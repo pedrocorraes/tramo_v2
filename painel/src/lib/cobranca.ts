@@ -128,11 +128,11 @@ export function resultadoDaConferencia(codigo: string): { texto: string; ok: boo
     case 'failure_recorded':
       return { texto: 'O pagamento foi recusado. A tentativa ficou registrada.', ok: false };
     case 'amount_mismatch':
-      return { texto: 'Pagamento com valor diferente do cobrado: foi para o Financeiro, para uma pessoa decidir.', ok: false };
+      return { texto: 'Pagamento com valor diferente do cobrado: foi para as Pendências financeiras, para uma pessoa decidir.', ok: false };
     case 'duplicate_payment':
-      return { texto: 'Pagamento em duplicidade: foi para o Financeiro, para decidir o estorno.', ok: false };
+      return { texto: 'Pagamento em duplicidade: foi para as Pendências financeiras, para decidir o estorno.', ok: false };
     case 'payment_closed_invoice':
-      return { texto: 'A cobrança já estava fechada: o pagamento foi para o Financeiro.', ok: false };
+      return { texto: 'A cobrança já estava fechada: o pagamento foi para as Pendências financeiras.', ok: false };
     case 'chargeback':
       return { texto: 'O comprador contestou o pagamento.', ok: false };
     case 'external_refund':

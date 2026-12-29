@@ -1,13 +1,15 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, Minus, Pencil, X } from 'lucide-react';
 import { ApiError, getPlan, getVersion, listVersions, type VersionSummary } from '../lib/api';
-import { data, dataHora, numero, partirRotulo, porMes, reais, valorDoLimite } from '../lib/format';
+import { data, dataHora, numero, porMes, reais, valorDoLimite } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
 import { Chip } from '../components/Chip';
 import { ErroTela, Esqueleto } from '../components/Estados';
 import { SelosDoPlano } from '../components/PlanoPartes';
+import { Aba, Abas, useAbas } from '../components/Abas';
 import { EnviarCatalogo } from '../components/EnviarCatalogo';
+import { porModulo } from '../lib/modulos';
 
 /** O que o editor manda para cá depois de publicar (vai em location.state). */
 interface Publicado {
@@ -24,7 +26,7 @@ const SITUACAO: Record<VersionSummary['status'], { texto: string; tom: 'ok' | 'a
 
 function Bloco({ titulo, texto, children }: { titulo: string; texto?: string; children: React.ReactNode }) {
   return (
-    <section className="mt-10 first:mt-0">
+    <section className="mt-6 first:mt-0">
       <h2 className="text-xl">{titulo}</h2>
       {texto && <p className="mt-1.5 text-paper-300">{texto}</p>}
       <div className="mt-5">{children}</div>
@@ -56,17 +58,18 @@ export default function PlanDetail() {
   const detalhe = useAsync(async (signal) => (selecionada ? getVersion(code, selecionada, signal) : null), `versao:${code}:${selecionada ?? '-'}`);
 
   useTitulo(plano?.name ?? 'Plano');
+  const [aba, setAba] = useAbas(['precos', 'funcoes']);
 
   if (base.error) {
     const naoExiste = base.error instanceof ApiError && base.error.code === 'PLAN-NOT-FOUND';
     return (
       <>
-        <Link to="/planos" className="mb-8 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
+        <Link to="/planos" className="mb-3 inline-flex items-center gap-2 text-paper-300 hover:text-paper-50">
           <ArrowLeft aria-hidden className="h-4 w-4" /> Planos e pacotes
         </Link>
         {naoExiste ? (
           <div>
-            <h1 className="text-[34px] leading-tight">Este plano não existe.</h1>
+            <h1 className="text-[26px] leading-tight">Este plano não existe.</h1>
             <p className="mt-2 text-paper-300">
               O código <span className="num text-paper-100">{code}</span> não está no catálogo.
             </p>
@@ -82,8 +85,8 @@ export default function PlanDetail() {
     return (
       <div aria-busy="true" aria-label="Carregando o plano">
         <Esqueleto className="h-4 w-32" />
-        <Esqueleto className="mt-8 h-9 w-72" />
-        <Esqueleto className="mt-10 h-28 w-full" />
+        <Esqueleto className="mt-5 h-9 w-72" />
+        <Esqueleto className="mt-6 h-28 w-full" />
       </div>
     );
   }
@@ -100,7 +103,7 @@ export default function PlanDetail() {
 
   return (
     <>
-      <Link to="/planos" className="mb-8 inline-flex items-center gap-2 text-paper-300 transition-colors hover:text-paper-50">
+      <Link to="/planos" className="mb-3 inline-flex items-center gap-2 text-paper-300 transition-colors hover:text-paper-50">
         <ArrowLeft aria-hidden className="h-4 w-4" /> Planos e pacotes
       </Link>
 
@@ -109,7 +112,7 @@ export default function PlanDetail() {
           <p className="rotulo">
             {ehPacote ? 'Pacote' : 'Plano'} <span className="num ml-2 text-[13px] font-normal normal-case tracking-normal">{plano.code}</span>
           </p>
-          <h1 className="mt-3 text-[34px] leading-tight">{plano.name}</h1>
+          <h1 className="mt-2 text-[26px] leading-tight">{plano.name}</h1>
           <p className="mt-2 text-sm text-paper-500">
             SKU no Bling, mensal:{' '}
             {plano.bling_skus.monthly ? <span className="num text-paper-100">{plano.bling_skus.monthly.sku}</span> : <span>ainda não informado</span>}
@@ -128,7 +131,7 @@ export default function PlanDetail() {
       </header>
 
       {publicado && (
-        <div role="status" className="mt-8 flex items-start gap-4 rounded-xl border border-ok/35 bg-ok/10 p-5">
+        <div role="status" className="mt-5 flex items-start gap-4 rounded-xl border border-ok/35 bg-ok/10 p-5">
           <Check aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-ok" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-paper-50">Versão {publicado.numero} publicada.</p>
@@ -155,21 +158,21 @@ export default function PlanDetail() {
         </div>
       )}
 
-      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
           {detalhe.error ? (
             <ErroTela erro={detalhe.error} aoTentar={detalhe.recarregar} />
           ) : detalhe.loading || !v ? (
             <div aria-busy="true" aria-label="Carregando a versão">
               <Esqueleto className="h-28 w-full" />
-              <Esqueleto className="mt-8 h-48 w-full" />
+              <Esqueleto className="mt-5 h-48 w-full" />
             </div>
           ) : (
             <>
               {v.status !== 'published' && (
                 <p
                   role="status"
-                  className={`mb-8 rounded-lg border px-4 py-3 text-[14px] ${
+                  className={`mb-3 rounded-lg border px-4 py-3 text-[14px] ${
                     v.status === 'draft' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-ink-600 bg-ink-850 text-paper-300'
                   }`}
                 >
@@ -179,14 +182,17 @@ export default function PlanDetail() {
                 </p>
               )}
 
+              {!ehPacote && <Abas rotulo="Partes da versão" className="mb-3" atual={aba} aoEscolher={setAba} itens={[{ id: 'precos', nome: 'Preço e limites' }, { id: 'funcoes', nome: `Funções (${ligadas} de ${funcoes.length})` }]} />}
+
+              <Aba ativa={ehPacote || aba === 'precos'}>
               <Bloco titulo="Preço" texto={`Na versão ${v.number}.`}>
                 <div className="cartao grid divide-y divide-ink-700 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-                  <div className="p-6">
+                  <div className="px-5 py-4">
                     <p className="rotulo">Mensal</p>
                     <p className="num mt-3 text-[32px] font-medium leading-none text-paper-50">{mensal !== null ? reais(mensal) : <span className="text-[20px] text-paper-500">sem preço</span>}</p>
                     {mensal !== null && <p className="mt-2 text-sm text-paper-500">por mês</p>}
                   </div>
-                  <div className="p-6">
+                  <div className="px-5 py-4">
                     <p className="rotulo">Anual</p>
                     <p className="num mt-3 text-[32px] font-medium leading-none text-paper-50">{anual !== null ? reais(anual) : <span className="text-[20px] text-paper-500">sem preço</span>}</p>
                     {anual !== null && (
@@ -202,9 +208,9 @@ export default function PlanDetail() {
                 {limites.length === 0 ? (
                   <p className="text-paper-500">Esta versão do pacote ainda não soma nada.</p>
                 ) : (
-                <dl className="cartao divide-y divide-ink-700">
+                <dl className="cartao grid xl:grid-cols-2 [&>*]:border-b [&>*]:border-ink-700">
                   {limites.map((l) => (
-                    <div key={l.key} className="flex items-baseline justify-between gap-6 px-6 py-4">
+                    <div key={l.key} className="flex items-baseline justify-between gap-4 px-5 py-2.5">
                       <dt className="text-paper-100">{l.label}</dt>
                       <dd className={`num text-right ${l.defined ? 'text-paper-50' : 'text-paper-500'}`}>
                         {l.defined ? (ehPacote ? `+${numero(l.value ?? 0)} ${l.unit}` : valorDoLimite(l.value, l.unlimited, l.unit)) : 'indefinido'}
@@ -214,6 +220,8 @@ export default function PlanDetail() {
                 </dl>
                 )}
               </Bloco>
+
+              </Aba>
 
               {ehPacote ? (
                 <Bloco titulo="Onde pode ser comprado">
@@ -232,23 +240,30 @@ export default function PlanDetail() {
                   )}
                 </Bloco>
               ) : (
-                <Bloco titulo="Funções" texto={`${ligadas} de ${funcoes.length} incluídas nesta versão.`}>
-                  <ul className="cartao divide-y divide-ink-700/70">
-                    {funcoes.map((f) => {
-                      const { titulo, detalhe: det } = partirRotulo(f.label);
-                      return (
-                        <li key={f.key} className="flex items-start gap-3 px-6 py-3">
-                          {f.enabled ? <Check aria-hidden className="mt-0.5 h-[18px] w-[18px] shrink-0 text-tramo-400" /> : <Minus aria-hidden className="mt-1 h-4 w-4 shrink-0 text-ink-600" />}
-                          <span className={f.enabled ? 'text-paper-100' : 'text-paper-500'}>
-                            {titulo}
-                            {det && <span className="block text-sm text-paper-500">{det}</span>}
-                            <span className="sr-only">{f.enabled ? ' — incluída' : ' — não incluída'}</span>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </Bloco>
+                <Aba ativa={aba === 'funcoes'}>
+                  <div className="gap-3 xl:columns-2">
+                    {porModulo(funcoes).filter((m) => m.funcoes.length).map((m) => (
+                      <section key={m.nome} aria-label={m.nome} className="mb-2 break-inside-avoid rounded-lg border border-ink-700 bg-ink-850">
+                        <h3 className="flex items-baseline justify-between gap-3 border-b border-ink-700 px-3 py-1">
+                          <span className="rotulo">{m.nome}</span>
+                          <span className="num text-[13px] text-paper-500">{m.funcoes.filter((f) => f.enabled).length} de {m.funcoes.length}</span>
+                        </h3>
+                        <ul className="py-0.5">
+                          {m.funcoes.map((f) => (
+                            <li key={f.key} title={f.description || undefined} className="flex items-center gap-3 px-3 py-[3px]">
+                              {f.enabled ? <Check aria-hidden className="h-[18px] w-[18px] shrink-0 text-tramo-400" /> : <Minus aria-hidden className="mx-px h-4 w-4 shrink-0 text-ink-600" />}
+                              <span className={`relative min-w-0 truncate ${f.enabled ? 'text-paper-100' : 'text-paper-500'}`}>
+                                {f.label}
+                                <span className="sr-only">{f.enabled ? ' — incluída' : ' — não incluída'}</span>
+                                {f.description && <span className="ml-2 text-[13px] text-paper-500">{f.description}</span>}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
+                </Aba>
               )}
             </>
           )}
