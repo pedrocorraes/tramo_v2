@@ -181,7 +181,7 @@ Falta o reteste do Pedro na homologação.
   3. **Mudança de plano com o aviso por e-mail que não saiu** fica parada até uma pessoa liberar no painel (o preço novo não vale para quem não foi avisado).
 
 **Etapa 4, parte da API, programada e testada em 16/12/2026** (autorizada pelo Ralph: "vamos para a próxima fase"): migration `015_licenca_plataforma` na `tramo-api` (aplicada no desenvolvimento; planos com qualquer nome, `managed_by`, `resources` por licença, `license_events` com resultado, `app.apply_license_event`, `plan_resolve` novo), a rota assinada `POST /api/v1/integration/license` e o link de gestão do Titular (`POST /api/v1/subscription/management-link`). Bateria `api/baterias/tramo-licenca.cjs`: **85 verificações**, com o ponta a ponta contra a `tramo-admin` (contrata, paga, a licença chega e muda o plano). Regressão: 1849/1849, 35/35, 43/43; varredura de segurança 60 OK e 0 falha (os mesmos 7 de atenção de 14/12). **Falta da Etapa 4:**
-  1. **O app (front):** o botão "Assinar / Gerenciar" em `Settings.tsx`, `Plans.tsx` e `LicenseNotice.tsx`, e trocar a lista fixa de planos (`config/plans.ts`, uns 20 arquivos) pelo que vem de `GET /me/plan`. A API já devolve `plan_name`, `plan_version`, `managed_by`, `billing_cycle` e `cancels_at`.
+  1. **O app (front):** ~~o botão "Assinar / Gerenciar" em `Settings.tsx`, `Plans.tsx` e `LicenseNotice.tsx` e a tela da assinatura~~ **feitos em 28/12/2026** (rota `/assinatura` no app; contratar com cupom, pagar, cobranças e cancelar; testados em navegador contra a `tramo-admin` real com pagamento simulado; falta testar na homologação). O aceite dos Termos grava a versão `minuta-2026-12` (`app/src/services/subscriptionApi.ts`) **sem link para o texto**, que ainda não está publicado. **Continua faltando:** trocar a lista fixa de planos (`config/plans.ts`, uns 20 arquivos) pelo que vem de `GET /me/plan`; troca de plano pela tela (Etapa 7).
   2. ~~O evento `catalog.published`~~ **Feito em 16/12/2026** (autorizado: "vai direto no catalog.published"): a `tramo-admin` enfileira o catálogo inteiro a cada publicação e a cada mudança de nome, ordem, "à venda" ou plano do teste (migration `004_catalogo_evento`, `POST /v1/catalog/sync` para reenviar); o Tramo o recebe em `POST /api/v1/integration/catalog` (migration `016_catalogo_plataforma`: tabela `plan_catalog`, troca `plan_features` e `plan_limits`, muda o plano do teste) e o entrega a quem está logado em `GET /api/v1/plans`. 60 verificações novas na `baterias/tramo-licenca.cjs` (145 no total) e 54 de SQL. **Atenção no deploy:** em produção, com a cobrança desligada, o agendador não roda; o catálogo só chega ao Tramo com `POST /v1/catalog/sync`. Na homologação chega em até 1 minuto. O primeiro envio de cada ambiente é um `sync`.
   3. **Teste grátis + cartão:** manter o teste até o fim quando a pessoa assina nele, limitando os convites às vagas contratadas (ajuste do `plan_resolve`; combinado com o Pedro?).
   4. **Conferência pela API:** consultar `GET /licencas/{office}` quando o Titular entra com a licença perto de vencer (o evento perdido não deixa o escritório no estado velho).
@@ -214,22 +214,26 @@ Documentos: [regras](cobranca/REGRAS-DE-NEGOCIO.md), [plano técnico](cobranca/P
 
 Só registro: nada foi programado nem autorizado.
 
-### 8.1 Arquivos num servidor externo (Backblaze B2 ou Cloudflare R2)
+### 8.1 Arquivos num servidor externo (Backblaze B2 ou Cloudflare R2): feito em 28/12, falta usar de verdade
 
-**Hoje:** os arquivos dos escritórios (projetos, fotos de itens, anexos de lançamentos, avatares e logos) ficam no disco do servidor, no volume `tramo_api_files` (`/data/files`, decisão D6). O banco guarda só o caminho. Tudo passa por uma unidade, `api/tramo-api/TramoStorageU.pas`.
+**Como ficou:** o disco do servidor continua sendo o padrão. No painel, em **Armazenamento e backup → Arquivos dos clientes**, dá para ver onde os arquivos estão (quantidade e tamanho por tipo), cadastrar um armazenamento compatível com S3 (R2, B2 ou outro), testar a conexão, mover para lá ou trazer de volta, e apagar a cópia antiga (pedido separado, só depois de uma transferência sem falha). Os links continuam sendo os da API (o provedor nunca aparece para o navegador), e avatares e logos continuam públicos pelo mesmo caminho. O backup dos arquivos busca no externo o que não está no disco.
 
-**O que fazer:**
-1. **Gravar, ler, listar e apagar no B2 ou no R2.** Os dois usam a API do S3, então um adaptador só atende a ambos. Manter o disco local como opção para o desenvolvimento, com a escolha na configuração.
-2. **Ajustar quem lê arquivo:** `StorageOpen` devolve um arquivo do disco (`TFileStream`); precisa passar a devolver um fluxo genérico. Conferir as cinco unidades que usam o armazenamento.
-3. **Manter as proteções de hoje:** tipo e conteúdo conferidos antes de gravar, nunca sobrescrever, link assinado com validade. Decidir se o link assinado continua sendo o da API ou passa a ser o do provedor.
-4. **Migrar o que já existe** do disco para o provedor, conferindo quantidade e tamanho, com volta possível.
-5. **Credenciais** só no `.env` do servidor, com um espaço separado para homologação e outro para produção.
+**Diferença para o plano de 21/12:** a chave do provedor não fica no `.env`: é digitada no painel, cifrada no banco (com a `BLING_TOKEN_KEY`) e entregue só à API, por uma rota assinada que o nginx não expõe. A API guarda uma cópia em `/data/files/.storage.json` (permissão 600, fora do backup) para continuar abrindo os arquivos com o painel fora do ar.
 
-**Para o Ralph decidir:** B2 ou R2 (comparar na hora o preço de armazenamento e de download, a região dos dados e a LGPD); se avatares e logos ficam públicos.
+**Falta:**
+- contratar o provedor (comparar preço de armazenamento e de download, região dos dados e LGPD) e criar **um bucket ou uma pasta para homologação e outro para produção**;
+- testar com o R2 ou o B2 de verdade (ensaiado com um S3 de teste em container; do B2 só se viu a recusa de uma chave falsa);
+- o backup com os arquivos no externo baixa de lá o que não está no disco a cada execução: olhar o custo de download e a frequência escolhida.
 
 ### 8.2 Rotinas de backup de dados
 
 **Hoje:** `deploy/servidor/backup.sh` guarda juntos o banco do Tramo, o banco da cobrança (`tramo_admin`) e os arquivos, confere se o banco abre e apaga os antigos (14 dias, por padrão). O deploy o agenda todo dia às 03:30 UTC **só na produção** e o roda antes de cada deploy. **Os backups ficam no mesmo servidor:** se o servidor se perder, eles se perdem junto.
+
+**Atualização em 28/12/2026 (painel, página Armazenamento e backup):** feitos os itens 1 (envio por SFTP, FTPS ou Backblaze B2 do zip com senha; o do banco leva o `.env`; desde a 019, com regra própria para banco, arquivos e Redis) e 4 (e-mail na falha e aviso no painel quando o último sucesso tem mais de 36 h). **Faltam:**
+- provar no servidor real o envio à hospedagem; o B2 e um FTPS com certificado válido não foram testados;
+- o item 3: a credencial do servidor ainda pode apagar no destino (a retenção é feita por ele);
+- cópia das imagens do sistema (seria um quarto tipo), retenção por quantidade de meses e "Testar conexão" no painel;
+- e-mail quando o backup **nem roda** (cron parado): hoje só o painel mostra.
 
 **O que fazer:**
 1. **Copiar cada backup para fora do servidor** (o mesmo B2 ou R2 serve, em outro espaço e com outra credencial), **cifrado antes de sair**.
@@ -249,6 +253,8 @@ Registradas em [DECISOES-PENDENTES.md](cobranca/DECISOES-PENDENTES.md). Viram tr
 
 - [x] **Preço vindo do Bling** (28/12): a consulta do SKU traz o preço; o cadastro preenche o campo vazio e o editor oferece "Usar este preço". Falta conferir com o Bling real.
 - [x] **Prazo do aviso de mudança configurável:** já era (Configurações, `notice_days_default`, padrão 30, mínimo 15; cada publicação pode usar outro).
+- [x] **Assistente de configuração e pedido de teste no Bling** (29/12): no painel dos dois servidores, em Começar. Falta publicar e **conferir o pedido com o Bling real** (passo a passo em [CONFIGURACAO-MP-BLING.md](cobranca/CONFIGURACAO-MP-BLING.md), seção 5.4).
+- [ ] **Cobrança em produção:** desligada no programa, mesmo com tudo configurado. Liberar só com autorização do Ralph.
 - [ ] **Pacotes extras:** cadastrar no painel os que já existem no Bling.
 - [x] **Volta após encerramento por falta de pagamento** (28/12): recomeça no dia do pagamento, sem cobrar os meses parados.
 - [x] **Nota fiscal** (28/12): criada no Bling **sem** transmitir (migration 017). Nenhuma emissão real; o formato do POST /nfse continua não conferido.

@@ -14,7 +14,7 @@ export function RequireAuth() {
   if (!usuario) return <Navigate to="/entrar" replace state={{ de: local.pathname + local.search }} />;
   if (usuario.trocarSenha)
     return (
-      <main className="grid min-h-dvh place-items-center px-5 py-10">
+      <main className="grid min-h-[calc(100dvh-var(--faixa))] place-items-center px-5 py-10">
         <div className="w-full max-w-md">
           <Logo className="h-8 w-auto" />
           <h1 className="mt-8 text-[28px] leading-tight">Troque a sua senha</h1>

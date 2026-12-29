@@ -10,7 +10,7 @@ A API do dono do Tramo: **planos e pacotes versionados, preços, parcelamento, p
 | Documentação interativa (Swagger) | `https://<domínio da homologação>/admin-api/swagger/` (só na homologação; em produção não existe) |
 | Local (compose) | `http://127.0.0.1:9300/admin-api/` e `http://127.0.0.1:9300/admin-api/swagger/` |
 | Versão das rotas | `/admin-api/v1/...` |
-| Saúde | `GET /admin-api/health` (sem login) |
+| Saúde | `GET /admin-api/health` (sem login; `release` = a publicação no ar, do `VERSAO` do `.env`, mostrada no painel ao lado da data das telas; `environment` = `hml`, `prd` ou `dev`, de `app.environment`: é a faixa do topo do painel) |
 
 ## Começando (3 passos)
 
@@ -64,7 +64,16 @@ A sessão vence após **2 horas sem uso** ou **12 horas** desde o login (`401 SE
 - **Pacote** (`kind: "pack"`): um extra comprado por cima de um plano (ex.: "+3 usuários"). **Só soma limites**: não leva função e não pode ser "sem limite". O pacote tem **planos de destino** (`targets`): os planos em que ele pode ser comprado. O `code` de um plano ou pacote **nunca muda** (nem o tipo); o `name` e a ordem (`sort`) mudam à vontade.
 - Cada plano e cada pacote tem **até dois SKUs do Bling** (`bling_skus: {monthly, annual}`), um por ciclo de venda: o código do serviço cadastrado lá, que a nota fiscal vai usar (o do anual serve a qualquer número de parcelas). É um dado do plano, não da versão (corrigir um SKU errado não pede versão nova), e vale na hora, como o nome. **O servidor consulta o Bling ao gravar** e só aceita o que existe e é um serviço: `422 BLING-SKU-NOT-FOUND`, `422 BLING-SKU-NOT-SERVICE` ou, com o Bling fora do ar, `503 BLING-UNAVAILABLE` (falha fechada: erro do Bling nunca vira "existe"). Guardamos o `bling_id`, o nome e a data da conferência (`verified_at`). Letras sem acento, números, ponto, hífen, barra, sublinhado e espaço, começando por letra ou número, até 60; sem diferença entre maiúscula e minúscula para saber se repete (`409 DUP-SKU`: um SKU é de um item e de um ciclo só, o mesmo código nos dois ciclos também repete). Mandar o mesmo SKU que já está gravado não consulta o Bling de novo; `null` ou texto vazio tira. Publicar sem SKU de um ciclo que tem preço não bloqueia: o impacto avisa `BLING_SKU_MISSING`. `POST /v1/bling/skus/check` (`{sku, plan?}`) só consulta, para a tela mostrar o nome encontrado e quem já usa o código. É um dado interno: não vai no catálogo enviado ao Tramo. A consulta tem dois modos (`APP_BLING__LOOKUP`): **`real`** (o Bling de verdade, só leitura: `GET /produtos?codigos[]=<SKU>`, filtro exato e sem diferença de caixa; vale também em produção) e **`sim`** (padrão; o simulador: um SKU começando por `SIM-` "existe" como serviço, qualquer outro "não existe"). Serviço inativo no Bling: `422 BLING-SKU-INACTIVE`. Sem conexão: `503 BLING-NOT-CONNECTED`.
 
-**Conexão com o Bling (migration 007, só leitura, nada é emitido).** `APP_BLING__CLIENT_ID`, `APP_BLING__CLIENT_SECRET` (o aplicativo cadastrado no Bling) e `APP_BLING__TOKEN_KEY` (chave de cifra do token, 16+ caracteres) só no `.env` do servidor. O token fica em `provider_tokens`, **cifrado com pgcrypto**; o Bling renova o refresh token a cada renovação e ele vale 30 dias sem uso (depois, conectar de novo). Rotas (`/v1/integracoes/bling`): `GET /status` (sem segredo), `POST /conectar` (devolve o endereço para autorizar no Bling; o `state` vale 15 minutos e uma vez), `POST /autorizar` (`{return_url}`: o administrador cola o endereço para onde o Bling devolveu o navegador, com `code=` e `state=`; serve para qualquer endereço de retorno cadastrado no aplicativo), `GET /callback` (sem login; é o endereço de retorno se o aplicativo apontar para esta API) e `DELETE` (apaga o token). Chamadas ao Bling: no máximo 3 por segundo, nunca dentro de transação, e erro do Bling nunca vira "existe".
+**Conexão com o Bling (migration 007; só leitura, fora o pedido de teste abaixo).** `APP_BLING__CLIENT_ID`, `APP_BLING__CLIENT_SECRET` (o aplicativo cadastrado no Bling) e `APP_BLING__TOKEN_KEY` (chave de cifra do token, 16+ caracteres) só no `.env` do servidor. O token fica em `provider_tokens`, **cifrado com pgcrypto**; o Bling renova o refresh token a cada renovação e ele vale 30 dias sem uso (depois, conectar de novo). Rotas (`/v1/integracoes/bling`): `GET /status` (sem segredo), `POST /conectar` (devolve o endereço para autorizar no Bling; o `state` vale 15 minutos e uma vez), `POST /autorizar` (`{return_url}`: o administrador cola o endereço para onde o Bling devolveu o navegador, com `code=` e `state=`; serve para qualquer endereço de retorno cadastrado no aplicativo), `GET /callback` (sem login; é o endereço de retorno se o aplicativo apontar para esta API) e `DELETE` (apaga o token). Chamadas ao Bling: no máximo 3 por segundo, nunca dentro de transação, e erro do Bling nunca vira "existe".
+
+**Pedido de teste no Bling (migration 021).** Cria **só o pedido de venda** (`POST /pedidos/vendas`) com o serviço de um plano, para conferir a ligação. Nunca chama as rotas de gerar nota, lançar contas, lançar estoque ou mudar situação. O contato é `TESTE TRAMO - NAO FATURAR` (código `TRAMO-TESTE`, sem CPF/CNPJ), criado uma vez e reaproveitado. Depois de criar, lê o pedido e registra se há nota ligada a ele.
+
+- `GET /v1/integracoes/bling/pedido-teste`: o ambiente e o último pedido.
+- `POST /v1/integracoes/bling/pedido-teste` (`{plan, cycle}`): cria. Recusas: `BLING-SIM`, `BLING-NOT-CONNECTED`, `NO-SKU`, `VAL-CYCLE`, `SKU-NOT-FOUND`, `TEST-ORDER-OPEN` (um por ambiente: apague o anterior), `BLING-SCOPE` (faltam os escopos Contatos ou Pedidos de Venda no aplicativo), `BLING-REFUSED` e `BLING-UNKNOWN` (sem resposta: confira no Bling antes de repetir).
+- `DELETE /v1/integracoes/bling/pedido-teste/{id}`: apaga o pedido do Bling. O contato fica.
+
+A criação e a exclusão entram na auditoria (`bling.test_order`, `bling.test_order_delete`). O formato segue a documentação oficial; **ainda não foi conferido com o Bling real** (a documentação é ambígua sobre `parcelas`, que não enviamos). A migration 021 também corrige a conexão do Bling em **produção**, que o banco recusava. `bling.api_url` e `bling.oauth_url` existem só para as baterias; vazios, vale o Bling.
+
 - Um plano é o do **teste grátis** (`is_trial_plan`): o Tramo dá esse plano a quem começa o teste. Só um por vez; para trocar, marque o outro (o anterior desmarca sozinho). Pacote nunca é o do teste.
 
 ### Recursos
@@ -150,6 +159,9 @@ Todas exigem `Authorization: Bearer` (exceto o login e `/admin-api/health`). Cor
 | `POST /v1/installment-rules` | regra nova: `{max_installments (1..12), min_installment_cents, valid_from?}` |
 | `GET /v1/settings` · `PATCH /v1/settings` | parâmetros de cobrança (abaixo) |
 | `GET /v1/company` · `PUT /v1/company` | dados da empresa (abaixo) |
+| `GET /v1/backup` · `PUT /v1/backup` | regras de backup por tipo e as últimas execuções (abaixo) |
+| `POST/PUT/DELETE /v1/backup/destinations[/{id}]` | destinos dos backups |
+| `GET/PUT /v1/storage`, `POST /v1/storage/check`, `POST /v1/storage/transfers[/{id}/cancel]` | onde ficam os arquivos dos clientes (abaixo) |
 | `GET /v1/audit` | trilha de auditoria (`?username=`, `?action=`, `?entity=`, `?entity_id=`, `?limit=` até 200, `?before_id=` para paginar) |
 | `POST /v1/simulacoes/...` | as contas, sem gravar nada (abaixo) |
 
@@ -301,9 +313,9 @@ Erros desta área: `404 EXCEPTION-NOT-FOUND` (não existe; no `resolve`, também
 | `POST /v1/invoices/{id}/reconcile` | confere no Mercado Pago os pagamentos da cobrança (pela referência) e aplica, do mais antigo ao mais novo; para quando o aviso não chegou |
 | `POST /v1/invoices/{id}/checkout` | gera o link de pagamento de uma cobrança em aberto (ou reaproveita o que ainda vale, se o valor do dia for o mesmo e o link for da credencial atual do Mercado Pago: trocar o token ou o ambiente aposenta os links antigos, que somem das telas e não são reaproveitados); `409 INVOICE-CLOSED` se ela não estiver em aberto |
 | `GET /v1/billing/status` | `{billing, simulation, mercadopago_live}`: o painel usa para mostrar o que só vale em teste |
-| `GET /v1/integrations`, `GET /v1/integrations/{provider}` | as integrações (`mercadopago`, `bling`, `nfse`, `email`): o **ambiente em uso** (`simulado`, `homologacao`, `producao`), os campos e o que está preenchido em cada ambiente. **Segredo nunca volta**: só `set` e os 4 últimos caracteres (`hint`). `legacy: true` = ainda segue as variáveis do servidor (.env) |
+| `GET /v1/integrations`, `GET /v1/integrations/{provider}` | as integrações (`mercadopago`, `bling`, `nfse`, `email`): o **ambiente em uso** (`simulado`, `homologacao`, `producao`), os campos e o que está preenchido em cada ambiente. **Segredo nunca volta**: só `set` e os 4 últimos caracteres (`hint`). `legacy: true` = ainda segue as variáveis do servidor (.env). `production_blocked: true` = `producao` está gravada (ou veio do .env), mas este servidor não é o de produção: a integração fica no simulado |
 | `PUT /v1/integrations/{provider}/values/{homologacao\|producao}` | `{values: {campo: texto\|null}}`: só os enviados mudam; null apaga; em segredo, texto vazio não muda. Segredos ficam **cifrados** (pgcrypto, a chave `bling.token_key`/`ADMIN_TOKEN_KEY`; sem ela `503 CONFIG-NO-KEY`). A primeira gravação copia o que o servidor tinha no .env para o ambiente que já valia (nada muda de comportamento). A auditoria guarda só os nomes dos campos. **Mercado Pago:** o `access_token` é conferido com `GET /users/me` antes de gravar (e de novo ao trocar o ambiente e no Testar): homologação só aceita usuário de teste (`422 MP-TOKEN-NOT-TEST`), produção recusa teste e `TEST-` (`422 MP-TOKEN-IS-TEST`), token desconhecido `422 MP-TOKEN-INVALID`, sem resposta `503 MP-UNAVAILABLE`; em homologação o Tramo preenche sozinho usuário, User ID, e-mail e código do vendedor de teste (migration 011 só muda os textos de ajuda) |
-| `PUT /v1/integrations/{provider}/environment` | `{environment, confirm_production?}`. `simulado` só fora de produção (`422 ENV-NOT-ALLOWED`); homologação/produção exigem os campos obrigatórios **daquele** ambiente (`422 CONFIG-INCOMPLETE`: a credencial de um ambiente nunca serve para o outro); produção exige `confirm_production: true` |
+| `PUT /v1/integrations/{provider}/environment` | `{environment, confirm_production?}`. `simulado` só fora de produção (`422 ENV-NOT-ALLOWED`); homologação/produção exigem os campos obrigatórios **daquele** ambiente (`422 CONFIG-INCOMPLETE`: a credencial de um ambiente nunca serve para o outro); produção exige `confirm_production: true` e **só existe no servidor de produção** (`app.environment` = `prd`; fora dele `422 ENV-NOT-ALLOWED`) |
 | `POST /v1/integrations/{provider}/test` | confere o ambiente em uso falando com o provedor (Mercado Pago: a conta do token; e-mail: `/health` do serviço; Bling: a conexão). Não cobra nem envia nada |
 | `POST /v1/integrations/{provider}/values/{env}/{key}/reveal` | mostra um segredo que **pode** ser lido: só as senhas dos usuários de teste do Mercado Pago (`revealable`, só em homologação; migration 010). Grava `integration.reveal` na auditoria (só o nome do campo). Tokens e chaves: `403 FIELD-NOT-REVEALABLE` |
 | `GET /v1/integrations/nfse/preview` | o corpo que seria enviado ao Bling para a nota mais recente (ou um exemplo), **sem enviar**; diz se a nota passaria do máximo do ambiente |
@@ -380,6 +392,25 @@ curl -s -X POST $H/plans/teste/draft/publish -H "$AUTH" -H "$JSON" -d '{"notice_
 | `PATCH /v1/users/{id}` | `{display_name?, active?}`. Desativar derruba as sessões e impede o login (que responde como senha errada, sem dizer o motivo); ninguém desativa a si mesmo (`422 USER-SELF`). O login não muda |
 
 **Senha temporária:** quem entra com ela recebe `must_change_password: true` no login e em `GET /v1/auth/me`; até trocar (`POST /v1/auth/password`), as outras rotas respondem `403 PASSWORD-CHANGE-REQUIRED`. O painel mostra só a tela de troca e, depois, segue para onde a pessoa ia.
+
+## Armazenamento e backup (`/v1/backup`, migrations 018 e 019)
+
+Cada **tipo de dado** (`database`, `files`, `redis`) tem a sua regra: ligado ou não, frequência (`daily`, `weekly`, `monthly`), destino (ou só no servidor) e dias de retenção no servidor e no destino. Os **destinos** (`sftp`, `ftps`, `b2`) são cadastrados à parte, em `/v1/backup/destinations`, e reaproveitados entre os tipos. A senha de cada um vai cifrada com a `BLING_TOKEN_KEY` e nunca volta pela API.
+
+O `deploy/servidor/backup.sh` usa dois modos de linha de comando, só de dentro do servidor:
+
+- `TramoAdmin --backup-config`: linhas `CFG chave=valor`, **com os segredos decifrados**. `item.<tipo>.due` diz se a frequência pede uma cópia agora (só conta a que deu certo);
+- `TramoAdmin --backup-report`: lê o resultado de um tipo da entrada padrão e grava em `backup_runs`. Com destino escolhido, cópia que não saiu do servidor conta como falha. A falha manda o e-mail `backup_failed` na hora (sem passar pela fila, porque o agendador não roda com a cobrança desligada).
+
+A senha do zip continua sendo definida no TramoServices (arquivo `.backup-senha` no servidor). Sem ela nada é enviado para fora.
+
+## Arquivos dos clientes (`/v1/storage`, migration 020)
+
+O padrão é o disco do servidor (`mode: disk`). O armazenamento externo (`provider` `r2`, `b2` ou `s3`) é gravado com `PUT /v1/storage` (`endpoint`, `bucket`, `prefix`, `key_id`, `secret`, `region`); a chave vai cifrada e nunca volta. `POST /v1/storage/check` pede o teste (grava, lê, lista e apaga um arquivo); o resultado aparece em `check` no `GET`.
+
+`POST /v1/storage/transfers` com `direction`: `to_external` (exige teste bom; o modo passa a `external` na hora e os arquivos novos já vão para lá), `to_disk`, `delete_disk` e `delete_external` (só depois de uma cópia sem falha no sentido certo). `can` no `GET` diz o que é permitido. Enquanto houver arquivos só no externo, endereço, bucket e pasta não mudam.
+
+Quem executa é a **tramo-api** (`TramoStorageSyncU`), que chama `POST /admin-api/v1/integration/armazenamento` a cada 15 segundos (assinada com o par `INTEGRATION_*`, não depende da cobrança e responde 404 no nginx). Ela lê nos dois lugares, grava no escolhido e informa contagem, teste e andamento. Bateria: `api/baterias/arquivos.cjs` (ambiente descartável com S3 de teste).
 
 ## Criar usuário pela linha de comando (o primeiro de um servidor novo)
 

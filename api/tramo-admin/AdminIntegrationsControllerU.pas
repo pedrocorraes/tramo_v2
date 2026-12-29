@@ -174,7 +174,8 @@ begin
   if SimulationAvailable then
     Result.Add(ENV_SIM);
   Result.Add(ENV_HML);
-  Result.Add(ENV_PRD);
+  if IntegrationProductionAllowed then
+    Result.Add(ENV_PRD);
 end;
 
 function ProviderJson(const AProvider: string): TJSONObject;
@@ -201,6 +202,7 @@ begin
     Result.AddPair('environment', IntegrationEnv(AProvider));
     Result.AddPair('legacy', TJSONBool.Create(IntegrationLegacy(AProvider)));
     Result.AddPair('allowed_environments', AllowedEnvs);
+    Result.AddPair('production_blocked', TJSONBool.Create(IntegrationProductionBlocked(AProvider)));
     LFields := TJSONArray.Create;
     LValues := TJSONObject.Create;
     LMiss := TJSONObject.Create;
@@ -505,6 +507,9 @@ begin
         raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Pt('O ambiente precisa ser simulado, homologacao ou producao.'));
       if (LEnv = ENV_SIM) and not SimulationAvailable then
         raise EAdminHttp.Create(422, 'ENV-NOT-ALLOWED', Pt('O ambiente simulado n\u00E3o existe em produ\u00E7\u00E3o.'));
+      if (LEnv = ENV_PRD) and not IntegrationProductionAllowed then
+        raise EAdminHttp.Create(422, 'ENV-NOT-ALLOWED', Pt('Este servidor n\u00E3o \u00E9 o de produ\u00E7\u00E3o, e por isso n\u00E3o ' +
+          'usa credenciais de produ\u00E7\u00E3o. Use simulado ou homologa\u00E7\u00E3o; a produ\u00E7\u00E3o se liga no painel do servidor de produ\u00E7\u00E3o.'));
       if (LEnv = ENV_PRD) and not ((JVal(LBody, 'confirm_production') is TJSONBool) and TJSONBool(JVal(LBody, 'confirm_production')).AsBoolean) then
         raise EAdminHttp.Create(422, 'CONFIRM-REQUIRED', Pt('Produ\u00E7\u00E3o precisa de confirma\u00E7\u00E3o (confirm_production: true).'));
       IntegrationAdoptLegacy(LProvider, LUser.Username);

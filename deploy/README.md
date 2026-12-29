@@ -107,7 +107,7 @@ O container `admin` (`tramo-admin`): planos e pacotes versionados, preços, parc
   O `aplicar.sh` preenche `MP_NOTIFICATION_URL` (`https://<domínio>/admin-api/v1/webhooks/mercadopago`) e `MP_RETURN_URL` (`https://<domínio>/`) e avisa se `MP_MODE=real` estiver sem token. Com o aviso chegando, o pagamento é aplicado sozinho; "Conferir pagamento" no painel continua valendo para quando o aviso falhar.
 - **Bling (só a consulta de SKU no cadastro de planos; nada é emitido):** `BLING_LOOKUP=sim` (simulador) ou `real` com `BLING_CLIENT_ID` e `BLING_CLIENT_SECRET` do aplicativo do Bling; depois, no painel, "Conectar ao Bling". `BLING_TOKEN_KEY` cifra os tokens do Bling no banco: gerada **uma vez** (app de deploy ou `aplicar.sh`); trocá-la obriga a conectar de novo.
 - **Painel administrativo (`https://<domínio>/painel/`):** vai dentro da imagem `tramo-web` (o `montar-pacote.ps1` faz o build do `painel/` com base `/painel/`), com CSP própria, sem cache no `index.html` e `noindex`. Fala com `/admin-api/` no mesmo domínio, então `ADMIN_CORS_ORIGINS` continua vazio. O login é o usuário criado no servidor (abaixo).
-- **Backup:** o `backup.sh` guarda também `backups/tramo-admin-db-<carimbo>.dump` (restauração no comentário do script). Faz parte da cópia para fora da VPS.
+- **Backup:** o que se copia é escolhido no painel, em **Armazenamento e backup**, por tipo: banco de dados (os dois bancos, `.env` e `compose.yml`), arquivos dos clientes e Redis; cada um com frequência, destino e retenção. Cada tipo com destino sai no seu zip com senha (`tramo-banco-…`, `tramo-arquivos-…`, `tramo-redis-…`), por `rclone` em container; no servidor fica também o `tramo-copia-…` com tudo da execução, que o TramoServices busca. `backup.sh` sozinho copia o que está na vez; `--tudo`, tudo o que está ligado; `--antes-do-deploy` (usado pelo `aplicar.sh`) garante a cópia local do banco mesmo desligada. No SFTP, a chave do servidor de destino é fixada no primeiro envio (`.backup-known_hosts`). Falha no envio não derruba o backup nem o deploy: aparece no painel e por e-mail. Com os arquivos dos clientes num armazenamento externo (painel), o `backup.sh` baixa de lá, por `rclone`, o que não está no disco; se não conseguir, o backup dos arquivos conta como falha (nunca sai incompleto).
 - **Primeiro usuário:** não há cadastro pela API. No servidor: `printf '%s\n' "$SENHA" | docker compose exec -T admin /app/TramoAdmin --create-user nome` (leia a senha com `read -rs`; detalhes no README da API).
 - **Se não responder,** o Tramo continua no ar. O `aplicar.sh` só avisa ("a API administrativa não respondeu"). Veja `docker compose logs admin`.
 - **Voltar para uma versão anterior à API administrativa:** o `aplicar.sh` sobe os outros serviços sem ela. O banco `tramo_admin` fica como está.
@@ -126,6 +126,6 @@ O container `admin` (`tramo-admin`): planos e pacotes versionados, preços, parc
 
 O que falta para a produção de verdade está em [../docs/PENDENCIAS.md](../docs/PENDENCIAS.md), seção 4:
 - a escolha da VPS e dos domínios;
-- a cópia dos backups para fora da VPS;
+- escolher o destino dos backups no painel (hospedagem ou B2) e conferir o primeiro envio;
 - o SMTP real;
 - o job de arquivos órfãos.

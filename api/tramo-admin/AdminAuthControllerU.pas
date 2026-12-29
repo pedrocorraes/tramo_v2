@@ -66,6 +66,7 @@ uses
   System.DateUtils,
   System.JSON,
   AdminAuthU,
+  AdminClockU,
   AdminDbU,
   AdminGlobalsU,
   AdminUtilU;
@@ -83,6 +84,9 @@ begin
   LData := TJSONObject.Create;
   LData.AddPair('service', 'tramo-admin');
   LData.AddPair('version', ADMIN_VERSION);
+  // a publicacao no ar: o painel mostra ao lado da data das telas, porque as duas sao publicadas em separado
+  LData.AddPair('release', Trim(GCfg.Get('app.release', '')));
+  LData.AddPair('environment', ServerEnvironment);
   if LOk then
   begin
     LData.AddPair('status', 'ok');

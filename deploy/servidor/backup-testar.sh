@@ -29,7 +29,10 @@ echo "### 1/3 abrindo a copia com a senha"
 printf '%s\n' "$SENHA" | docker run --rm -i --user "$(id -u):$(id -g)" -v "$DIR/backups:/s:ro" -v "$TRAB:/t" tramo-zip:1 \
   7zz x -y -o/t "/s/$NOME" > /dev/null 2>&1 || erro "a copia nao abriu: senha diferente ou arquivo danificado"
 [ -s "$TRAB/.env" ] || erro "a copia nao tem o .env"
-DUMP="$(ls "$TRAB"/backups/tramo-db-*.dump)"
+# cada tipo de dado pode estar desligado ou fora da vez: testa o que a copia traz
+DUMP="$(ls "$TRAB"/backups/tramo-db-*.dump 2> /dev/null || true)"
+ARQUIVOS="$(ls "$TRAB"/backups/tramo-files-*.tgz 2> /dev/null || true)"
+[ -n "$DUMP$ARQUIVOS" ] || erro "a copia nao tem banco nem arquivos"
 echo "copia aberta: $(find "$TRAB" -type f | wc -l | tr -d ' ') arquivos"
 
 echo "### 2/3 restaurando em bancos descartaveis"
@@ -39,10 +42,14 @@ restaurar() {
   pg pg_restore -U "$PGUSER_" -d "$1" --no-owner --no-privileges --exit-on-error < "$2" > /dev/null ||
     erro "o banco da copia nao restaura"
 }
-restaurar tramo_teste_restauracao "$DUMP"
-for t in public.offices auth.users public.projects public.project_tasks public.lancamentos; do
-  echo "$t: $(sql tramo_teste_restauracao "SELECT count(*) FROM $t") na copia, $(sql "$PGDB_" "SELECT count(*) FROM $t") hoje"
-done
+if [ -n "$DUMP" ]; then
+  restaurar tramo_teste_restauracao "$DUMP"
+  for t in public.offices auth.users public.projects public.project_tasks public.lancamentos; do
+    echo "$t: $(sql tramo_teste_restauracao "SELECT count(*) FROM $t") na copia, $(sql "$PGDB_" "SELECT count(*) FROM $t") hoje"
+  done
+else
+  echo "esta copia nao tem o banco"
+fi
 for f in "$TRAB"/backups/tramo-admin-db-*.dump; do
   [ -f "$f" ] || continue
   restaurar tramo_teste_admin "$f"
@@ -50,6 +57,10 @@ for f in "$TRAB"/backups/tramo-admin-db-*.dump; do
 done
 
 echo "### 3/3 lendo os arquivos dos clientes"
-QTD="$(tar tzf "$TRAB"/backups/tramo-files-*.tgz | grep -vc '/$' || true)"
-echo "arquivos na copia: $QTD"
+if [ -n "$ARQUIVOS" ]; then
+  QTD="$(tar tzf "$ARQUIVOS" | grep -vc '/$' || true)"
+  echo "arquivos na copia: $QTD"
+else
+  echo "esta copia nao tem os arquivos dos clientes"
+fi
 echo "OK: a copia $NOME abre e restaura"

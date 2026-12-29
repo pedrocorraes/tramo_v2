@@ -56,7 +56,7 @@ A nota é emitida pelo Bling, uma por pagamento confirmado. A primeira nota real
 2. **Contas de produção:** credenciais de produção do Mercado Pago e do Bling (só nos arquivos do servidor, nunca em conversa) e uma **chave Pix** na conta de produção do Mercado Pago (sem ela, o Pix não aparece para o cliente).
 3. **Primeira nota real de valor baixo:** autorizar quando o contador responder a seção 2.
 4. **Bling:** apagar à mão os 2 contatos de teste "X" (documento "1") criados no Bling durante os testes.
-5. **Tela de Assinar no app do Tramo** (com o campo de cupom): é a próxima etapa de programação. *Já decidido:* faço eu.
+5. ~~**Tela de Assinar no app do Tramo** (com o campo de cupom)~~ **Feita em 28/12/2026** (`/assinatura`, botão "Assinar / Gerenciar" para o Titular). Falta publicar e testar na homologação.
 6. **O que vem depois:** a etapa 7 (o cliente trocar de plano, comprar pacotes, aceitar termos novos, exportar e apagar dados). Definir a ordem.
 7. **Perfis de acesso no painel**, se o Pedro pedir (item 13 da seção 1).
 

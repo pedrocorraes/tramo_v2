@@ -4,6 +4,8 @@ import { usePlan } from '../contexts/PlanContext.tsx';
 import {
   PlanId, PLAN_ORDER, PLAN_LABELS, PLAN_ADDITIONS, PLAN_LIMITS, FEATURE_LABELS, LIMIT_LABELS, LimitKey,
 } from '../config/plans.ts';
+import { useAuth } from '../contexts/AuthContext';
+import SubscribeButton from '../components/plans/SubscribeButton.tsx';
 
 // Item 276.1 — "Conhecer os planos": a página que o cadeado abre (owner, admin e manager). Tudo vem do catálogo.
 // Sem cobrança nem troca de plano aqui (isso vem com a plataforma de licenças — E-7b).
@@ -18,6 +20,8 @@ const fmtLimit = (v: number | null) => (v === null ? 'sem limite' : String(v));
 
 const Plans: React.FC = () => {
   const { plan: current, planLabel } = usePlan();
+  const { user } = useAuth();
+  const isOwner = user?.role === 'owner';
 
   return (
     <div className="p-6 space-y-6 max-w-6xl mx-auto">
@@ -63,9 +67,9 @@ const Plans: React.FC = () => {
         })}
       </div>
 
-      <p className="text-sm text-gray-500">
-        A troca de plano e a cobrança são feitas pela plataforma de assinatura do Tramo. Enquanto ela não está ligada, fale com o suporte.
-      </p>
+      {isOwner
+        ? <SubscribeButton />
+        : <p className="text-sm text-gray-500">A contratação e a troca de plano são feitas pelo Titular do escritório.</p>}
     </div>
   );
 };

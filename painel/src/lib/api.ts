@@ -290,6 +290,26 @@ export interface BlingEstado {
   connected_at: string | null;
 }
 
+/** O pedido de venda de teste no Bling: só o pedido, sem nota, contas nem estoque. */
+export interface PedidoDeTesteBling {
+  id: number;
+  status: 'sending' | 'created' | 'failed' | 'unknown' | 'deleted';
+  plan_code: string;
+  cycle: 'monthly' | 'annual';
+  sku: string;
+  product_name: string;
+  amount_cents: number;
+  bling_id: string;
+  number: string;
+  /** null = o Bling não respondeu a conferência. */
+  has_invoice: boolean | null;
+  error: string;
+  created_by: string;
+  created_at: string;
+  deleted_at: string | null;
+}
+export type EstadoDoPedidoDeTeste = BlingEstado & { order: PedidoDeTesteBling | null };
+
 /* ---- assinaturas e cobranças (README da tramo-admin, "Cobrança") ---- */
 
 export type SituacaoAssinatura = 'pending' | 'active' | 'past_due' | 'suspended' | 'canceled';
@@ -582,6 +602,8 @@ export interface Integracao {
   /** true = ainda usa as variáveis do servidor (.env); salvar aqui passa a guardar no painel. */
   legacy: boolean;
   allowed_environments: AmbienteDeIntegracao[];
+  /** true = "produção" está gravada, mas este servidor não é o de produção: a integração fica no simulado. */
+  production_blocked: boolean;
   fields: CampoDeIntegracao[];
   values: Record<'homologacao' | 'producao', Record<string, ValorDeCampo>>;
   /** Campos obrigatórios ainda vazios, por ambiente. */
@@ -672,6 +694,128 @@ export const patchSettings = (body: Record<string, number | boolean | number[] |
 export const getCompany = (signal?: AbortSignal) => api.get<Empresa>('/company', signal);
 export const putCompany = (body: Partial<Record<CampoDaEmpresa, string>>) => api.put<Empresa>('/company', body);
 
+export type TipoDeDestino = 'sftp' | 'ftps' | 'b2';
+export type TipoDeDado = 'database' | 'files' | 'redis';
+export type Frequencia = 'daily' | 'weekly' | 'monthly';
+
+export interface DestinoDoBackup {
+  id: number;
+  name: string;
+  type: TipoDeDestino;
+  host: string;
+  port: number;
+  username: string;
+  folder: string;
+  bucket: string;
+  key_id: string;
+  updated_at: string;
+  updated_by: string | null;
+}
+
+export interface ExecucaoDoBackup {
+  id: number;
+  item: TipoDeDado | '';
+  started_at: string;
+  status: 'ok' | 'local' | 'failed';
+  file_name: string;
+  size_bytes: number;
+  sent: boolean;
+  protected: boolean;
+  error: string;
+}
+
+export interface RegraDoBackup {
+  item: TipoDeDado;
+  enabled: boolean;
+  destination_id: number | null;
+  frequency: Frequencia;
+  keep_local_days: number;
+  keep_remote_days: number;
+}
+
+export interface SituacaoDoTipo extends RegraDoBackup {
+  last_run: ExecucaoDoBackup | null;
+  last_ok_at: string | null;
+}
+
+export interface PaginaDoBackup {
+  items: SituacaoDoTipo[];
+  destinations: DestinoDoBackup[];
+  runs: ExecucaoDoBackup[];
+  alert_email: string;
+  password_on_server: boolean | null;
+  email_real: boolean;
+}
+
+export type NovoDestino = Omit<DestinoDoBackup, 'id' | 'updated_at' | 'updated_by'> & { secret: string };
+
+export const getBackup = (signal?: AbortSignal) => api.get<PaginaDoBackup>('/backup', signal);
+export const putBackupRules = (body: { alert_email: string; items: RegraDoBackup[] }) => api.put<PaginaDoBackup>('/backup', body);
+export const createBackupDestination = (body: NovoDestino) => api.post<PaginaDoBackup>('/backup/destinations', body);
+export const updateBackupDestination = (id: number, body: NovoDestino) => api.put<PaginaDoBackup>(`/backup/destinations/${id}`, body);
+export const deleteBackupDestination = (id: number) => api.delete<PaginaDoBackup>(`/backup/destinations/${id}`);
+
+/* ------------------------------------------------------------------ onde ficam os arquivos dos clientes */
+
+export type Bucket = 'project-files' | 'construction_media' | 'lancamento-anexos' | 'avatars' | 'logos';
+export type Servico = 'r2' | 'b2' | 's3';
+export type Transferencia = 'to_external' | 'to_disk' | 'delete_disk' | 'delete_external';
+
+export interface Contagem {
+  files: number;
+  bytes: number;
+  buckets: Partial<Record<Bucket, { files: number; bytes: number }>>;
+  error?: undefined;
+}
+
+export interface PedidoDeTransferencia {
+  id: number;
+  direction: Transferencia;
+  status: 'requested' | 'running' | 'done' | 'failed' | 'canceled';
+  total_files: number;
+  total_bytes: number;
+  done_files: number;
+  done_bytes: number;
+  failed_files: number;
+  error: string;
+  requested_by: string | null;
+  requested_at: string;
+  finished_at: string | null;
+}
+
+export interface ConfigDoArmazenamento {
+  provider: Servico;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  prefix: string;
+  key_id: string;
+  has_secret: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface PaginaDosArquivos {
+  mode: 'disk' | 'external';
+  config: ConfigDoArmazenamento;
+  locked: boolean;
+  check: { pending: boolean; ok: boolean; done: boolean; message: string; at: string | null };
+  usage: { disk: Contagem | null; external: Contagem | { error: string } | null; at: string | null };
+  api_seen_at: string | null;
+  api_online: boolean;
+  transfers: PedidoDeTransferencia[];
+  can: Record<Transferencia, boolean>;
+  key_available: boolean;
+}
+
+export type NovoArmazenamento = Pick<ConfigDoArmazenamento, 'provider' | 'endpoint' | 'region' | 'bucket' | 'prefix' | 'key_id'> & { secret: string };
+
+export const getStorage = (signal?: AbortSignal) => api.get<PaginaDosArquivos>('/storage', signal);
+export const putStorage = (body: NovoArmazenamento) => api.put<PaginaDosArquivos>('/storage', body);
+export const checkStorage = () => api.post<PaginaDosArquivos>('/storage/check');
+export const createTransfer = (direction: Transferencia) => api.post<PaginaDosArquivos>('/storage/transfers', { direction });
+export const cancelTransfer = (id: number) => api.post<PaginaDosArquivos>(`/storage/transfers/${id}/cancel`);
+
 export interface Pendencia {
   id: number;
   kind: string;
@@ -726,6 +870,9 @@ export const checkSku = (sku: string, plan: string | undefined, signal?: AbortSi
 export const blingStatus = (signal?: AbortSignal) => api.get<BlingEstado>('/integracoes/bling/status', signal);
 export const blingConectar = () => api.post<{ url: string }>('/integracoes/bling/conectar');
 export const blingAutorizar = (enderecoDeRetorno: string) => api.post<BlingEstado>('/integracoes/bling/autorizar', { return_url: enderecoDeRetorno });
+export const getPedidoDeTeste = (signal?: AbortSignal) => api.get<EstadoDoPedidoDeTeste>('/integracoes/bling/pedido-teste', signal);
+export const criarPedidoDeTeste = (plan_code: string, cycle: 'monthly' | 'annual') => api.post<EstadoDoPedidoDeTeste>('/integracoes/bling/pedido-teste', { plan_code, cycle });
+export const apagarPedidoDeTeste = (id: number) => api.delete<EstadoDoPedidoDeTeste>(`/integracoes/bling/pedido-teste/${id}`);
 export const blingDesconectar = () => api.delete<BlingEstado>('/integracoes/bling');
 export const syncCatalog = () => api.post<SyncResult>('/catalog/sync');
 
@@ -765,3 +912,24 @@ export const listVersions = (code: string, signal?: AbortSignal) =>
   api.get<VersionSummary[]>(`/plans/${encodeURIComponent(code)}/versions`, signal);
 export const getVersion = (code: string, number: number, signal?: AbortSignal) =>
   api.get<Version>(`/plans/${encodeURIComponent(code)}/versions/${number}`, signal);
+
+// ---- em qual servidor se está ---------------------------------------------------------------------------------------------
+export type AmbienteDoServidor = 'hml' | 'prd' | 'dev';
+export interface Servidor {
+  /** null = servidor de uma versão anterior, que ainda não informa. */
+  ambiente: AmbienteDoServidor | null;
+  /** A publicação no ar (AAAAMMDD-HHMM). '' = servidor que não foi publicado; null = versão anterior, que ainda não informa. */
+  versao: string | null;
+}
+/** Sem login: a faixa e a versão aparecem já na tela de entrar. */
+export async function getServidor(signal?: AbortSignal): Promise<Servidor> {
+  const res = await fetch(BASE.replace(/\/v1$/, '') + '/health', { signal, cache: 'no-store' });
+  if (!res.ok) throw new Error(`health ${res.status}`);
+  const json = (await res.json()) as Envelope<{ environment?: string; release?: string }>;
+  const amb = json.data?.environment;
+  return {
+    ambiente: amb === 'hml' || amb === 'prd' || amb === 'dev' ? amb : null,
+    versao: json.data?.release ?? null,
+  };
+}
+export const getAmbienteDoServidor = (signal?: AbortSignal) => getServidor(signal).then((s) => s.ambiente);

@@ -7,7 +7,7 @@
  *
  * A tramo-admin precisa ser iniciada com (so desenvolvimento, banco descartavel):
  *   APP_MERCADOPAGO__MODE=real
- *   APP_MERCADOPAGO__ACCESS_TOKEN=MOCK-TOKEN-bateria
+ *   APP_MERCADOPAGO__ACCESS_TOKEN=TEST-MOCK-bateria   (TEST-: fora do servidor de producao so vale credencial de teste)
  *   APP_MERCADOPAGO__API_URL=http://127.0.0.1:9392
  *   APP_MERCADOPAGO__NOTIFICATION_URL=https://exemplo.test/admin-api/v1/webhooks/mercadopago   (NAO vai na order: a prova e essa)
  *   APP_MERCADOPAGO__RETURN_URL=https://exemplo.test/volta
@@ -33,7 +33,7 @@ const MP_SECRET = process.env.MP_WEBHOOK_SECRET || '';
 const PG = process.env.PG_CONTAINER || 'tramo-api-postgres';
 const DB = process.env.ADMIN_DB || 'tramo_admin_bat';
 const MOCK_PORT = parseInt(process.env.MOCK_PORT || '9392', 10);
-const TOKEN_MOCK = 'MOCK-TOKEN-bateria';
+const TOKEN_MOCK = 'TEST-MOCK-bateria';
 const TOKEN_NOVO = 'APP_USR-bateria-token-novo';   // o token trocado pelo painel no fim da bateria
 const RUN = Date.now().toString(36);
 if (!USER || !PASS || !APP_KEY || !SECRET || !MP_SECRET) { console.error('Faltam ADMIN_USER, ADMIN_PASS, INTEGRATION_APP_KEY, INTEGRATION_SECRET e MP_WEBHOOK_SECRET.'); process.exit(2); }
@@ -105,8 +105,8 @@ const mockServer = http.createServer((req, res) => {
     }
     mock.lastAuth.push(auth);
     if (auth !== 'Bearer ' + TOKEN_MOCK && auth !== 'Bearer ' + TOKEN_NOVO) return mpJson(res, 401, { errors: [{ code: 'invalid_credentials', message: 'invalid access token' }] });
-    // de quem e o token (o painel confere ao gravar): uma conta real, que e o que a producao aceita
-    if (req.method === 'GET' && url.pathname === '/users/me') return mpJson(res, 200, { id: 3752532188, nickname: 'CONTABATERIA', email: 'conta@exemplo.test', tags: ['normal'] });
+    // de quem e o token (o painel confere ao gravar): um vendedor de teste, que e o que a homologacao aceita
+    if (req.method === 'GET' && url.pathname === '/users/me') return mpJson(res, 200, { id: 3752532188, nickname: 'TESTUSERBATERIA', email: 'test_user_1@testuser.com', tags: ['test_user'] });
     // cada token e uma conta: a order lembra com que token foi criada e outra conta nao a ve (nem no GET, nem na busca)
     if (req.method === 'POST' && url.pathname === '/v1/orders') mock.lastCreateAuth = auth;
     if (req.method === 'POST' && url.pathname === '/v1/orders') {
@@ -516,8 +516,8 @@ const lastOrder = () => mock.orders[mock.orders.length - 1];
   const tsOld = ts.json && ts.json.data;
   const urlOld = tsOld && tsOld.checkout.checkout.url;
   check('link criado com a credencial atual', ts.status === 201 && /order_id=ORD/.test(urlOld || '') && mock.lastCreateAuth === 'Bearer ' + TOKEN_MOCK, ts.json);
-  check('o link guarda qual credencial o criou (impressao do token, nunca o token)', (() => { const v = psql(`SELECT k.issuer FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id WHERE i.public_id = '${tsOld.invoice.id}'`); return /^mp:producao:[0-9a-f]{16}$/.test(v) && !v.includes(TOKEN_MOCK); })());
-  r = await call('PUT', '/integrations/mercadopago/values/producao', { values: { access_token: TOKEN_NOVO } });
+  check('o link guarda qual credencial o criou (impressao do token, nunca o token)', (() => { const v = psql(`SELECT k.issuer FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id WHERE i.public_id = '${tsOld.invoice.id}'`); return /^mp:homologacao:[0-9a-f]{16}$/.test(v) && !v.includes(TOKEN_MOCK); })());
+  r = await call('PUT', '/integrations/mercadopago/values/homologacao', { values: { access_token: TOKEN_NOVO } });
   check('grava um token novo pelo painel', ok(r), r.json);
   let dt = await call('GET', `/subscriptions/${tsOld.subscription.id}`);
   check('o detalhe da assinatura nao mostra mais o link velho (o painel oferece "Gerar link")', ok(dt) && dt.json.data.invoices[0].checkout === null, dt.json.data && dt.json.data.invoices[0]);

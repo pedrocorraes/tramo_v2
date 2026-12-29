@@ -5,6 +5,7 @@ import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTitulo } from '../lib/titulo';
 import { Logo } from '../components/Logo';
+import { Versao } from '../components/Versao';
 
 /**
  * A escada de planos: três degraus que sobem, desenhados como numa prancha, com a linha de medida de cada degrau.
@@ -90,7 +91,7 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[1.15fr_1fr]">
+    <div className="min-h-[calc(100dvh-var(--faixa))] lg:grid lg:grid-cols-[1.15fr_1fr]">
       {/* o lado da marca: a prancheta */}
       <section className="prancheta relative hidden flex-col justify-between overflow-hidden border-r border-ink-700 bg-ink-900 p-12 lg:flex xl:p-16">
         <Logo className="h-9 w-auto self-start" />
@@ -105,7 +106,7 @@ export default function Login() {
       </section>
 
       {/* o formulário */}
-      <section className="flex min-h-dvh items-center justify-center px-6 py-12 lg:min-h-0">
+      <section className="flex min-h-[calc(100dvh-var(--faixa))] items-center justify-center px-6 py-12 lg:min-h-0">
         <div className="w-full max-w-[380px]">
           <div className="mb-10 lg:hidden">
             <Logo className="h-8 w-auto" />
@@ -195,6 +196,7 @@ export default function Login() {
           <p className="mt-8 text-sm text-paper-500">
             O acesso é só da equipe do Tramo. Não tem usuário? Peça a quem cuida do servidor: não há cadastro por aqui.
           </p>
+          <Versao className="mt-6" />
         </div>
       </section>
     </div>

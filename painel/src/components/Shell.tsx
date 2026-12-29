@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { FileClock, KeyRound, Layers, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
+import { FileClock, HardDrive, KeyRound, Layers, ListChecks, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { Dialogo } from './Dialogo';
 import { Logo, Simbolo } from './Logo';
 import { TrocaDeSenha } from './TrocaDeSenha';
+import { Versao } from './Versao';
 
 interface Item {
   nome: string;
@@ -15,6 +16,7 @@ interface Item {
 
 // O menu já mostra o painel inteiro que a API permite, para quem usa saber o que vem. Só "Faturas" (soltas, fora da assinatura) ainda não existe.
 const GRUPOS: { grupo: string; itens: Item[] }[] = [
+  { grupo: 'Começar', itens: [{ nome: 'Assistente de configuração', icone: ListChecks, para: '/assistente' }] },
   { grupo: 'Catálogo', itens: [{ nome: 'Planos e pacotes', icone: Layers, para: '/planos' }] },
   {
     grupo: 'Cobrança',
@@ -32,6 +34,7 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
       { nome: 'Integrações', icone: Plug, para: '/integracoes' },
       { nome: 'E-mails', icone: Mail, para: '/emails' },
       { nome: 'Auditoria', icone: ScrollText, para: '/auditoria' },
+      { nome: 'Armazenamento e backup', icone: HardDrive, para: '/armazenamento' },
       { nome: 'Configurações', icone: Settings, para: '/configuracoes' },
     ],
   },
@@ -118,6 +121,7 @@ function Pessoa() {
           Sair
         </button>
       </div>
+      <Versao className="mt-3 px-1" />
       <Dialogo aberto={trocar} aoFechar={() => setTrocar(false)} titulo="Trocar a sua senha">
         {trocou ? (
           <div className="space-y-4">
@@ -150,9 +154,9 @@ export function Shell() {
   }, [aberto]);
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[264px_1fr]">
+    <div className="min-h-[calc(100dvh-var(--faixa))] lg:grid lg:grid-cols-[264px_1fr]">
       {/* barra lateral (computador) */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-ink-700 bg-ink-900 lg:flex">
+      <aside className="sticky top-[var(--faixa)] hidden h-[calc(100dvh-var(--faixa))] flex-col border-r border-ink-700 bg-ink-900 lg:flex">
         <div className="px-7 pb-6 pt-7">
           <Logo className="h-8 w-auto" />
           <p className="rotulo mt-4">Painel administrativo</p>
@@ -164,7 +168,7 @@ export function Shell() {
       </aside>
 
       {/* barra do alto (celular) */}
-      <header className="sticky top-0 z-20 border-b border-ink-700 bg-ink-900/95 backdrop-blur lg:hidden">
+      <header className="sticky top-[var(--faixa)] z-20 border-b border-ink-700 bg-ink-900/95 backdrop-blur lg:hidden">
         <div className="flex items-center gap-3 px-4 py-3">
           <Simbolo className="h-7 w-7" />
           <p className="rotulo flex-1">Painel administrativo</p>
@@ -180,7 +184,7 @@ export function Shell() {
           </button>
         </div>
         {aberto && (
-          <div id="menu-celular" className="max-h-[calc(100dvh-60px)] overflow-y-auto border-t border-ink-700 bg-ink-900">
+          <div id="menu-celular" className="max-h-[calc(100dvh-60px-var(--faixa))] overflow-y-auto border-t border-ink-700 bg-ink-900">
             <div className="px-4 py-5 pl-8">
               <Menu_ aoEscolher={() => setAberto(false)} />
             </div>

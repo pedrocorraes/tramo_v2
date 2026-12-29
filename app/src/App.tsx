@@ -70,6 +70,7 @@ const FluxoDeCaixaPrint = lazy(() => import("./pages/financeiro/FluxoDeCaixaPrin
 const Settings = lazy(() => import("./pages/Settings"));
 const Profile = lazy(() => import("./pages/Profile"));
 const TeamManagement = lazy(() => import("./pages/TeamManagement"));
+const Assinatura = lazy(() => import("./pages/Assinatura.tsx"));
 // SectorBoard.tsx não é mais uma rota própria — virou componente interno,
 // importado direto por Escritorio.tsx (aba ativa do módulo Escritório).
 const Escritorio = lazy(() => import("./pages/Escritorio"));
@@ -242,6 +243,16 @@ function AppContent() {
   } | null>(null);
 
   const onPublicPath = PUBLIC_PATHS.some((path) => location.pathname.startsWith(path));
+
+  // A tela da assinatura nao depende da sessao do Tramo: quem identifica o escritorio e o link de uso unico (ou a sessao
+  // de gestao guardada na aba, na volta do pagamento). Por isso vem antes das regras de login.
+  if (location.pathname.startsWith("/assinatura")) {
+    return (
+      <Suspense fallback={<LoadingSpinner />}>
+        <Assinatura />
+      </Suspense>
+    );
+  }
 
   if (isAuthLoading) {
     // Item 272.1: durante o "Entrar" a tela de login fica montada por baixo e a tela neutra cobre tudo; no F5 com a

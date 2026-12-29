@@ -45,7 +45,7 @@ export function Carimbo(p: Props) {
   const pode = temRascunho && !p.sujo && !p.invalido && !!p.impacto?.can_publish;
 
   return (
-    <aside aria-label="Situação e publicação" className="lg:sticky lg:top-8">
+    <aside aria-label="Situação e publicação" className="lg:sticky lg:top-[calc(2rem+var(--faixa))]">
       <div className="cartao overflow-hidden">
         <p className="rotulo border-b border-ink-700 px-5 py-3.5">Carimbo de publicação</p>
 

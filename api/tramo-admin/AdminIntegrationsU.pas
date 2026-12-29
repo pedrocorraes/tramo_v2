@@ -18,7 +18,12 @@ const
   ENV_HML = 'homologacao';
   ENV_PRD = 'producao';
 
-{ O ambiente em uso da integracao ('simulado', 'homologacao' ou 'producao'). }
+{ As credenciais de producao so valem no servidor de producao (app.environment = prd). }
+function IntegrationProductionAllowed: Boolean;
+{ Esta gravado (ou veio do .env) 'producao', mas este servidor nao e o de producao: a integracao fica no simulado. }
+function IntegrationProductionBlocked(const AProvider: string): Boolean;
+{ O ambiente em uso da integracao ('simulado', 'homologacao' ou 'producao'). Fora do servidor de producao nunca devolve
+  'producao', nem com ela gravada no banco (ex.: backup da producao restaurado na homologacao). }
 function IntegrationEnv(const AProvider: string): string;
 { A integracao fala com o provedor de verdade (homologacao ou producao)? }
 function IntegrationIsReal(const AProvider: string): Boolean;
@@ -51,6 +56,7 @@ uses
   System.Diagnostics,
   System.Generics.Collections,
   Fwk.Database,
+  AdminClockU,
   AdminDbU,
   AdminGlobalsU,
   AdminUtilU;
@@ -185,7 +191,7 @@ begin
   end;
 end;
 
-function IntegrationEnv(const AProvider: string): string;
+function ChosenEnv(const AProvider: string): string;
 begin
   EnsureLoaded;
   GLock.Enter;
@@ -197,6 +203,23 @@ begin
   end;
   if Result = '' then
     Result := IntegrationLegacyEnv(AProvider);
+end;
+
+function IntegrationProductionAllowed: Boolean;
+begin
+  Result := IsProductionEnv;
+end;
+
+function IntegrationProductionBlocked(const AProvider: string): Boolean;
+begin
+  Result := (not IntegrationProductionAllowed) and (ChosenEnv(AProvider) = ENV_PRD);
+end;
+
+function IntegrationEnv(const AProvider: string): string;
+begin
+  Result := ChosenEnv(AProvider);
+  if (Result = ENV_PRD) and not IntegrationProductionAllowed then
+    Result := ENV_SIM;
 end;
 
 function IntegrationIsReal(const AProvider: string): Boolean;

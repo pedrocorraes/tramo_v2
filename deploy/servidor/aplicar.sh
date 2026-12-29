@@ -61,7 +61,7 @@ garantir_env_admin() {
       echo "$k criado no .env (guarde uma copia do .env no cofre de senhas)"
     fi
   done
-  for k in MP_WEBHOOK_SECRET MANAGEMENT_FRONT_URL; do   # ficam vazios ate a Etapa 5 e ate o front da tela de gestao existir
+  for k in MP_WEBHOOK_SECRET MANAGEMENT_FRONT_URL; do   # vazios: sem aviso do Mercado Pago ate a Etapa 5; a tela da assinatura usa o dominio do front
     grep -q "^$k=" .env || echo "$k=" >> .env
   done
   # Etapa 5 (Mercado Pago de verdade) e consulta de SKU no Bling. Tudo comeca simulado; o resto e trocado a mao no .env.
@@ -183,7 +183,7 @@ done
 passo "2/6 backup"
 BACKUP_OK=""
 if [ -n "$ANTERIOR" ]; then
-  if "$DIR/backup.sh"; then BACKUP_OK=1
+  if "$DIR/backup.sh" --antes-do-deploy; then BACKUP_OK=1
   elif [ "$AMBIENTE" = prd ]; then echo "ERRO: backup falhou; em producao o deploy nao segue sem backup" >&2; exit 1
   else echo "AVISO: backup falhou (homologacao segue mesmo assim)"
   fi

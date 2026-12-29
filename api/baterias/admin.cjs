@@ -86,6 +86,9 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   section('saude, cabecalhos e rotas desconhecidas');
   let r = await raw('GET', '/admin-api/health');
   check('GET /admin-api/health: 200 e o banco responde', r.status === 200 && r.json && r.json.success === true, r.json);
+  check('...e diz em qual servidor se esta (a faixa do painel)', ['hml', 'prd', 'dev'].includes(r.json && r.json.data && r.json.data.environment), r.json);
+  check('...e a publicacao no ar (vazia fora do servidor; APP_APP__RELEASE no teste)',
+    r.json && r.json.data && r.json.data.release === (process.env.APP_APP__RELEASE || ''), r.json);
   check('cabecalho X-Request-Id no pedido (16 hex)', /^[0-9a-f]{16}$/.test(r.headers.get('x-request-id') || ''), r.headers.get('x-request-id'));
   check('cabecalhos de seguranca (nosniff, DENY, no-referrer, no-store)',
     r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('x-frame-options') === 'DENY' &&

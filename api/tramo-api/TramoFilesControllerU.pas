@@ -433,7 +433,7 @@ var
   LBucket, LPath, LDownload, LSig: string;
   LExpires: Int64;
   LInfo: TStorageBucket;
-  LStream: TFileStream;
+  LStream: TStream;
 begin
   try
     LBucket := Context.Request.QueryStringParam('b');
@@ -458,7 +458,7 @@ procedure TFilesController.ServePublic;
 var
   LBucket, LPath: string;
   LInfo: TStorageBucket;
-  LStream: TFileStream;
+  LStream: TStream;
 begin
   try
     LBucket := Context.Request.QueryStringParam('b');

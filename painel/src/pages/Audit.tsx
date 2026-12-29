@@ -32,6 +32,8 @@ const ACAO: Record<string, string> = {
   'bling.connect_start': 'Começou a conectar o Bling',
   'bling.connect': 'Conectou o Bling',
   'bling.disconnect': 'Desconectou o Bling',
+  'bling.test_order': 'Criou um pedido de teste no Bling',
+  'bling.test_order_delete': 'Apagou o pedido de teste do Bling',
   'integration.values': 'Mudou credenciais de uma integração',
   'integration.environment': 'Trocou o ambiente de uma integração',
   'integration.reveal': 'Viu a senha de um usuário de teste',

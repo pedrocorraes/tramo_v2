@@ -6,10 +6,14 @@ import { useAsync } from '../lib/useAsync';
 import { ConectarBling } from './ConectarBling';
 
 /** A situação da conexão com o Bling, com o botão de conectar (ou desconectar). Fica no alto da lista de planos. */
-export function BlingConexao() {
+export function BlingConexao({ aoMudar }: { aoMudar?: () => void }) {
   const { data: st, error, recarregar } = useAsync((s) => blingStatus(s), 'bling-status');
   const [saindo, setSaindo] = useState(false);
 
+  const mudou = () => {
+    recarregar();
+    aoMudar?.();
+  };
   if (error || !st) return null;
   if (st.lookup === 'sim') {
     return <p className="text-sm text-paper-500">Bling simulado: só valem SKUs que começam com SIM-.</p>;
@@ -23,7 +27,7 @@ export function BlingConexao() {
     setSaindo(true);
     try {
       await blingDesconectar();
-      recarregar();
+      mudou();
     } finally {
       setSaindo(false);
     }
@@ -33,7 +37,7 @@ export function BlingConexao() {
     return (
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm text-warn">Bling não conectado: os SKUs não podem ser conferidos.</span>
-        <ConectarBling aoConectar={recarregar} />
+        <ConectarBling aoConectar={mudou} />
       </div>
     );
   }

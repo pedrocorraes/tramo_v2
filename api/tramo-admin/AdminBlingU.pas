@@ -52,6 +52,12 @@ function BlingTaxGateway: ITaxGateway;
 { O corpo que seria enviado ao Bling para esta nota, para conferir antes da primeira emissao. Quem chama libera. }
 function BlingNfseBody(const AReq: TTaxRequest): TJSONObject;
 
+{ O pedido de venda de TESTE: cria so o pedido (sem nota, contas ou estoque), um por vez, e apaga depois. O estado traz tudo
+  de BlingStatusJson mais "order" (o pedido em aberto, ou o ultimo). }
+function BlingTestOrderJson: TJSONObject;
+procedure BlingCreateTestOrder(const APlanCode, ACycle, AUser: string);
+procedure BlingDeleteTestOrder(const AId: Int64; const AUser: string);
+
 implementation
 
 uses
@@ -70,8 +76,8 @@ uses
   System.Generics.Collections;
 
 const
-  OAUTH_URL = 'https://www.bling.com.br/Api/v3/oauth';
-  API_URL = 'https://api.bling.com.br/Api/v3';
+  DEFAULT_OAUTH_URL = 'https://www.bling.com.br/Api/v3/oauth';
+  DEFAULT_API_URL = 'https://api.bling.com.br/Api/v3';
   REFRESH_DAYS = 30;
   TIMEOUT_MS = 15000;
   MIN_GAP_MS = 400;     { o Bling aceita 3 chamadas por segundo para a conta toda }
@@ -87,6 +93,21 @@ var
   GTokenLock: TCriticalSection;  { so a leitura e a renovacao do token }
   GLastCallTick: UInt64;
   GCatalog: IBlingCatalog;
+
+{ bling.api_url so existe para as baterias (servidor falso); vazio = o Bling de verdade. }
+function ApiUrl: string;
+begin
+  Result := Trim(GCfg.Get('bling.api_url', ''));
+  if Result = '' then
+    Result := DEFAULT_API_URL;
+end;
+
+function OAuthUrl: string;
+begin
+  Result := Trim(GCfg.Get('bling.oauth_url', ''));
+  if Result = '' then
+    Result := DEFAULT_OAUTH_URL;
+end;
 
 { Cada ambiente tem o proprio token guardado: a producao nao usa o da homologacao. }
 function TokenProvider: string;
@@ -163,6 +184,8 @@ begin
         LStream := TStringStream.Create(ABody, TEncoding.UTF8, False);
         LResp := LClient.Post(AUrl, LStream, nil, AHeaders);
       end
+      else if AMethod = 'DELETE' then
+        LResp := LClient.Delete(AUrl, nil, AHeaders)
       else
         LResp := LClient.Get(AUrl, nil, AHeaders);
       AStatus := LResp.StatusCode;
@@ -212,7 +235,7 @@ var
   LErr: TJSONValue;
 begin
   Throttle;
-  LText := HttpCall('POST', OAUTH_URL + '/token', [
+  LText := HttpCall('POST', OAuthUrl + '/token', [
     TNameValuePair.Create('Authorization', BasicAuth),
     TNameValuePair.Create('Content-Type', 'application/x-www-form-urlencoded'),
     TNameValuePair.Create('Accept', '1.0')], AForm, LStatus);
@@ -346,7 +369,7 @@ begin
   begin
     LToken := ValidAccessToken(LTry = 1);
     Throttle;
-    LBody := HttpCall('GET', API_URL + '/produtos?limite=5&codigos%5B%5D=' + TNetEncoding.URL.Encode(LSku), [
+    LBody := HttpCall('GET', ApiUrl + '/produtos?limite=5&codigos%5B%5D=' + TNetEncoding.URL.Encode(LSku), [
       TNameValuePair.Create('Authorization', 'Bearer ' + LToken),
       TNameValuePair.Create('Accept', 'application/json')], '', LStatus);
     if (LStatus = 401) and (LTry = 0) then
@@ -458,7 +481,7 @@ begin
   GDb.Execute('DELETE FROM provider_oauth_states WHERE created_at < now() - interval ''1 day''');
   GDb.Execute('INSERT INTO provider_oauth_states (state, provider, created_by) VALUES (:s, :p, :u)',
     [PTxt('s', LState), PTxt('p', TokenProvider), PTxt('u', Copy(AUser, 1, 80))]);
-  Result := OAUTH_URL + '/authorize?response_type=code&client_id=' + TNetEncoding.URL.Encode(ClientId) + '&state=' + LState;
+  Result := OAuthUrl + '/authorize?response_type=code&client_id=' + TNetEncoding.URL.Encode(ClientId) + '&state=' + LState;
 end;
 
 function BlingParseReturn(const AText: string; out ACode, AState: string): Boolean;
@@ -617,7 +640,7 @@ begin
   begin
     LToken := ValidAccessToken(LTry = 1);
     Throttle;
-    Result := HttpCall(AMethod, API_URL + APath, [
+    Result := HttpCall(AMethod, ApiUrl + APath, [
       TNameValuePair.Create('Authorization', 'Bearer ' + LToken),
       TNameValuePair.Create('Accept', 'application/json'),
       TNameValuePair.Create('Content-Type', 'application/json')], ABody, AStatus);
@@ -632,14 +655,14 @@ begin
 end;
 
 { Mensagem de erro do Bling, curta e sem dados do cliente. }
-function BlingError(const ABody: string; const AStatus: Integer): string;
+function BlingError(const ABody: string; const AStatus: Integer; const AWhat: string = 'a nota'): string;
 var
   LVal: TJSONValue;
   LErr: TJSONValue;
   LFields: TJSONValue;
   I: Integer;
 begin
-  Result := Pt('O Bling recusou a nota (HTTP ') + IntToStr(AStatus) + ')';
+  Result := Pt('O Bling recusou ') + AWhat + ' (HTTP ' + IntToStr(AStatus) + ')';
   LVal := nil;
   try
     LVal := TJSONObject.ParseJSONValue(ABody);
@@ -779,6 +802,278 @@ begin
   { o cancelamento pela API ainda nao foi conferido: vira pendencia para uma pessoa cancelar no Bling }
   raise EProviderError.Create(Pt('Cancelamento autom\u00E1tico da NFS-e ainda n\u00E3o ligado: cancele a nota ') + ANoteId +
     Pt(' no Bling.'));
+end;
+
+{ ---- pedido de venda de TESTE ----
+  So o pedido: POST /pedidos/vendas. Gerar nota (gerar-nfe, gerar-nfce), lancar contas e lancar estoque sao OUTRAS rotas do
+  Bling e nenhuma e chamada aqui. O cliente e um contato proprio de teste, sem CPF nem CNPJ: assim ninguem fatura por engano. }
+
+const
+  TEST_CONTACT_CODE = 'TRAMO-TESTE';
+  TEST_CONTACT_NAME = 'TESTE TRAMO - NAO FATURAR';
+
+function IdOf(const AObj: TJSONObject): string;
+begin
+  Result := '';
+  if (AObj <> nil) and (AObj.GetValue('id') <> nil) and not (AObj.GetValue('id') is TJSONNull) then
+    Result := AObj.GetValue('id').Value;
+  if StrToInt64Def(Result, 0) <= 0 then
+    Result := '';
+end;
+
+{ O "data" da resposta. Quem chama libera ARoot. nil se nao veio objeto. }
+function DataOf(const ABody: string; out ARoot: TJSONValue): TJSONValue;
+begin
+  Result := nil;
+  ARoot := nil;
+  try
+    ARoot := TJSONObject.ParseJSONValue(ABody);
+  except
+    ARoot := nil;
+  end;
+  if ARoot is TJSONObject then
+    Result := TJSONObject(ARoot).GetValue('data');
+end;
+
+procedure RaiseRefused(const ABody: string; const AStatus: Integer; const AWhat: string);
+begin
+  if AStatus = 403 then
+    raise EAdminHttp.Create(422, 'BLING-SCOPE', Pt('O aplicativo do Bling n\u00E3o tem permiss\u00E3o para ') + AWhat +
+      Pt('. No Bling, abra o aplicativo, acrescente os escopos Contatos e Pedidos de Venda, salve e use Conectar ao Bling de novo.'));
+  raise EAdminHttp.Create(422, 'BLING-REFUSED', BlingError(ABody, AStatus, AWhat));
+end;
+
+function TestContactId: string;
+var
+  LBody: string;
+  LStatus, I: Integer;
+  LRoot, LData: TJSONValue;
+  LReq, LItem: TJSONObject;
+begin
+  Result := '';
+  LBody := NfseCall('GET', '/contatos?limite=100&criterio=1&pesquisa=' + TEST_CONTACT_CODE, '', LStatus);
+  if LStatus <> 200 then
+    RaiseRefused(LBody, LStatus, 'consultar contatos');
+  LData := DataOf(LBody, LRoot);
+  try
+    if LData is TJSONArray then
+      for I := 0 to TJSONArray(LData).Count - 1 do
+        if TJSONArray(LData).Items[I] is TJSONObject then
+        begin
+          LItem := TJSONObject(TJSONArray(LData).Items[I]);
+          if SameText(Trim(JStr(LItem, 'codigo')), TEST_CONTACT_CODE) and (UpperCase(JStr(LItem, 'situacao', 'A')) = 'A') then
+            Exit(IdOf(LItem));
+        end;
+  finally
+    LRoot.Free;
+  end;
+  LReq := TJSONObject.Create;
+  try
+    LReq.AddPair('nome', TEST_CONTACT_NAME);
+    LReq.AddPair('codigo', TEST_CONTACT_CODE);
+    LReq.AddPair('situacao', 'A');
+    LReq.AddPair('tipo', 'F');
+    LBody := NfseCall('POST', '/contatos', LReq.ToJSON, LStatus);
+  finally
+    LReq.Free;
+  end;
+  if (LStatus < 200) or (LStatus > 299) then
+    RaiseRefused(LBody, LStatus, 'criar o contato de teste');
+  LData := DataOf(LBody, LRoot);
+  try
+    if LData is TJSONObject then
+      Result := IdOf(TJSONObject(LData));
+  finally
+    LRoot.Free;
+  end;
+  if Result = '' then
+    raise EProviderError.Create(Pt('O Bling n\u00E3o devolveu o contato de teste; tente de novo.'));
+end;
+
+function BlingTestOrderJson: TJSONObject;
+var
+  LText: string;
+begin
+  Result := BlingStatusJson;
+  try
+    LText := QueryScalar('SELECT CAST(jsonb_build_object(''id'', id, ''environment'', environment, ''status'', status, ' +
+      '''plan_code'', plan_code, ''cycle'', cycle, ''sku'', sku, ''product_name'', product_name, ''amount_cents'', amount_cents, ' +
+      '''bling_id'', bling_id, ''number'', number, ''has_invoice'', has_invoice, ''error'', error, ''created_by'', created_by, ' +
+      '''created_at'', ' + SqlIso('created_at') + ', ''deleted_at'', ' + SqlIso('deleted_at') + ') AS text) ' +
+      'FROM bling_test_orders WHERE environment = :e ORDER BY (status IN (''sending'', ''created'')) DESC, id DESC LIMIT 1',
+      [PTxt('e', IntegrationEnv('bling'))]);
+    if LText = '' then
+      Result.AddPair('order', TJSONNull.Create)
+    else
+      Result.AddPair('order', TJSONObject.ParseJSONValue(LText));
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure NeedRealBling;
+begin
+  if not BlingLookupReal then
+    raise EAdminHttp.Create(409, 'BLING-SIM', Pt('O Bling est\u00E1 no simulado. Escolha outro ambiente na integra\u00E7\u00E3o Bling e conecte antes de testar o pedido.'));
+end;
+
+{ Le o pedido recem-criado: o numero e se ha nota ligada a ele. Falha aqui nao desfaz nada. }
+procedure CheckTestOrder(const AId: Int64; const ABlingId: string);
+var
+  LBody, LNumber, LHas: string;
+  LStatus: Integer;
+  LRoot, LData: TJSONValue;
+begin
+  try
+    LBody := NfseCall('GET', '/pedidos/vendas/' + ABlingId, '', LStatus);
+    if LStatus <> 200 then
+      Exit;
+    LData := DataOf(LBody, LRoot);
+    try
+      if not (LData is TJSONObject) then
+        Exit;
+      LNumber := '';
+      if (TJSONObject(LData).GetValue('numero') <> nil) and not (TJSONObject(LData).GetValue('numero') is TJSONNull) then
+        LNumber := TJSONObject(LData).GetValue('numero').Value;
+      LHas := 'false';
+      if (TJSONObject(LData).GetValue('notaFiscal') is TJSONObject) and
+        (IdOf(TJSONObject(TJSONObject(LData).GetValue('notaFiscal'))) <> '') then
+        LHas := 'true';
+    finally
+      LRoot.Free;
+    end;
+    GDb.Execute('UPDATE bling_test_orders SET number = :n, has_invoice = CAST(:h AS boolean) WHERE id = CAST(:i AS bigint)',
+      [PTxt('n', Copy(LNumber, 1, 40)), PTxt('h', LHas), PNum('i', AId)]);
+  except
+    on E: EProviderError do
+      Exit;
+  end;
+end;
+
+procedure BlingCreateTestOrder(const APlanCode, ACycle, AUser: string);
+var
+  LSku, LContact, LToday, LText, LResp, LBlingId, LErr: string;
+  LProd: TBlingProduct;
+  LCents, LRowId: Int64;
+  LStatus: Integer;
+  LReq, LItem, LSub: TJSONObject;
+  LItems: TJSONArray;
+  LRoot, LData: TJSONValue;
+begin
+  NeedRealBling;
+  if (ACycle <> 'monthly') and (ACycle <> 'annual') then
+    raise EAdminHttp.Create(422, 'VAL-CYCLE', Pt('Escolha o ciclo mensal ou anual.'));
+  LSku := QueryScalar('SELECT s.sku FROM plan_bling_skus s JOIN plans p ON p.id = s.plan_id WHERE p.code = :c AND s.cycle = :y',
+    [PTxt('c', APlanCode), PTxt('y', ACycle)]);
+  if LSku = '' then
+    raise EAdminHttp.Create(422, 'NO-SKU', Pt('Este plano n\u00E3o tem SKU do Bling neste ciclo. Informe o SKU no cadastro do plano.'));
+  { ficou no meio (o servidor caiu): ninguem sabe se o pedido entrou }
+  GDb.Execute('UPDATE bling_test_orders SET status = ''unknown'', error = :m WHERE status = ''sending'' ' +
+    'AND created_at < now() - interval ''5 minutes''', [PTxt('m', Pt('Sem resposta: confira no Bling se o pedido entrou.'))]);
+  if QueryScalar('SELECT 1 FROM bling_test_orders WHERE environment = :e AND status IN (''sending'', ''created'')',
+    [PTxt('e', IntegrationEnv('bling'))]) <> '' then
+    raise EAdminHttp.Create(409, 'TEST-ORDER-OPEN', Pt('J\u00E1 existe um pedido de teste no Bling. Apague esse antes de criar outro.'));
+
+  LProd := BlingRealCatalog.LookupSku(LSku);
+  if not LProd.Found or LProd.Inactive or (StrToInt64Def(LProd.Id, 0) <= 0) then
+    raise EAdminHttp.Create(422, 'SKU-NOT-FOUND', Format(Pt('O SKU %s n\u00E3o existe ou est\u00E1 inativo no Bling.'), [LSku]));
+  LCents := LProd.PriceCents;
+  if LCents <= 0 then
+    LCents := 100;
+  LContact := TestContactId;
+  LToday := QueryScalar('SELECT to_char(now() AT TIME ZONE ''America/Sao_Paulo'', ''YYYY-MM-DD'')', nil);
+
+  LReq := TJSONObject.Create;
+  try
+    LReq.AddPair('data', LToday);
+    LReq.AddPair('dataSaida', LToday);
+    LReq.AddPair('dataPrevista', LToday);
+    LSub := TJSONObject.Create;
+    LSub.AddPair('id', TJSONNumber.Create(StrToInt64(LContact)));
+    LReq.AddPair('contato', LSub);
+    LItem := TJSONObject.Create;
+    LItem.AddPair('codigo', LSku);
+    LItem.AddPair('descricao', LProd.Name);
+    LItem.AddPair('unidade', 'UN');
+    LItem.AddPair('quantidade', TJSONNumber.Create(1));
+    LItem.AddPair('valor', CentsToDecimal(LCents));
+    LSub := TJSONObject.Create;
+    LSub.AddPair('id', TJSONNumber.Create(StrToInt64(LProd.Id)));
+    LItem.AddPair('produto', LSub);
+    LItems := TJSONArray.Create;
+    LItems.AddElement(LItem);
+    LReq.AddPair('itens', LItems);
+    LReq.AddPair('observacoes', 'PEDIDO DE TESTE DO TRAMO. NAO FATURAR.');
+    LReq.AddPair('observacoesInternas', 'PEDIDO DE TESTE DO TRAMO. NAO FATURAR. Pode apagar.');
+    LText := LReq.ToJSON;
+  finally
+    LReq.Free;
+  end;
+
+  { a linha nasce antes da chamada: dois cliques param no indice unico }
+  LRowId := StrToInt64Def(QueryScalar('INSERT INTO bling_test_orders (environment, status, plan_code, cycle, sku, product_name, amount_cents, created_by) ' +
+    'VALUES (:e, ''sending'', :p, :c, :s, :n, CAST(:a AS bigint), :u) ON CONFLICT DO NOTHING RETURNING id', [PTxt('e', IntegrationEnv('bling')), PTxt('p', APlanCode),
+    PTxt('c', ACycle), PTxt('s', LSku), PTxt('n', Copy(LProd.Name, 1, 200)), PNum('a', LCents), PTxt('u', Copy(AUser, 1, 80))]), 0);
+  if LRowId = 0 then
+    raise EAdminHttp.Create(409, 'TEST-ORDER-OPEN', Pt('J\u00E1 existe um pedido de teste no Bling. Apague esse antes de criar outro.'));
+
+  LBlingId := '';
+  LErr := Pt('O Bling n\u00E3o confirmou o pedido: confira no Bling se ele entrou antes de criar outro.');
+  LStatus := 0;
+  LResp := '';
+  try
+    LResp := NfseCall('POST', '/pedidos/vendas', LText, LStatus);
+  except
+    on E: EBlingNotConnected do
+    begin
+      GDb.Execute('UPDATE bling_test_orders SET status = ''failed'', error = :m WHERE id = CAST(:i AS bigint)', [PTxt('m', Copy(E.Message, 1, 290)), PNum('i', LRowId)]);
+      raise;
+    end;
+    on E: Exception do
+      LStatus := 0;     { sem resposta: nao se sabe se entrou }
+  end;
+  if (LStatus >= 200) and (LStatus <= 299) then
+  begin
+    LData := DataOf(LResp, LRoot);
+    try
+      if LData is TJSONObject then
+        LBlingId := IdOf(TJSONObject(LData));
+    finally
+      LRoot.Free;
+    end;
+  end;
+  if (LStatus >= 400) and (LStatus <= 499) then
+  begin
+    GDb.Execute('UPDATE bling_test_orders SET status = ''failed'', error = :m WHERE id = CAST(:i AS bigint)',
+      [PTxt('m', BlingError(LResp, LStatus, 'criar o pedido')), PNum('i', LRowId)]);
+    RaiseRefused(LResp, LStatus, 'criar o pedido');
+  end;
+  if LBlingId = '' then
+  begin
+    GDb.Execute('UPDATE bling_test_orders SET status = ''unknown'', error = :m WHERE id = CAST(:i AS bigint)', [PTxt('m', LErr), PNum('i', LRowId)]);
+    raise EAdminHttp.Create(503, 'BLING-UNKNOWN', LErr);
+  end;
+  GDb.Execute('UPDATE bling_test_orders SET status = ''created'', bling_id = :b WHERE id = CAST(:i AS bigint)', [PTxt('b', LBlingId), PNum('i', LRowId)]);
+  CheckTestOrder(LRowId, LBlingId);
+end;
+
+procedure BlingDeleteTestOrder(const AId: Int64; const AUser: string);
+var
+  LBlingId, LResp: string;
+  LStatus: Integer;
+begin
+  NeedRealBling;
+  { so apaga o pedido que este painel criou neste ambiente: o id do Bling vem do banco, nunca de quem chama }
+  LBlingId := QueryScalar('SELECT bling_id FROM bling_test_orders WHERE id = CAST(:i AS bigint) AND environment = :e AND status = ''created''',
+    [PNum('i', AId), PTxt('e', IntegrationEnv('bling'))]);
+  if LBlingId = '' then
+    raise EAdminHttp.Create(404, 'TEST-ORDER-NOT-FOUND', Pt('Esse pedido de teste n\u00E3o existe ou j\u00E1 foi apagado.'));
+  LResp := NfseCall('DELETE', '/pedidos/vendas/' + LBlingId, '', LStatus);
+  if (LStatus <> 404) and ((LStatus < 200) or (LStatus > 299)) then
+    RaiseRefused(LResp, LStatus, 'apagar o pedido');
+  GDb.Execute('UPDATE bling_test_orders SET status = ''deleted'', deleted_by = :u, deleted_at = now() WHERE id = CAST(:i AS bigint)',
+    [PTxt('u', Copy(AUser, 1, 80)), PNum('i', AId)]);
 end;
 
 initialization

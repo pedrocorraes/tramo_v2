@@ -16,6 +16,7 @@
 :root {
   color-scheme: dark;
 
+  --faixa: 0px; /* altura da faixa do ambiente (FaixaDoAmbiente), quando ela aparece */
   --ink-950: 7 12 15; /* fundo da página */
   --ink-900: 12 19 23; /* barra lateral */
   --ink-850: 16 26 31; /* cartões */

@@ -538,17 +538,32 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
   check('no banco o segredo fica cifrado (nada em texto puro)', qn(`SELECT count(*) FROM integration_values WHERE key = 'access_token' AND (value <> '' OR secret_enc IS NULL)`) === 0 && q1(`SELECT encode(secret_enc, 'escape') FROM integration_values WHERE key = 'access_token'`).indexOf('segredo') < 0);
   check('a gravacao adotou a integracao (deixou o jeito antigo), ainda no simulado', r.json.data.legacy === false && r.json.data.environment === 'simulado');
   r = await call('PUT', '/integrations/mercadopago/environment', { environment: 'producao' });
-  check('producao sem confirmar: 422 CONFIRM-REQUIRED', failedWith(r, 422, 'CONFIRM-REQUIRED'), r.json);
+  check('fora do servidor de producao, escolher producao: 422 ENV-NOT-ALLOWED', failedWith(r, 422, 'ENV-NOT-ALLOWED'), r.json);
   r = await call('PUT', '/integrations/mercadopago/environment', { environment: 'producao', confirm_production: true });
-  check('producao sem credencial de producao: 422 CONFIG-INCOMPLETE (a de homologacao nunca serve)', failedWith(r, 422, 'CONFIG-INCOMPLETE'), r.json);
+  check('...nem confirmando', failedWith(r, 422, 'ENV-NOT-ALLOWED'), r.json);
+  for (const prov of ['bling', 'nfse', 'email']) {
+    r = await call('PUT', `/integrations/${prov}/environment`, { environment: 'producao', confirm_production: true });
+    check(`...nem em ${prov}`, failedWith(r, 422, 'ENV-NOT-ALLOWED'), r.json);
+  }
+  r = await call('GET', '/integrations/mercadopago');
+  check('...e a producao nao e oferecida na lista de ambientes', ok(r) && r.json.data.allowed_environments.join() === 'simulado,homologacao' && r.json.data.production_blocked === false, r.json.data && r.json.data.allowed_environments);
+  r = await call('PUT', '/integrations/bling/environment', { environment: 'homologacao' });
+  check('homologacao sem credencial: 422 CONFIG-INCOMPLETE', failedWith(r, 422, 'CONFIG-INCOMPLETE'), r.json);
   for (const [nome, tok] of [['vendedor de teste', 'APP_USR-teste-prd'], ['credencial TEST- de conta real', 'TEST-conta-real-prd']]) {
     r = await call('PUT', '/integrations/mercadopago/values/producao', { values: { access_token: tok } });
     check(`producao com token de teste (${nome}): 422 MP-TOKEN-IS-TEST`, failedWith(r, 422, 'MP-TOKEN-IS-TEST'), r.json);
   }
   r = await call('PUT', '/integrations/mercadopago/values/producao', { values: { access_token: 'APP_USR-real-prd-5555' } });
   check('producao com token de producao da conta real: grava, sem mexer no vendedor de teste', ok(r) && r.json.data.values.producao.access_token.set === true && !('test_seller_id' in r.json.data.values.producao) && r.json.data.values.homologacao.test_seller_id.value === '3936189708', ok(r) && r.json.data.values.producao);
-  r = await call('PUT', '/integrations/mercadopago/environment', { environment: 'homologacao' });
+  // producao gravada direto no banco (ex.: backup da producao restaurado aqui): o servidor ignora e fica no simulado
+  psql("UPDATE integration_env SET environment = 'producao' WHERE provider = 'mercadopago'");
+  await new Promise((res) => setTimeout(res, 3500));
+  r = await call('GET', '/integrations/mercadopago');
   let st = await call('GET', '/billing/status');
+  check('producao ja gravada no banco: fica no simulado, avisa (production_blocked) e nao liga o Mercado Pago de verdade', ok(r) && r.json.data.environment === 'simulado' && r.json.data.production_blocked === true && st.json.data.mercadopago_live === false, [r.json.data && r.json.data.environment, r.json.data && r.json.data.production_blocked, st.json]);
+  r = await call('PUT', '/integrations/mercadopago/environment', { environment: 'homologacao' });
+  check('escolher homologacao limpa o bloqueio', ok(r) && r.json.data.production_blocked === false && r.json.data.environment === 'homologacao', r.json);
+  st = await call('GET', '/billing/status');
   check('homologacao em uso: o Mercado Pago de verdade fica ligado', ok(r) && st.json.data.mercadopago_live === true, st.json);
   r = await call('POST', '/integrations/mercadopago/test', {});
   check('Testar em homologacao: aceita e diz que e o vendedor de teste', ok(r) && r.json.data.ok === true && r.json.data.message.includes('TESTUSER4378') && r.json.data.message.includes('vendedor de teste'), r.json);
@@ -607,7 +622,7 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
 scenario('modelos de e-mail: o que sai ao cliente vem do modelo, editavel e validado', async () => {
   let r = await call('GET', '/email-templates');
   const kinds = ['payment_confirmed', 'payment_failed', 'cancel_confirmed', 'refund_done', 'plan_change_notice', 'plan_change_reminder', 'renewal_auto_notice', 'renewal_invoice', 'due_reminder', 'overdue_notice', 'rescission_notice'];
-  check('um modelo para cada um dos 11 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
+  check('um modelo para cada um dos 11 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.filter((m) => m.kind !== 'backup_failed').length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
   const emUso = qn(`SELECT count(DISTINCT kind) FROM email_outbox`);
   check('nenhum tipo na fila fica sem modelo', qn(`SELECT count(*) FROM email_outbox o WHERE NOT EXISTS (SELECT 1 FROM email_templates t WHERE t.kind = o.kind)`) === 0, emUso);
   r = await raw('GET', V1 + '/email-templates');

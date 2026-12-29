@@ -3,13 +3,10 @@ import { useLocation } from 'react-router-dom';
 import { RotateCcw } from 'lucide-react';
 import {
   ApiError,
-  createInstallmentRule,
   getCompany,
   getInstallmentRules,
   listSettings,
   patchSettings,
-  putCompany,
-  type CampoDaEmpresa,
   type Configuracao,
   type Empresa,
   type Parcelamento,
@@ -17,9 +14,10 @@ import {
 import { dataHora, lerReais, paraCampo, reais } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
-import { Chip } from '../components/Chip';
+import { EmpresaBloco } from '../components/EmpresaBloco';
 import { Interruptor } from '../components/Interruptor';
 import { ErroTela, Esqueleto } from '../components/Estados';
+import { ParcelamentoBloco } from '../components/ParcelamentoBloco';
 
 const mensagem = (e: unknown, padrao: string) => {
   const base = e instanceof Error ? e.message : padrao;
@@ -33,115 +31,6 @@ function Secao({ id, titulo, texto, children }: { id: string; titulo: string; te
       <p className="mt-1.5 max-w-2xl text-paper-300">{texto}</p>
       <div className="mt-5">{children}</div>
     </section>
-  );
-}
-
-/* ------------------------------------------------------------------ parcelamento */
-
-const dia = (iso: string) => dataHora(iso);
-
-function ParcelamentoBloco({ p, aoMudar }: { p: Parcelamento; aoMudar: (n: Parcelamento) => void }) {
-  const atual = p.current;
-  const [maximo, setMaximo] = useState(atual?.max_installments ?? 12);
-  const [minimo, setMinimo] = useState(atual ? paraCampo(atual.min_installment_cents) : '100,00');
-  const [desde, setDesde] = useState('');
-  const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const centavos = lerReais(minimo);
-  const valido = typeof centavos === 'number' && centavos >= 0;
-
-  async function salvar() {
-    if (!valido) return;
-    setEnviando(true);
-    setErro(null);
-    setOk(false);
-    try {
-      aoMudar(await createInstallmentRule({ max_installments: maximo, min_installment_cents: centavos as number, ...(desde ? { valid_from: desde } : {}) }));
-      setOk(true);
-      setDesde('');
-    } catch (e) {
-      setErro(mensagem(e, 'Não consegui gravar a regra.'));
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  // exemplo com o anual de R$ 1.200,00 (para quem ajusta enxergar o efeito)
-  const exemplo = valido ? Math.max(1, Math.min(maximo, (centavos as number) > 0 ? Math.floor(120000 / (centavos as number)) : maximo)) : null;
-
-  return (
-    <div className="cartao p-6">
-      <p className="text-paper-100">
-        {atual ? (
-          <>
-            Vale agora: <strong className="font-medium text-paper-50">até {atual.max_installments}x</strong>, com parcela mínima de{' '}
-            <strong className="num font-medium text-paper-50">{reais(atual.min_installment_cents)}</strong>, desde {dia(atual.valid_from)}.
-          </>
-        ) : (
-          <span className="text-warn">Nenhuma regra cadastrada: o plano anual só é vendido à vista.</span>
-        )}
-      </p>
-
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <label className="block">
-          <span className="rotulo block">Máximo de parcelas</span>
-          <select value={maximo} onChange={(e) => setMaximo(Number(e.target.value))} className="campo mt-2 w-full">
-            {Array.from({ length: 12 }, (_, n) => n + 1).map((n) => (
-              <option key={n} value={n}>
-                {n === 1 ? '1 (só à vista)' : `${n}x`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="rotulo block">Parcela mínima (R$)</span>
-          <input value={minimo} onChange={(e) => setMinimo(e.target.value)} inputMode="decimal" className={`campo num mt-2 w-full ${valido ? '' : 'border-bad'}`} />
-        </label>
-        <label className="block">
-          <span className="rotulo block">Vale a partir de</span>
-          <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="campo mt-2 w-full" />
-          <span className="mt-1 block text-sm text-paper-500">Vazio = agora.</span>
-        </label>
-      </div>
-      {exemplo !== null && (
-        <p className="mt-3 text-sm text-paper-500">
-          Exemplo: um anual de R$ 1.200,00 poderia ser pago em até {exemplo}x.
-        </p>
-      )}
-      {erro && (
-        <p role="alert" className="mt-3 text-sm text-bad">
-          {erro}
-        </p>
-      )}
-      {ok && (
-        <p role="status" className="mt-3 text-sm text-ok">
-          Regra gravada.
-        </p>
-      )}
-      <div className="mt-4">
-        <button type="button" onClick={() => void salvar()} disabled={enviando || !valido} className="botao-primario">
-          {enviando ? 'Gravando…' : 'Gravar regra nova'}
-        </button>
-      </div>
-
-      {p.rules.length > 0 && (
-        <details className="mt-6 border-t border-ink-700 pt-4">
-          <summary className="cursor-pointer text-sm text-paper-300 hover:text-paper-50">Histórico ({p.rules.length})</summary>
-          <ul className="mt-3 space-y-2 text-sm">
-            {p.rules.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-paper-300">
-                <span>
-                  até {r.max_installments}x, mínimo <span className="num">{reais(r.min_installment_cents)}</span>, desde {dia(r.valid_from)}
-                </span>
-                <span className="text-paper-500">por {r.created_by ?? '—'}</span>
-                {r.in_force && <Chip tom="ok">Vale agora</Chip>}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
   );
 }
 
@@ -275,102 +164,6 @@ function LinhaDeConfiguracao({ c, aoMudar }: { c: Configuracao; aoMudar: (lista:
         </div>
       </div>
     </li>
-  );
-}
-
-/* ------------------------------------------------------------------ empresa */
-
-const CAMPOS: Array<{ k: CampoDaEmpresa; rotulo: string; dica?: string; ajuda?: string; largo?: boolean }> = [
-  { k: 'legal_name', rotulo: 'Razão social', largo: true },
-  { k: 'trade_name', rotulo: 'Nome fantasia' },
-  { k: 'cnpj', rotulo: 'CNPJ' },
-  { k: 'email_contact', rotulo: 'E-mail de contato' },
-  { k: 'email_support', rotulo: 'E-mail de suporte' },
-  {
-    k: 'email_privacy',
-    rotulo: 'E-mail de privacidade (LGPD)',
-    ajuda: 'O canal para quem tem dados no Tramo pedir acesso, correção ou exclusão. Pode ser um e-mail só para isso, como privacidade@suaempresa.com.br.',
-  },
-  {
-    k: 'dpo_name',
-    rotulo: 'Encarregado de dados (DPO)',
-    ajuda:
-      'Quem responde pelos dados pessoais (LGPD, art. 41). Não precisa ser técnico, advogado nem ter registro ou certificação: pode ser um sócio, um funcionário ou uma empresa contratada, desde que conheça a lei. O que é obrigatório é indicar a pessoa e divulgar nome e contato (por isso este campo e o e-mail de privacidade ao lado). Pequena empresa pode ser dispensada de indicar, mas ainda precisa de um canal para os titulares: confirme com um advogado.',
-  },
-  { k: 'phone', rotulo: 'Telefone' },
-  { k: 'address_street', rotulo: 'Endereço', dica: 'Rua, número e complemento', largo: true },
-  { k: 'address_city', rotulo: 'Cidade' },
-  { k: 'address_state', rotulo: 'UF' },
-  { k: 'address_zip', rotulo: 'CEP' },
-];
-
-function EmpresaBloco({ e, aoMudar }: { e: Empresa; aoMudar: (n: Empresa) => void }) {
-  const [valores, setValores] = useState<Record<CampoDaEmpresa, string>>(() => Object.fromEntries(CAMPOS.map((c) => [c.k, e[c.k] ?? ''])) as Record<CampoDaEmpresa, string>);
-  const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const mudados = CAMPOS.filter((c) => valores[c.k].trim() !== (e[c.k] ?? ''));
-
-  async function salvar() {
-    setEnviando(true);
-    setErro(null);
-    setOk(false);
-    try {
-      const nova = await putCompany(Object.fromEntries(mudados.map((c) => [c.k, valores[c.k].trim()])));
-      setValores(Object.fromEntries(CAMPOS.map((c) => [c.k, nova[c.k] ?? ''])) as Record<CampoDaEmpresa, string>);
-      aoMudar(nova);
-      setOk(true);
-    } catch (err) {
-      setErro(mensagem(err, 'Não consegui gravar os dados da empresa.'));
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  return (
-    <div className="cartao p-6">
-      {e.complete ? (
-        <p className="text-sm text-ok">Todos os campos obrigatórios estão preenchidos.</p>
-      ) : (
-        <p className="text-sm text-warn">Faltam {e.missing.length} campos obrigatórios (marcados abaixo). Eles aparecem nos e-mails e nos documentos para o cliente.</p>
-      )}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        {CAMPOS.map((c) => {
-          const falta = e.missing.includes(c.k);
-          return (
-            <label key={c.k} className={`block ${c.largo ? 'sm:col-span-2' : ''}`}>
-              <span className="rotulo flex items-center gap-2">
-                {c.rotulo}
-                {falta && <span className="text-warn normal-case tracking-normal">· falta</span>}
-              </span>
-              <input
-                value={valores[c.k]}
-                onChange={(ev) => setValores({ ...valores, [c.k]: ev.target.value })}
-                placeholder={c.dica}
-                className={`campo mt-2 w-full ${falta && !valores[c.k].trim() ? 'border-warn/60' : ''}`}
-              />
-              {c.ajuda && <span className="mt-1.5 block text-sm leading-relaxed text-paper-500">{c.ajuda}</span>}
-            </label>
-          );
-        })}
-      </div>
-      {erro && (
-        <p role="alert" className="mt-4 text-sm text-bad">
-          {erro}
-        </p>
-      )}
-      {ok && mudados.length === 0 && (
-        <p role="status" className="mt-4 text-sm text-ok">
-          Dados gravados.
-        </p>
-      )}
-      <div className="mt-5 flex flex-wrap items-center gap-4">
-        <button type="button" onClick={() => void salvar()} disabled={enviando || mudados.length === 0} className="botao-primario">
-          {enviando ? 'Gravando…' : mudados.length > 0 ? `Gravar (${mudados.length} ${mudados.length === 1 ? 'campo' : 'campos'})` : 'Gravar'}
-        </button>
-        {e.updated_by && <span className="text-sm text-paper-500">Última mudança por {e.updated_by} em {dataHora(e.updated_at)}</span>}
-      </div>
-    </div>
   );
 }
 

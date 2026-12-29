@@ -61,6 +61,8 @@ uses
   TramoBudgetControllerU in 'TramoBudgetControllerU.pas',
   TramoFinanceDashboardControllerU in 'TramoFinanceDashboardControllerU.pas',
   TramoStorageU in 'TramoStorageU.pas',
+  TramoS3U in 'TramoS3U.pas',
+  TramoStorageSyncU in 'TramoStorageSyncU.pas',
   TramoFilesControllerU in 'TramoFilesControllerU.pas',
   TramoGuestControllerU in 'TramoGuestControllerU.pas',
   TramoConstructionControllerU in 'TramoConstructionControllerU.pas',
@@ -136,7 +138,13 @@ begin
     { Limite proprio do WebBroker bem acima do portao: quem controla a concorrencia e o TGatedHTTPServer. }
     WebRequestHandlerProc.MaxConnections := 1024;
     try
-      RunServer(Round(GCfg.GetNumber('server.port', 9100)), LDaemon);
+      { onde os arquivos ficam (disco ou externo), conforme o painel }
+      StartStorageSync;
+      try
+        RunServer(Round(GCfg.GetNumber('server.port', 9100)), LDaemon);
+      finally
+        StopStorageSync;
+      end;
     finally
       { Uma vez, depois de parar o servidor: banco, cache e log. }
       ShutdownGlobals;

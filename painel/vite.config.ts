@@ -1,6 +1,13 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
+/** Quando estas telas foram montadas, no formato das publicações da API (AAAAMMDD-HHMM, hora deste computador). */
+function montadoEm(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
 // O painel fala com a tramo-admin (Delphi, porta 9300). No `npm run dev` o Vite repassa tudo o que começa com /admin-api
 // para ela: o navegador enxerga uma origem só, então não precisa de CORS nem de `APP_ADMIN__CORS_ORIGINS`.
 // Em produção o nginx faz o mesmo (o painel e /admin-api no mesmo domínio). Para apontar para outro endereço
@@ -12,6 +19,7 @@ export default defineConfig(({ command, mode }) => {
     // na VPS (build --mode vps) o painel mora em https://<dominio>/painel/, no mesmo nginx do app (deploy/imagens/web)
     base: mode === 'vps' ? '/painel/' : '/',
     plugins: [react()],
+    define: { __VERSAO_DAS_TELAS__: JSON.stringify(command === 'build' ? montadoEm() : '') },
     // a versão publicada não escreve nada no console (mesma regra do app)
     esbuild: command === 'build' ? { drop: ['console', 'debugger'] } : undefined,
     server: {

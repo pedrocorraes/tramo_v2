@@ -193,6 +193,17 @@ type
     property ReturnUrl: string read FReturnUrl write FReturnUrl;
   end;
 
+  TBlingTestOrderBody = class
+  private
+    FPlanCode: string;
+    FCycle: string;
+  public
+    [MVCSwagJSONSchemaField(stString, 'plan_code', 'C'#$00F3'digo do plano (com SKU do Bling no ciclo).', True)]
+    property PlanCode: string read FPlanCode write FPlanCode;
+    [MVCSwagJSONSchemaField(stString, 'cycle', 'monthly ou annual', True)]
+    property Cycle: string read FCycle write FCycle;
+  end;
+
   TCreatePlanBody = class
   private
     FCode: string;

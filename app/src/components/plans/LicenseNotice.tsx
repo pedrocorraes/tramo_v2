@@ -48,7 +48,7 @@ const LicenseNotice: React.FC = () => {
       <span>{text}</span>
       {isOwner && (
         <Link to="/settings?tab=subscription" className="font-semibold underline underline-offset-2 hover:opacity-80">
-          Ver assinatura
+          Assinar ou gerenciar
         </Link>
       )}
     </div>

@@ -4,7 +4,7 @@ import { ApiError, blingAutorizar, blingConectar } from '../lib/api';
 import { Dialogo } from './Dialogo';
 
 /**
- * Liga a tramo-admin ao Bling (só para ler o cadastro de serviços; nada é emitido). Dois passos: abrir o Bling e
+ * Liga a tramo-admin ao Bling. Dois passos: abrir o Bling e
  * autorizar; depois colar aqui o endereço para onde o Bling devolveu a página. O código que vem nesse endereço vale
  * poucos segundos, então a conexão tem que ser concluída logo.
  */
@@ -66,7 +66,7 @@ function Passos({ aoFechar, aoConectar }: { aoFechar: () => void; aoConectar: ()
   return (
     <div className="space-y-5">
       <p className="text-paper-300">
-        O painel só <strong className="font-medium text-paper-100">lê</strong> o cadastro de serviços do Bling para conferir os SKUs. Nada é criado nem emitido lá.
+        Conectar não cria nada no Bling: o painel usa a conexão para conferir os SKUs. Para o pedido de teste, o aplicativo no Bling precisa também dos escopos <strong className="font-medium text-paper-100">Contatos</strong> e <strong className="font-medium text-paper-100">Pedidos de Venda</strong>; se mudar os escopos, conecte de novo.
       </p>
       <ol className="space-y-5">
         <li>

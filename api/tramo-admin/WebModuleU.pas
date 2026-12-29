@@ -36,6 +36,8 @@ uses
   AdminEmailControllerU,
   AdminCouponControllerU,
   AdminUsersControllerU,
+  AdminBackupControllerU,
+  AdminStorageControllerU,
   AdminIntegrationsControllerU,
   AdminAuthControllerU,
   AdminCatalogControllerU,
@@ -133,6 +135,8 @@ begin
   FMVC.AddController(TAdminEmailController);
   FMVC.AddController(TAdminCouponController);
   FMVC.AddController(TAdminUsersController);
+  FMVC.AddController(TAdminBackupController);
+  FMVC.AddController(TAdminStorageController);
   FMVC.AddController(TAdminIntegrationsController);
 
   { Swagger: so onde estiver ligado (homologacao). Em producao as duas rotas nem existem (404). }

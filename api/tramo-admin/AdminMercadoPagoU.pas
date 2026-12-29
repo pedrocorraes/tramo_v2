@@ -718,6 +718,9 @@ begin
     LPm.AddPair('max_installments', TJSONNumber.Create(LInstallments));
     LConfig.AddPair('payment_method', LPm);
     LReturn := IntegrationValue('mercadopago', 'return_url');
+    { sem endereco no painel: volta para a tela da assinatura (o Mercado Pago so aceita https) }
+    if (LReturn = '') and Trim(GCfg.Get('management.front_url', '')).StartsWith('https://', True) then
+      LReturn := Trim(GCfg.Get('management.front_url', ''));
     if LReturn <> '' then
     begin
       LOnline := TJSONObject.Create;

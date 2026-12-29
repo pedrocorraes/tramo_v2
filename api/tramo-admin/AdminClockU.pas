@@ -13,6 +13,8 @@ uses
 
 { app.environment igual a prd ou production. }
 function IsProductionEnv: Boolean;
+{ Em qual servidor se esta, para a faixa do painel: 'prd', 'hml' ou 'dev' (qualquer outro valor). }
+function ServerEnvironment: string;
 
 { Agora, em UTC, pelo relogio da cobranca. }
 function BillingNowUtc: TDateTime;
@@ -54,6 +56,15 @@ begin
   if GCfg <> nil then
     LEnv := LowerCase(Trim(GCfg.Get('app.environment', '')));
   Result := (LEnv = 'prd') or (LEnv = 'production');
+end;
+
+function ServerEnvironment: string;
+begin
+  if IsProductionEnv then
+    Exit('prd');
+  Result := 'dev';
+  if (GCfg <> nil) and SameText(Trim(GCfg.Get('app.environment', '')), 'hml') then
+    Result := 'hml';
 end;
 
 function RealNowUtc: TDateTime;

@@ -19,7 +19,7 @@ type
   [MVCPath('/admin-api/v1')]
   TAdminIntegrationController = class(TAdminBaseController)
   private
-    procedure VerifyIntegration(const AIsPost: Boolean);
+    procedure VerifyIntegration(const AIsPost: Boolean; const ARequireBilling: Boolean = True);
     function OfficeFromPath: string;
   public
     [MVCPath('/clientes')]
@@ -75,6 +75,13 @@ type
     [MVCSwagResponses(200, 'Lista de notas')]
     [MVCSwagResponses(404, 'Escrit'#$00F3'rio n'#$00E3'o cadastrado (CUSTOMER-NOT-FOUND)', TAdminErrorResponse)]
     procedure GetTaxInvoicesRoute;
+
+    [MVCPath('/integration/armazenamento')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Integra'#$00E7''#$00E3'o (Tramo)', 'S'#$00F3' dentro da rede do servidor (o nginx n'#$00E3'o deixa passar): a API do Tramo informa a contagem de arquivos, o teste e a transfer'#$00EA'ncia, e recebe onde guardar os arquivos.', 'integrationStorage')]
+    [MVCSwagResponses(200, 'mode, remote_in_use, remote, transfer, check')]
+    [MVCSwagResponses(401, 'Assinatura inv'#$00E1'lida (INTEGRATION-AUTH)', TAdminErrorResponse)]
+    procedure StorageRoute;
   end;
 
 implementation
@@ -91,6 +98,7 @@ uses
   AdminGlobalsU,
   AdminLicenseU,
   AdminProviderU,
+  AdminStorageU,
   AdminUtilU;
 
 const
@@ -141,13 +149,13 @@ begin
   end;
 end;
 
-procedure TAdminIntegrationController.VerifyIntegration(const AIsPost: Boolean);
+procedure TAdminIntegrationController.VerifyIntegration(const AIsPost, ARequireBilling: Boolean);
 var
   LKey, LSecret, LPrevious, LStamp, LSignature, LBody, LPayload: string;
   LTs, LNow: Int64;
   LOk: Boolean;
 begin
-  if not BillingAvailable then
+  if ARequireBilling and not BillingAvailable then
     raise EAdminHttp.Create(503, 'BILLING-OFF', Pt('A cobran'#$00E7'a n'#$00E3'o est'#$00E1' ligada neste ambiente.'));
   LKey := Trim(GCfg.Get('integration.app_key', ''));
   LSecret := GCfg.Get('integration.secret', '');
@@ -223,6 +231,26 @@ begin
       LBody := ReadBody;
       LData := CreateManagementLink(LBody);
       RenderCreated(LData);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminIntegrationController.StorageRoute;
+var
+  LBody: TJSONObject;
+begin
+  LBody := nil;
+  try
+    try
+      { os arquivos existem com ou sem cobranca }
+      VerifyIntegration(True, False);
+      LBody := ReadBody;
+      RenderDataText(200, SyncStorage(LBody));
     except
       on E: Exception do
         RenderException(E);

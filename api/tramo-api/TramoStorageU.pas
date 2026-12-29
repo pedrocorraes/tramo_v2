@@ -1,6 +1,8 @@
 unit TramoStorageU;
 
-// Armazenamento de arquivos em DISCO LOCAL (decisao D6: local primeiro; trocar por S3/MinIO depois mexe so nesta unidade) e a URL assinada.
+// Armazenamento de arquivos e a URL assinada. Os arquivos ficam no DISCO do servidor (decisao D6) ou num armazenamento
+// compativel com S3 (R2, B2), conforme o painel (TramoStorageSyncU entrega a configuracao aqui). Com o externo ligado, a
+// gravacao vai para o lugar escolhido e a leitura procura nos dois: assim nada some enquanto uma transferencia esta em curso.
 //
 // O Supabase Storage tinha 5 buckets com limite de tamanho e de tipo (changelog, Item 261). Aqui sao os mesmos 5, como pastas dentro de
 // tramo.storage_root (/data/files): <root>/<bucket>/<caminho do objeto>. O caminho do objeto e o MESMO que o front ja grava nas tabelas
@@ -19,7 +21,9 @@ interface
 
 uses
   System.SysUtils,
-  System.Classes;
+  System.Classes,
+  System.Generics.Collections,
+  TramoS3U;
 
 type
   EStorageError = class(Exception);
@@ -62,10 +66,25 @@ function ContentTypeOf(const APath: string): string;
 { Extensao (sem ponto) para um tipo aceito; '' se nao conhecer. }
 function ExtensionFor(const AMime: string): string;
 
+const
+  STORAGE_BUCKETS: array [0 .. 4] of string = ('project-files', 'construction_media', 'lancamento-anexos', 'avatars', 'logos');
+
+{ Onde os arquivos ficam. AExternalPrimary = gravar no externo. ARemote invalido = so o disco. }
+procedure StorageConfigure(const AExternalPrimary: Boolean; const ARemote: TS3Config);
+{ A configuracao em uso (para a transferencia e a contagem). }
+procedure StorageCurrent(out AExternalPrimary: Boolean; out ARemote: TS3Config);
+{ A pasta dos arquivos no disco, com a barra no fim. }
+function StorageRoot: string;
+{ Tudo o que ha no disco: "bucket/caminho" -> tamanho (sem os temporarios). }
+procedure StorageScanDisk(const AInto: TDictionary<string, Int64>);
+{ Disco: grava o conteudo de um objeto (temporario e renomeia), sobrescrevendo. So para a transferencia. }
+procedure StorageDiskWrite(const AKey: string; const AStream: TStream);
+function StorageDiskFile(const AKey: string): string;
+
 { Grava sem sobrescrever (EStorageExists se ja existe). }
 procedure StoragePut(const ABucket, APath: string; const ABytes: TBytes);
 { Abre para leitura; nil se nao existe. Quem chama libera. }
-function StorageOpen(const ABucket, APath: string): TFileStream;
+function StorageOpen(const ABucket, APath: string): TStream;
 function StorageExists(const ABucket, APath: string): Boolean;
 { Apaga se existe; nunca levanta erro (arquivo orfao e melhor que operacao pela metade). }
 procedure StorageDelete(const ABucket, APath: string);
@@ -98,7 +117,13 @@ uses
   System.Hash,
   System.NetEncoding,
   System.DateUtils,
+  System.SyncObjs,
   TramoGlobalsU;
+
+var
+  GLock: TCriticalSection;
+  GExternalPrimary: Boolean;
+  GRemote: TS3Config;
 
 const
   MB = 1024 * 1024;
@@ -380,62 +405,152 @@ begin
     Result := '';
 end;
 
+procedure StorageConfigure(const AExternalPrimary: Boolean; const ARemote: TS3Config);
+begin
+  GLock.Enter;
+  try
+    GRemote := ARemote;
+    GExternalPrimary := AExternalPrimary and ARemote.Valid;
+  finally
+    GLock.Leave;
+  end;
+end;
+
+procedure StorageCurrent(out AExternalPrimary: Boolean; out ARemote: TS3Config);
+begin
+  GLock.Enter;
+  try
+    AExternalPrimary := GExternalPrimary;
+    ARemote := GRemote;
+  finally
+    GLock.Leave;
+  end;
+end;
+
+function StorageRoot: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GCfg.Get('tramo.storage_root', '/data/files'));
+end;
+
 // Arquivo no disco do objeto, ou '' se o bucket ou o caminho nao servem. A raiz e conferida de novo depois de montar o caminho.
 function ObjectFile(const ABucket, APath: string): string;
 var
-  LRoot, LBucketDir, LFull: string;
+  LBucketDir, LFull: string;
   LBucket: TStorageBucket;
 begin
   Result := '';
   if not FindBucket(ABucket, LBucket) or not IsSafePath(APath) then
     Exit;
-  LRoot := IncludeTrailingPathDelimiter(GCfg.Get('tramo.storage_root', '/data/files'));
-  LBucketDir := LRoot + ABucket + PathDelim;
+  LBucketDir := StorageRoot + ABucket + PathDelim;
   LFull := LBucketDir + StringReplace(APath, '/', PathDelim, [rfReplaceAll]);
   if not LFull.StartsWith(LBucketDir) then
     Exit;
   Result := LFull;
 end;
 
-procedure StoragePut(const ABucket, APath: string; const ABytes: TBytes);
+{ "bucket/caminho" -> arquivo no disco, ou '' se a chave nao serve. }
+function StorageDiskFile(const AKey: string): string;
 var
-  LFile, LTmp: string;
+  P: Integer;
+begin
+  Result := '';
+  P := Pos('/', AKey);
+  if P > 1 then
+    Result := ObjectFile(Copy(AKey, 1, P - 1), Copy(AKey, P + 1, MaxInt));
+end;
+
+procedure StorageScanDisk(const AInto: TDictionary<string, Int64>);
+var
+  LBucket, LDir, LFile, LName, LRel: string;
   LStream: TFileStream;
 begin
-  LFile := ObjectFile(ABucket, APath);
-  if LFile = '' then
-    raise EStorageError.Create('caminho de armazenamento invalido');
-  ForceDirectories(ExtractFilePath(LFile));
-  if FileExists(LFile) then
-    raise EStorageExists.Create('o arquivo ja existe');
-  LTmp := LFile + '.part-' + IntToHex(Random(MaxInt), 8);
-  LStream := TFileStream.Create(LTmp, fmCreate);
-  try
-    if Length(ABytes) > 0 then
-      LStream.WriteBuffer(ABytes[0], Length(ABytes));
-  finally
-    LStream.Free;
-  end;
-  if FileExists(LFile) then
+  for LBucket in STORAGE_BUCKETS do
   begin
-    DeleteFile(LTmp);
-    raise EStorageExists.Create('o arquivo ja existe');
+    LDir := StorageRoot + LBucket;
+    if not TDirectory.Exists(LDir) then
+      Continue;
+    for LFile in TDirectory.GetFiles(LDir, '*', TSearchOption.soAllDirectories) do
+    begin
+      LName := ExtractFileName(LFile);
+      if LName.StartsWith('.') or (Pos('.part-', LName) > 0) then
+        Continue;
+      LRel := StringReplace(Copy(LFile, Length(LDir) + 2, MaxInt), PathDelim, '/', [rfReplaceAll]);
+      try
+        LStream := TFileStream.Create(LFile, fmOpenRead or fmShareDenyNone);
+        try
+          AInto.AddOrSetValue(LBucket + '/' + LRel, LStream.Size);
+        finally
+          LStream.Free;
+        end;
+      except
+        { apagado enquanto se contava }
+        on EFOpenError do ;
+      end;
+    end;
   end;
-  if not RenameFile(LTmp, LFile) then
+end;
+
+// Temporario e renomeia. AReplace = falso: nunca sobrescreve.
+procedure WriteDisk(const AFile: string; const ASource: TStream; const AReplace: Boolean);
+var
+  LTmp: string;
+  LOut: TFileStream;
+begin
+  ForceDirectories(ExtractFilePath(AFile));
+  if not AReplace and FileExists(AFile) then
+    raise EStorageExists.Create('o arquivo ja existe');
+  LTmp := AFile + '.part-' + IntToHex(Random(MaxInt), 8);
+  LOut := TFileStream.Create(LTmp, fmCreate);
+  try
+    ASource.Position := 0;
+    if ASource.Size > 0 then
+      LOut.CopyFrom(ASource, ASource.Size);
+  finally
+    LOut.Free;
+  end;
+  if FileExists(AFile) then
+  begin
+    if not AReplace then
+    begin
+      DeleteFile(LTmp);
+      raise EStorageExists.Create('o arquivo ja existe');
+    end;
+    DeleteFile(AFile);
+  end;
+  if not RenameFile(LTmp, AFile) then
   begin
     DeleteFile(LTmp);
     raise EStorageError.Create('nao foi possivel gravar o arquivo');
   end;
 end;
 
-function StorageOpen(const ABucket, APath: string): TFileStream;
+procedure StorageDiskWrite(const AKey: string; const AStream: TStream);
 var
   LFile: string;
 begin
-  Result := nil;
-  LFile := ObjectFile(ABucket, APath);
-  if (LFile <> '') and FileExists(LFile) then
-    Result := TFileStream.Create(LFile, fmOpenRead or fmShareDenyNone);
+  LFile := StorageDiskFile(AKey);
+  if LFile = '' then
+    raise EStorageError.Create('caminho de armazenamento invalido');
+  WriteDisk(LFile, AStream, True);
+end;
+
+// No externo, sem perguntar quando ele nao esta em uso. Gravando no disco, o externo fora do ar nao impede nada.
+function RemoteHas(const AKey: string): Boolean;
+var
+  LExternal: Boolean;
+  LRemote: TS3Config;
+begin
+  Result := False;
+  StorageCurrent(LExternal, LRemote);
+  if not LRemote.Valid then
+    Exit;
+  try
+    Result := S3Size(LRemote, AKey) >= 0;
+  except
+    on EStorageRemote do
+      if LExternal then
+        raise;
+  end;
 end;
 
 function StorageExists(const ABucket, APath: string): Boolean;
@@ -443,17 +558,112 @@ var
   LFile: string;
 begin
   LFile := ObjectFile(ABucket, APath);
-  Result := (LFile <> '') and FileExists(LFile);
+  if LFile = '' then
+    Exit(False);
+  Result := FileExists(LFile) or RemoteHas(ABucket + '/' + APath);
+end;
+
+procedure StoragePut(const ABucket, APath: string; const ABytes: TBytes);
+var
+  LFile: string;
+  LSource: TBytesStream;
+  LExternal: Boolean;
+  LRemote: TS3Config;
+begin
+  LFile := ObjectFile(ABucket, APath);
+  if LFile = '' then
+    raise EStorageError.Create('caminho de armazenamento invalido');
+  if StorageExists(ABucket, APath) then
+    raise EStorageExists.Create('o arquivo ja existe');
+  StorageCurrent(LExternal, LRemote);
+  if LExternal then
+  begin
+    S3Put(LRemote, ABucket + '/' + APath, ABytes);
+    Exit;
+  end;
+  LSource := TBytesStream.Create(ABytes);
+  try
+    WriteDisk(LFile, LSource, False);
+  finally
+    LSource.Free;
+  end;
+end;
+
+function OpenDisk(const AFile: string): TStream;
+begin
+  Result := nil;
+  if FileExists(AFile) then
+    Result := TFileStream.Create(AFile, fmOpenRead or fmShareDenyNone);
+end;
+
+function OpenRemote(const ARemote: TS3Config; const AKey: string): TStream;
+var
+  LMemory: TMemoryStream;
+begin
+  Result := nil;
+  if not ARemote.Valid then
+    Exit;
+  LMemory := TMemoryStream.Create;
+  try
+    if S3Get(ARemote, AKey, LMemory) then
+    begin
+      Result := LMemory;
+      LMemory := nil;
+    end;
+  finally
+    LMemory.Free;
+  end;
+end;
+
+function StorageOpen(const ABucket, APath: string): TStream;
+var
+  LFile: string;
+  LExternal: Boolean;
+  LRemote: TS3Config;
+begin
+  Result := nil;
+  LFile := ObjectFile(ABucket, APath);
+  if LFile = '' then
+    Exit;
+  StorageCurrent(LExternal, LRemote);
+  if not LExternal then
+  begin
+    Result := OpenDisk(LFile);
+    if Result = nil then
+      Result := OpenRemote(LRemote, ABucket + '/' + APath);
+    Exit;
+  end;
+  try
+    Result := OpenRemote(LRemote, ABucket + '/' + APath);
+  except
+    { externo fora do ar: o que ainda esta no disco continua abrindo }
+    on EStorageRemote do
+    begin
+      Result := OpenDisk(LFile);
+      if Result = nil then
+        raise;
+      Exit;
+    end;
+  end;
+  if Result = nil then
+    Result := OpenDisk(LFile);
 end;
 
 procedure StorageDelete(const ABucket, APath: string);
 var
   LFile: string;
+  LExternal: Boolean;
+  LRemote: TS3Config;
 begin
   try
     LFile := ObjectFile(ABucket, APath);
-    if (LFile <> '') and FileExists(LFile) then
+    if LFile = '' then
+      Exit;
+    if FileExists(LFile) then
       DeleteFile(LFile);
+    StorageCurrent(LExternal, LRemote);
+    if LRemote.Valid then
+      S3Delete(LRemote, ABucket + '/' + APath);
   except
     { arquivo orfao e melhor que a operacao pela metade }
   end;
@@ -461,21 +671,42 @@ end;
 
 function StorageListDir(const ABucket, AFolder: string): TArray<string>;
 var
-  LDir, LName: string;
-  LFiles: TArray<string>;
+  LDir, LName, LKey, LRest, LPrefix: string;
   LList: TStringList;
+  LExternal: Boolean;
+  LRemote: TS3Config;
+  LRemoteList: TDictionary<string, Int64>;
 begin
   Result := [];
   LDir := ObjectFile(ABucket, AFolder);
-  if (LDir = '') or not TDirectory.Exists(LDir) then
+  if LDir = '' then
     Exit;
-  LFiles := TDirectory.GetFiles(LDir);
   LList := TStringList.Create;
   try
-    for LName in LFiles do
-      if not ExtractFileName(LName).StartsWith('.') then
-        LList.Add(AFolder + '/' + ExtractFileName(LName));
-    LList.Sort;
+    LList.Sorted := True;
+    LList.Duplicates := dupIgnore;
+    if TDirectory.Exists(LDir) then
+      for LName in TDirectory.GetFiles(LDir) do
+        if not ExtractFileName(LName).StartsWith('.') then
+          LList.Add(AFolder + '/' + ExtractFileName(LName));
+    StorageCurrent(LExternal, LRemote);
+    if LRemote.Valid then
+    begin
+      LPrefix := ABucket + '/' + AFolder + '/';
+      LRemoteList := TDictionary<string, Int64>.Create;
+      try
+        S3List(LRemote, LPrefix, LRemoteList);
+        for LKey in LRemoteList.Keys do
+        begin
+          { so o primeiro nivel, como no disco }
+          LRest := Copy(LKey, Length(LPrefix) + 1, MaxInt);
+          if (LRest <> '') and (Pos('/', LRest) = 0) and not LRest.StartsWith('.') then
+            LList.Add(AFolder + '/' + LRest);
+        end;
+      finally
+        LRemoteList.Free;
+      end;
+    end;
     Result := LList.ToStringArray;
   finally
     LList.Free;
@@ -484,30 +715,38 @@ end;
 
 procedure StorageDeleteDir(const ABucket, AFolder: string);
 var
-  LDir: string;
+  LDir, LKey: string;
+  LExternal: Boolean;
+  LRemote: TS3Config;
+  LRemoteList: TDictionary<string, Int64>;
 begin
   try
     LDir := ObjectFile(ABucket, AFolder);
-    if (LDir <> '') and TDirectory.Exists(LDir) then
+    if LDir = '' then
+      Exit;
+    if TDirectory.Exists(LDir) then
       TDirectory.Delete(LDir, True);
+    StorageCurrent(LExternal, LRemote);
+    if not LRemote.Valid then
+      Exit;
+    LRemoteList := TDictionary<string, Int64>.Create;
+    try
+      S3List(LRemote, ABucket + '/' + AFolder + '/', LRemoteList);
+      for LKey in LRemoteList.Keys do
+        S3Delete(LRemote, LKey);
+    finally
+      LRemoteList.Free;
+    end;
   except
     { idem }
   end;
 end;
 
 procedure StorageDeleteTree(const ABucket, APrefix: string);
-var
-  LDir: string;
 begin
-  try
-    if (Pos('/', APrefix) > 0) or not IsSafePath(APrefix) then
-      Exit;
-    LDir := ObjectFile(ABucket, APrefix);
-    if (LDir <> '') and TDirectory.Exists(LDir) then
-      TDirectory.Delete(LDir, True);
-  except
-    { idem }
-  end;
+  if (Pos('/', APrefix) > 0) or not IsSafePath(APrefix) then
+    Exit;
+  StorageDeleteDir(ABucket, APrefix);
 end;
 
 function NowUnix: Int64;
@@ -587,5 +826,9 @@ end;
 
 initialization
   Randomize;
+  GLock := TCriticalSection.Create;
+
+finalization
+  GLock.Free;
 
 end.

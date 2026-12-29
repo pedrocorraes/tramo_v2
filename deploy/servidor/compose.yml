@@ -163,6 +163,8 @@ services:
         condition: service_healthy
     environment:
       APP_APP__ENVIRONMENT: ${AMBIENTE:-production}
+      # a versao no ar, que o painel administrativo mostra
+      APP_APP__RELEASE: ${VERSAO}
       APP_DATABASE__HOST: postgres
       APP_DATABASE__PORT: "5432"
       APP_DATABASE__DATABASE: tramo_admin
@@ -194,7 +196,7 @@ services:
       APP_BLING__CLIENT_SECRET: ${BLING_CLIENT_SECRET:-}
       APP_BLING__TOKEN_KEY: ${BLING_TOKEN_KEY:-}
       APP_BLING__LOOKUP: ${BLING_LOOKUP:-sim}
-      APP_MANAGEMENT__FRONT_URL: ${MANAGEMENT_FRONT_URL:-}
+      APP_MANAGEMENT__FRONT_URL: ${MANAGEMENT_FRONT_URL:-https://${FRONT_DOMINIO:-${DOMINIO}}/assinatura}
 
   # O front (build do Vite) num nginx, que tambem repassa /api/ para a API, /auditoria/ para o painel e /admin-api/ para
   # a API administrativa. A CSP vem daqui, junto com o build.

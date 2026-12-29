@@ -12,6 +12,8 @@ program TramoAdmin;
     TramoAdmin --create-user nome [--display "Nome Completo"]
                                             cria um usuario do painel; a senha e lida da ENTRADA PADRAO (uma linha)
     TramoAdmin --reset-password nome        troca a senha de um usuario (lida da entrada padrao) e derruba as sessoes dele
+    TramoAdmin --backup-config              (so para o backup.sh, no servidor) destino dos backups, COM o segredo
+    TramoAdmin --backup-report              (so para o backup.sh) registra o resultado lido da entrada padrao
   A senha nunca vai por argumento, variavel de ambiente nem arquivo.
 }
 
@@ -41,6 +43,10 @@ uses
   AdminCouponU in 'AdminCouponU.pas',
   AdminCouponControllerU in 'AdminCouponControllerU.pas',
   AdminUsersControllerU in 'AdminUsersControllerU.pas',
+  AdminBackupU in 'AdminBackupU.pas',
+  AdminBackupControllerU in 'AdminBackupControllerU.pas',
+  AdminStorageU in 'AdminStorageU.pas',
+  AdminStorageControllerU in 'AdminStorageControllerU.pas',
   AdminNotifyU in 'AdminNotifyU.pas',
   AdminLicenseU in 'AdminLicenseU.pas',
   AdminBillingU in 'AdminBillingU.pas',
@@ -131,6 +137,30 @@ begin
   Writeln('Senha trocada: ', LowerCase(Trim(AUsername)));
 end;
 
+procedure BackupConfigMode;
+var
+  LLine: string;
+begin
+  SetTextCodePage(Output, CP_UTF8);
+  for LLine in BackupConfigLines do
+    Writeln(LLine);
+end;
+
+procedure BackupReportMode;
+var
+  LLines: TArray<string>;
+  LLine: string;
+begin
+  LLines := nil;
+  SetTextCodePage(Input, CP_UTF8);
+  while not Eof(Input) do
+  begin
+    Readln(LLine);
+    LLines := LLines + [LLine];
+  end;
+  RegisterBackupRun(LLines);
+end;
+
 procedure RunServer(const APort: Integer; const ADaemon: Boolean);
 var
   LServer: TIdHTTPWebBrokerBridge;
@@ -186,6 +216,16 @@ begin
       if LIdx > 0 then
       begin
         ResetPasswordMode(ArgValue(LIdx));
+        Exit;
+      end;
+      if ArgIndex('backup-config') > 0 then
+      begin
+        BackupConfigMode;
+        Exit;
+      end;
+      if ArgIndex('backup-report') > 0 then
+      begin
+        BackupReportMode;
         Exit;
       end;
       if AdminUserCount = 0 then

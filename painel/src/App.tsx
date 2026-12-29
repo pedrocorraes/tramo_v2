@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
 import { RequireAuth } from './components/RequireAuth';
 import { Esqueleto } from './components/Estados';
+import { FaixaDoAmbiente } from './components/FaixaDoAmbiente';
 import { AuthProvider } from './lib/auth';
 
 // cada tela é carregada só quando se entra nela
@@ -22,8 +23,10 @@ const Integrations = lazy(() => import('./pages/Integrations'));
 const IntegrationDetail = lazy(() => import('./pages/IntegrationDetail'));
 const EmailTemplates = lazy(() => import('./pages/EmailTemplates'));
 const EmailTemplateEdit = lazy(() => import('./pages/EmailTemplateEdit'));
+const Assistant = lazy(() => import('./pages/Assistant'));
 const Audit = lazy(() => import('./pages/Audit'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Backups = lazy(() => import('./pages/Backups'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 function Carregando() {
@@ -38,6 +41,7 @@ function Carregando() {
 function Raiz() {
   return (
     <AuthProvider>
+      <FaixaDoAmbiente />
       <Suspense fallback={<Carregando />}>
         <Outlet />
       </Suspense>
@@ -56,6 +60,7 @@ const roteador = createBrowserRouter([
         element: <RequireAuth />,
         children: [
           { index: true, element: <Navigate to="/planos" replace /> },
+          { path: '/assistente', element: <Assistant /> },
           { path: '/planos', element: <Plans /> },
           { path: '/planos/novo', element: <PlanNew /> },
           { path: '/planos/:code', element: <PlanDetail /> },
@@ -75,6 +80,7 @@ const roteador = createBrowserRouter([
           { path: '/emails', element: <EmailTemplates /> },
           { path: '/emails/:kind', element: <EmailTemplateEdit /> },
           { path: '/auditoria', element: <Audit /> },
+          { path: '/armazenamento', element: <Backups /> },
           { path: '/configuracoes', element: <Settings /> },
           { path: '*', element: <NotFound /> },
         ],

@@ -44,7 +44,7 @@ function walk(root, rel = '') {
   });
 }
 
-const app = build(path.join(REPO, 'app'), { VITE_API_URL: api });
+const app = build(path.join(REPO, 'app'), { VITE_API_URL: api, VITE_ADMIN_API_URL: api + '/admin-api/v1' });
 const painel = build(path.join(REPO, 'painel'), { VITE_ADMIN_API_URL: api + '/admin-api/v1' });
 
 // o .env.local do desenvolvimento nao pode ter vencido o endereco informado

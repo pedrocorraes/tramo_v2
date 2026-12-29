@@ -1,6 +1,6 @@
 import LoadErrorBanner from '../components/ui/LoadErrorBanner.tsx';
 import React, { useState, useEffect, useRef } from 'react';
-import { Building, Save, Upload, Loader, CreditCard, AlertTriangle, Palette, Check, Pipette, Crown, Lock, Copy, Users, Sparkles } from 'lucide-react';
+import { Building, Save, Upload, Loader, CreditCard, Palette, Check, Pipette, Crown, Lock, Copy, Users, Sparkles } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { teamService } from '../services/teamService';
 import { PLAN_LABELS } from '../config/plans.ts';
@@ -15,6 +15,7 @@ import { useAuth } from '../contexts/AuthContext';
 import Notification, { NotificationType } from '../components/ui/Notification';
 import { useTheme } from '../contexts/ThemeContext';
 import LogoCropperModal from '../components/ui/LogoCropperModal.tsx';
+import SubscribeButton from '../components/plans/SubscribeButton.tsx';
 
 // Cor padrão original do sistema
 const SYSTEM_DEFAULT_COLOR = { name: 'Padrão do Sistema', value: '#2C8EA9' };
@@ -579,14 +580,17 @@ const Settings: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-yellow-50 p-4 rounded-lg border border-yellow-100">
-              <div className="flex gap-3">
-                <AlertTriangle className="text-yellow-600 shrink-0" size={20} />
-                <p className="text-sm text-yellow-700">A troca de plano, as cobranças e as notas fiscais ficam na plataforma de assinatura do Tramo — ainda não ligada. Enquanto isso, fale com o suporte.</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 p-4 rounded-lg">
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Cobrança e plano</p>
+                <p className="text-sm text-gray-500">Contrate, pague, consulte as cobranças e notas fiscais ou cancele.</p>
               </div>
-              <button type="button" onClick={() => navigate('/planos')} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-primary-600 text-white rounded-lg hover:bg-primary-700">
-                <Sparkles size={14} /> Conhecer os planos
-              </button>
+              <div className="flex flex-wrap items-start gap-2">
+                <button type="button" onClick={() => navigate('/planos')} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50">
+                  <Sparkles size={14} /> Conhecer os planos
+                </button>
+                <SubscribeButton />
+              </div>
             </div>
           </div>
         )}

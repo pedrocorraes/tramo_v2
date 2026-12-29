@@ -4,6 +4,8 @@
 
 > **Nunca mande senha, token ou segredo por chat, e-mail ou repositório.** Guarde num cofre de senhas. Eles só vão para o `.env` do servidor, quando a parte que os usa estiver no ar (seção 6).
 
+> **Atualização de 29/12/2026: configure pelo painel, em Começar → Assistente de configuração.** Ele existe na homologação e na produção; cada servidor tem o próprio painel, as próprias credenciais e o próprio assistente. As credenciais do Mercado Pago, do Bling e do e-mail são digitadas ali e ficam cifradas no banco. As variáveis do `.env` citadas abaixo só valem enquanto a integração não for gravada no painel. O servidor de homologação não aceita o ambiente Produção.
+
 ## 1. O que dá para fazer agora
 
 | Feito | Tarefa | Onde | Para quê |
@@ -112,7 +114,7 @@ Se houver ambiente de teste, seguimos a seção 5 numa **segunda aplicação**, 
 2. **Central de Extensões → Área do Integrador → Criar aplicativo**.
 3. Visibilidade: uso próprio (privado). Preencha nome `Tramo Admin`, categoria e descrição.
 4. **Link de redirecionamento:** `https://<domínio de produção>/admin-api/v1/integracoes/bling/callback`.
-5. **Lista de escopos → Adicionar:** só notas de serviço e contatos (os nomes aparecem na lista). O botão Salvar só libera com pelo menos um. **Mudar os escopos depois derruba a ligação** e exige autorizar de novo.
+5. **Lista de escopos → Adicionar:** produtos (leitura do SKU), **Contatos** e **Pedidos de Venda** (para o pedido de teste, seção 5.4) e notas de serviço (os nomes aparecem na lista). O botão Salvar só libera com pelo menos um. **Mudar os escopos depois derruba a ligação** e exige autorizar de novo.
 6. Aba **Informações do app:** copie o **Client Id** e o **Client Secret** para o cofre.
 
 ### 5.3 Ligar a conta (quando a etapa 6 estiver no ar)
@@ -120,6 +122,15 @@ Se houver ambiente de teste, seguimos a seção 5 numa **segunda aplicação**, 
 No painel da `tramo-admin`, **Conectar ao Bling** e autorizar. A autorização precisa ser concluída em 30 segundos. A renovação é automática todo dia; se ficar **30 dias** sem renovar, é preciso conectar de novo.
 
 A primeira nota real é combinada com o contador: valor pequeno, conferir na prefeitura e saber cancelar.
+
+### 5.4 Pedido de teste (sem faturar)
+
+1. No aplicativo do Bling, confira os escopos **Contatos** e **Pedidos de Venda**. Se precisou acrescentar, conecte de novo pelo painel.
+2. No painel, passo **Bling** do assistente: escolha o ambiente, conecte, escolha o plano e o ciclo e clique em **Criar pedido de teste**.
+3. No Bling, abra o pedido pelo número mostrado. O contato é `TESTE TRAMO - NAO FATURAR`. **Não clique em gerar nota.**
+4. De volta ao painel, **Apagar o pedido do Bling**.
+
+O pedido aparece na conta do Bling que foi conectada, mesmo na homologação. O programa cria só o pedido: não gera nota, contas a receber nem movimento de estoque.
 
 **Limites do Bling:** 3 chamadas por segundo e 120.000 por dia, para a conta inteira. Muitos erros seguidos bloqueiam o endereço do servidor. A emissão sempre entra numa fila.
 

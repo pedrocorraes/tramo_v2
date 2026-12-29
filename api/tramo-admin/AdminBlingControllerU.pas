@@ -1,6 +1,6 @@
 unit AdminBlingControllerU;
 
-// A conexao da tramo-admin com o Bling (so leitura: consulta de SKU). Quem conecta e o administrador logado; o Bling
+// A conexao da tramo-admin com o Bling (consulta de SKU e o pedido de venda de teste). Quem conecta e o administrador logado; o Bling
 // devolve o navegador para o endereco de retorno do aplicativo com ?code=...&state=... e o code vale poucos segundos.
 // Dois caminhos, o mesmo resultado: se o retorno cadastrado no Bling for /integracoes/bling/callback desta API, ela
 // mesma conclui; se for outro endereco, o administrador cola o endereco da barra do navegador em POST /autorizar.
@@ -57,6 +57,33 @@ type
     [MVCSwagSummary('Bling', 'Apaga o token guardado. A consulta de SKU para de funcionar at'#$00E9' conectar de novo.', 'blingDisconnect')]
     [MVCSwagResponses(200, 'Desconectado')]
     procedure Disconnect;
+
+    [MVCPath('/pedido-teste')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagAuthentication]
+    [MVCSwagSummary('Bling', 'O pedido de venda de teste: o estado da conex'#$00E3'o e "order" (o pedido em aberto ou o '#$00FA'ltimo; null se nunca houve).', 'blingTestOrder')]
+    [MVCSwagResponses(200, 'Estado e o pedido')]
+    procedure GetTestOrder;
+
+    [MVCPath('/pedido-teste')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagAuthentication]
+    [MVCSwagSummary('Bling', 'Cria no Bling DE VERDADE um pedido de venda de teste (um por vez), para um contato de teste sem documento. S'#$00F3' o pedido: n'#$00E3'o gera nota, n'#$00E3'o lan'#$00E7'a contas nem estoque.', 'blingCreateTestOrder')]
+    [MVCSwagParam(plBody, 'body', 'O plano e o ciclo (monthly ou annual)', TBlingTestOrderBody, ptNotDefined, True)]
+    [MVCSwagResponses(201, 'Pedido criado')]
+    [MVCSwagResponses(409, 'Bling simulado, n'#$00E3'o conectado ou j'#$00E1' existe um pedido de teste', TAdminErrorResponse)]
+    [MVCSwagResponses(422, 'Plano sem SKU, falta de permiss'#$00E3'o ou recusa do Bling', TAdminErrorResponse)]
+    [MVCSwagResponses(503, 'O Bling n'#$00E3'o respondeu', TAdminErrorResponse)]
+    procedure CreateTestOrder;
+
+    [MVCPath('/pedido-teste/($id)')]
+    [MVCHTTPMethod([httpDELETE])]
+    [MVCSwagAuthentication]
+    [MVCSwagSummary('Bling', 'Apaga do Bling o pedido de teste criado por este painel.', 'blingDeleteTestOrder')]
+    [MVCSwagParam(plPath, 'id', 'O id do pedido de teste (o do painel)', ptInteger, True)]
+    [MVCSwagResponses(200, 'Apagado')]
+    [MVCSwagResponses(404, 'N'#$00E3'o existe ou j'#$00E1' foi apagado', TAdminErrorResponse)]
+    procedure DeleteTestOrder;
   end;
 
 implementation
@@ -67,6 +94,7 @@ uses
   AdminAuthU,
   AdminBlingU,
   AdminDbU,
+  AdminProviderU,
   AdminUtilU;
 
 function HtmlEsc(const AText: string): string;
@@ -154,6 +182,91 @@ begin
       Render(E.Status, HtmlPage(Pt('N'#$00E3'o foi poss'#$00ED'vel conectar'), E.Message));
     on E: Exception do
       Render(500, HtmlPage(Pt('N'#$00E3'o foi poss'#$00ED'vel conectar'), Pt('Erro inesperado. Tente de novo.')));
+  end;
+end;
+
+{ As falhas do Bling no pedido de teste, em codigo e texto que a tela mostra direto. }
+function TestOrderError(const E: Exception): Exception;
+begin
+  if E is EBlingNotConnected then
+    Result := EAdminHttp.Create(409, 'BLING-NOT-CONNECTED', E.Message)
+  else if E is EProviderError then
+    Result := EAdminHttp.Create(503, 'BLING-UNAVAILABLE', E.Message)
+  else
+    Result := nil;
+end;
+
+procedure TAdminBlingController.GetTestOrder;
+begin
+  try
+    Authenticate;
+    RenderOk(BlingTestOrderJson);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminBlingController.CreateTestOrder;
+var
+  LUser: TAdminUser;
+  LBody: TJSONObject;
+  LPlan, LCycle: string;
+  LErr: Exception;
+begin
+  LBody := nil;
+  try
+    try
+      LUser := Authenticate;
+      LBody := ReadBody;
+      LPlan := LowerCase(Trim(JStr(LBody, 'plan_code')));
+      LCycle := JStr(LBody, 'cycle');
+      BlingCreateTestOrder(LPlan, LCycle, LUser.Username);
+      AuditAdd(nil, LUser.Username, 'bling.test_order', 'integration', 'bling', ClientIp,
+        '{"plan_code":' + JsonQuote(LPlan) + ',"cycle":' + JsonQuote(LCycle) + '}');
+      RenderCreated(BlingTestOrderJson);
+    except
+      on E: Exception do
+      begin
+        LErr := TestOrderError(E);
+        if LErr = nil then
+          RenderException(E)
+        else
+          try
+            RenderException(LErr);
+          finally
+            LErr.Free;
+          end;
+      end;
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminBlingController.DeleteTestOrder;
+var
+  LUser: TAdminUser;
+  LErr: Exception;
+begin
+  try
+    LUser := Authenticate;
+    BlingDeleteTestOrder(PathId('id'), LUser.Username);
+    AuditAdd(nil, LUser.Username, 'bling.test_order_delete', 'integration', 'bling', ClientIp, '{}');
+    RenderOk(BlingTestOrderJson);
+  except
+    on E: Exception do
+    begin
+      LErr := TestOrderError(E);
+      if LErr = nil then
+        RenderException(E)
+      else
+        try
+          RenderException(LErr);
+        finally
+          LErr.Free;
+        end;
+    end;
   end;
 end;
 
