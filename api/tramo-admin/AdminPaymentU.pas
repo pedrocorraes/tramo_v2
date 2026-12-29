@@ -16,6 +16,7 @@ interface
 uses
   System.SysUtils,
   System.JSON,
+  Fwk.Database,
   AdminProviderU;
 
 { Assinatura x-signature do Mercado Pago: "ts=...,v1=..." sobre "id:<data.id>;request-id:<x-request-id>;ts:<ts>;". }
@@ -23,6 +24,11 @@ function VerifyMpSignature(const ASecret, ASignatureHeader, ARequestId, ADataId:
 
 { Aplica um pagamento como o provedor o enxerga agora. Idempotente. Devolve o resultado (result e detalhes). Quem chama libera. }
 function ProcessPayment(const APay: TGatewayPayment; const ANow: TDateTime): TJSONObject;
+
+{ Cobranca de valor zero (o cupom cobriu o preco inteiro), de qualquer tipo: fica quitada na hora, sem provedor e sem nota
+  fiscal, e o periodo comeca (ou se estende) como num pagamento. A proxima cobranca e a do vencimento seguinte. Na mesma
+  transacao que criou a cobranca. }
+procedure SettleFreeInvoice(const ATx: IFwkTransaction; const AInvoiceId: Int64; const ANow: TDateTime);
 
 { Aviso do Mercado Pago: confere a assinatura, grava em provider_events, consulta o pagamento e aplica.
   Levanta EAdminHttp: 503 (sem segredo configurado), 401 (assinatura), 502 (provedor fora do ar: o MP repete o aviso). }
@@ -46,7 +52,6 @@ implementation
 uses
   System.DateUtils,
   System.Generics.Collections,
-  Fwk.Database,
   AdminBillingU,
   AdminCalcU,
   AdminClockU,
@@ -157,13 +162,15 @@ var
   LRow: TFwkRow;
   LFee, LInterest: Int64;
   LAmountOk: Boolean;
-  LEvent, LTrialText, LOwner: string;
+  LEvent, LTrialText, LOwner, LMethod: string;
   LInstallments: Integer;
   LPrevPaid, LPaid: Int64;
   LNewVersion: Int64;
-  LHasTrial, LRestart: Boolean;
+  LHasTrial, LRestart, LFree: Boolean;
 begin
   LRestart := False;
+  { sem pagamento do provedor: so a cobranca de valor zero chega aqui assim (SettleFreeInvoice) }
+  LFree := (APay.Id = '') and (AInv.PrincipalCents = 0);
   LToday := UtcToBrtDate(ANow);
   { o mesmo pagamento em outra fatura: nunca }
   if StrToInt64Def(QueryScalar('SELECT CAST(count(*) AS text) FROM invoices WHERE mp_payment_id = :p AND id <> CAST(:i AS bigint)',
@@ -201,11 +208,11 @@ begin
     Exit;
   end;
 
-  { valor: tem que ser o de um link gerado para esta fatura (ou o da cobranca automatica do cartao) }
+  { valor: tem que ser o de um link gerado para esta fatura }
   LFee := 0;
   LInterest := 0;
-  LAmountOk := False;
-  if GDb.QueryOne('SELECT fee_cents, interest_cents FROM invoice_checkouts WHERE invoice_id = CAST(:i AS bigint) ' +
+  LAmountOk := LFree;
+  if (not LFree) and GDb.QueryOne('SELECT fee_cents, interest_cents FROM invoice_checkouts WHERE invoice_id = CAST(:i AS bigint) ' +
     'AND amount_cents = CAST(:a AS bigint) ORDER BY id DESC LIMIT 1', [PNum('i', AInv.Id), PNum('a', APay.AmountCents)], LRow, ATx) then
     try
       LAmountOk := True;
@@ -214,9 +221,6 @@ begin
     finally
       LRow.Free;
     end;
-  { cartao automatico: o provedor cobra o valor da fatura, e quando passa numa nova tentativa nao ha multa nem juros }
-  if (not LAmountOk) and (AInv.ChargeMode = 'auto') and (APay.AmountCents = AInv.PrincipalCents) then
-    LAmountOk := True;
   if not LAmountOk then
   begin
     RaiseBillingException('amount_mismatch', 'amt:' + APay.Id, AInv.CustomerId, AInv.SubscriptionId, AInv.Id, APay.Id,
@@ -229,6 +233,12 @@ begin
   LInstallments := APay.Installments;
   if LInstallments < 1 then
     LInstallments := AInv.Installments;
+  { a renovacao pode ter dois links (Pix e cartao): vale a forma com que foi paga }
+  LMethod := AInv.Method;
+  if (AInv.Kind <> 'first') and ((APay.Method = 'card') or (APay.Method = 'pix') or (APay.Method = 'boleto')) then
+    LMethod := APay.Method;
+  if (AInv.Kind <> 'first') and ((LMethod <> 'card') or (ASub.Cycle <> 'annual')) then
+    LInstallments := 1;
 
   if AInv.Kind = 'first' then
   begin
@@ -262,10 +272,10 @@ begin
   LPaid := APay.AmountCents + APay.FinancingCents;
   GDb.Execute('UPDATE invoices SET status = ''paid'', paid_cents = CAST(:a AS bigint), financing_cents = CAST(:fin AS bigint), ' +
     'paid_at = CAST(:n AS timestamptz), ' +
-    'mp_payment_id = :p, fee_cents = CAST(:f AS bigint), interest_cents = CAST(:it AS bigint), installments = CAST(:ins AS integer), ' +
+    'mp_payment_id = NULLIF(:p, ''''), fee_cents = CAST(:f AS bigint), interest_cents = CAST(:it AS bigint), installments = CAST(:ins AS integer), payment_method = :m, ' +
     'period_start = CAST(:ps AS date), period_end = CAST(:pe AS date) WHERE id = CAST(:i AS bigint)',
     [PNum('a', LPaid), PNum('fin', APay.FinancingCents), PTxt('n', IsoUtcMs(ANow)), PTxt('p', APay.Id), PNum('f', LFee),
-     PNum('it', LInterest), PNum('ins', LInstallments), PTxt('ps', FormatIsoDate(LStart)), PTxt('pe', FormatIsoDate(LEnd)),
+     PNum('it', LInterest), PNum('ins', LInstallments), PTxt('m', LMethod), PTxt('ps', FormatIsoDate(LStart)), PTxt('pe', FormatIsoDate(LEnd)),
      PNum('i', AInv.Id)], ATx);
 
   if AInv.Kind = 'first' then
@@ -298,6 +308,10 @@ begin
       'cancel_reason = CASE WHEN status = ''canceled'' THEN ''reactivated'' ELSE cancel_reason END WHERE id = CAST(:s AS bigint)',
       [PTxt('ps', FormatIsoDate(LStart)), PTxt('pe', FormatIsoDate(LEnd)), PNum('pr', AInv.PrincipalCents + AInv.DiscountCents), PNum('v', LNewVersion),
        PNum('s', ASub.Id)], ATx);
+    { a assinatura passa a mostrar a forma desta renovacao, que vem sugerida na proxima }
+    if AInv.Kind = 'renewal' then
+      GDb.Execute('UPDATE subscriptions SET payment_method = :m, installments = CAST(:ins AS integer), charge_mode = ''link'' ' +
+        'WHERE id = CAST(:s AS bigint)', [PTxt('m', LMethod), PNum('ins', LInstallments), PNum('s', ASub.Id)], ATx);
     if LNewVersion <> ASub.PlanVersionId then
       GDb.Execute('UPDATE scheduled_changes SET status = ''applied'', applied_at = CAST(:n AS timestamptz), ' +
         'applied_invoice_id = CAST(:i AS bigint) WHERE subscription_id = CAST(:s AS bigint) AND status IN (''scheduled'', ''held'') ' +
@@ -309,6 +323,20 @@ begin
         [PTxt('d', FormatIsoDate(LStart)), PNum('s', ASub.Id)], ATx);
   end;
 
+  LOwner := CustomerOwnerEmail(ATx, AInv.CustomerId);
+  if LFree then
+  begin
+    { nada foi pago: sem nota fiscal e sem "pagamento confirmado" }
+    QueueEmail(ATx, 'free_period', AInv.CustomerId, LOwner,
+      '{"invoice_id":' + JsonQuote(AInv.PublicId) + ',"kind":' + JsonQuote(AInv.Kind) + ',"valid_until":' +
+      JsonQuote(FormatIsoDate(LEnd)) + CouponEmailFields(ATx, AInv.Id) + '}', 'free:' + IntToStr(AInv.Id), ANow);
+    AddSubscriptionEvent(ATx, ASub.Id, 'free_period', '{"invoice":' + JsonQuote(AInv.PublicId) + ',"discount_cents":' +
+      IntToStr(AInv.DiscountCents) + ',"event":' + JsonQuote(LEvent) + '}', ANow);
+    QueueLicenseEvent(ATx, ASub.Id, LEvent, ANow);
+    AResult := 'applied';
+    Exit;
+  end;
+
   { nota fiscal: uma por pagamento confirmado, pelo valor PAGO; a falha ao emitir nao desfaz a venda }
   GDb.Execute('INSERT INTO tax_invoices (invoice_id, customer_id, reference, amount_cents, competence, next_attempt_at, created_at) ' +
     'VALUES (CAST(:i AS bigint), CAST(:c AS bigint), :r, CAST(:a AS bigint), CAST(:d AS date), CAST(:n AS timestamptz), ' +
@@ -316,7 +344,6 @@ begin
     [PNum('i', AInv.Id), PNum('c', AInv.CustomerId), PTxt('r', AInv.PublicId), PNum('a', LPaid),
      PTxt('d', FormatIsoDate(LToday)), PTxt('n', IsoUtcMs(ANow)), PTxt('n2', IsoUtcMs(ANow))], ATx);
 
-  LOwner := CustomerOwnerEmail(ATx, AInv.CustomerId);
   QueueEmail(ATx, 'payment_confirmed', AInv.CustomerId, LOwner,
     '{"invoice_id":' + JsonQuote(AInv.PublicId) + ',"amount_cents":' + IntToStr(LPaid) + ',"kind":' +
     JsonQuote(AInv.Kind) + ',"valid_until":' + JsonQuote(FormatIsoDate(LEnd)) + '}', 'paid:' + IntToStr(AInv.Id), ANow);
@@ -324,6 +351,26 @@ begin
     ',"event":' + JsonQuote(LEvent)), ANow);
   QueueLicenseEvent(ATx, ASub.Id, LEvent, ANow);
   AResult := 'applied';
+end;
+
+procedure SettleFreeInvoice(const ATx: IFwkTransaction; const AInvoiceId: Int64; const ANow: TDateTime);
+var
+  LInv: TInvRow;
+  LSub: TSubRow;
+  LPay: TGatewayPayment;
+  LResult: string;
+begin
+  { assinatura primeiro, depois a fatura }
+  if not LoadInvoice(ATx, AInvoiceId, False, LInv) or not LoadSub(ATx, LInv.SubscriptionId, True, LSub) or
+    not LoadInvoice(ATx, AInvoiceId, True, LInv) then
+    raise Exception.Create('Cobranca de valor zero nao encontrada');
+  if (LInv.PrincipalCents <> 0) or (LInv.Status <> 'pending') then
+    raise Exception.Create('A cobranca nao e de valor zero em aberto');
+  LPay := Default(TGatewayPayment);
+  LPay.Installments := 1;
+  ApplyApproved(ATx, LSub, LInv, LPay, ANow, LResult);
+  if LResult <> 'applied' then
+    raise Exception.Create('Cobranca de valor zero nao aplicada: ' + LResult);
 end;
 
 function ProcessPayment(const APay: TGatewayPayment; const ANow: TDateTime): TJSONObject;
@@ -551,6 +598,9 @@ begin
   finally
     LRow.Free;
   end;
+  { periodo sem cobranca (cupom de 100%): nao ha o que devolver; o acesso vai ate o fim dele }
+  if LPaid = 0 then
+    Exit;
   if not ParseIsoDate(LPaidDay, LPaidDate) then
     LPaidDate := AToday;
   { primeira contratacao: a primeira fatura, sem renovacao paga e sem assinatura anterior que tenha sido paga }

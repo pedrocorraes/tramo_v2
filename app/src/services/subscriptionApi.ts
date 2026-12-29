@@ -34,6 +34,10 @@ export interface Catalog {
   current_plan: string | null;
   team: { active_users: number; storage_gb_used: number };
   plans: CatalogPlan[];
+  /** as formas de pagamento ligadas no painel administrativo */
+  payment_methods?: PaymentMethod[];
+  /** os nomes das funcoes como estao no painel administrativo */
+  features?: Array<{ key: string; label: string; description: string }>;
 }
 
 export interface OpenInvoice {
@@ -95,6 +99,31 @@ export interface CheckoutResult {
   checkout: Checkout;
 }
 
+/** Uma cobranca de renovacao, para a pagina de pagamento aberta pelo link do e-mail. */
+export interface PaymentPage {
+  id: string;
+  status: string;
+  /** false: ja paga ou cancelada, nao ha o que pagar */
+  open: boolean;
+  office: string;
+  plan: string;
+  cycle: Cycle;
+  due_date: string;
+  period_start: string | null;
+  period_end: string | null;
+  principal_cents: number;
+  discount_cents: number;
+  /** o valor de hoje, com multa e juros se estiver vencida */
+  amount_cents: number;
+  fee_cents: number;
+  interest_cents: number;
+  days_late: number;
+  payment_method: PaymentMethod;
+  payment_methods: PaymentMethod[];
+  /** so no plano anual */
+  installments: Installments | null;
+}
+
 export interface CouponPreview {
   code: string;
   price_cents: number;
@@ -137,12 +166,12 @@ export function clearGestaoSession(): void {
   }
 }
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, token?: string): Promise<Result<T>> {
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, token?: string, area = 'gestao'): Promise<Result<T>> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    const res = await fetch(`${ADMIN_API_URL}/gestao${path}`, {
+    const res = await fetch(`${ADMIN_API_URL}/${area}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -154,6 +183,15 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, tok
     return { status: 0, code: 'NETWORK', error: 'Sem conexão. Confira a internet e tente de novo.' };
   }
 }
+
+/** A pagina de pagamento da renovacao: sem login, a chave e o id da cobranca que veio no e-mail. */
+export const paymentPage = {
+  load: (id: string) => call<PaymentPage>('GET', `/${encodeURIComponent(id)}`, undefined, undefined, 'pagamento'),
+  pay: (id: string, method: PaymentMethod, installments: number) =>
+    call<CheckoutResult>('POST', `/${encodeURIComponent(id)}/pagar`, { payment_method: method, installments }, undefined, 'pagamento'),
+};
+
+export const paymentPageUrl = (invoiceId: string) => `/assinatura?pagar=${encodeURIComponent(invoiceId)}`;
 
 // O codigo vale uma vez: o React em modo estrito chama o efeito duas vezes, entao a troca e guardada por codigo.
 const exchanges = new Map<string, Promise<Result<GestaoSession>>>();
@@ -191,16 +229,20 @@ export const gestao = (token: string) => ({
     accept_terms: boolean;
     terms_version: string;
     coupon_code?: string;
-  }) => call<{ checkout: CheckoutResult }>('POST', '/contratar', body, token),
+    // checkout null: o cupom cobriu o valor inteiro, a assinatura ja esta ativa e nao ha o que pagar agora
+  }) => call<{ checkout: CheckoutResult | null; invoice: { period_end: string | null } }>('POST', '/contratar', body, token),
   pay: (invoiceId: string) => call<CheckoutResult>('POST', `/cobrancas/${invoiceId}/pagar`, {}, token),
   cancelPreview: () => call<CancelPreview>('GET', '/cancelamento', undefined, token),
   cancel: () => call<CancelPreview>('POST', '/cancelar', {}, token),
 });
 
-/** Pede o link de uso unico a API do Tramo e abre a tela da assinatura. Devolve a mensagem de erro, se houver. */
-export async function openSubscriptionScreen(): Promise<string | null> {
-  const r = await api.post<{ url: string }>('/api/v1/subscription/management-link', {});
-  if (!r.success || !r.data?.url) return r.error || 'Não foi possível abrir a assinatura agora.';
+/**
+ * Pede o link de uso unico a API do Tramo e abre a tela da assinatura. Devolve a falha, se houver. `document`: o CPF ou
+ * CNPJ do escritorio, quando a API disse que falta (OFFICE-DOCUMENT); ela confere e grava no cadastro.
+ */
+export async function openSubscriptionScreen(document?: string): Promise<{ code?: string; message: string } | null> {
+  const r = await api.post<{ url: string }>('/api/v1/subscription/management-link', document ? { document } : {});
+  if (!r.success || !r.data?.url) return { code: r.code, message: r.error || 'Não foi possível abrir a assinatura agora.' };
   window.location.assign(r.data.url);
   return null;
 }

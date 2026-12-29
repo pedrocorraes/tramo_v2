@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FlaskConical } from 'lucide-react';
-import { createTestSubscription, getInstallmentRules, listPlans, type FormaDePagamento, type Plan, type RegraDeParcelamento } from '../lib/api';
+import { createTestSubscription, getInstallmentRules, listPlans, listSettings, type FormaDePagamento, type Plan, type RegraDeParcelamento } from '../lib/api';
 import { reais } from '../lib/format';
 import { FORMA } from '../lib/cobranca';
 import { useAsync } from '../lib/useAsync';
@@ -35,13 +35,17 @@ function maximoDeParcelas(totalCents: number, regra: RegraDeParcelamento | null)
 function Formulario({ aoFechar }: { aoFechar: () => void }) {
   const navegar = useNavigate();
   const { data: base, error: erroPlanos } = useAsync(async (s) => {
-    const [lista, parcelamento] = await Promise.all([listPlans(s), getInstallmentRules(s)]);
-    return { planos: lista.filter((p) => p.kind === 'plan' && p.sellable), regra: parcelamento.current };
+    const [lista, parcelamento, regras] = await Promise.all([listPlans(s), getInstallmentRules(s), listSettings(s)]);
+    const formas = (Object.keys(FORMA) as FormaDePagamento[]).filter((f) => regras.find((c) => c.key === `pay_${f}`)?.value === true);
+    return { planos: lista.filter((p) => p.kind === 'plan' && p.sellable), regra: parcelamento.current, formas };
   }, 'planos-a-venda-e-parcelamento');
   const planos = base?.planos;
   const [codigo, setCodigo] = useState('');
   const [ciclo, setCiclo] = useState<'monthly' | 'annual'>('monthly');
-  const [forma, setForma] = useState<FormaDePagamento>('card');
+  const [escolhida, setForma] = useState<FormaDePagamento>('card');
+  // só as formas ligadas em Configurações → Condições de pagamento
+  const formas = base?.formas ?? [];
+  const forma = formas.includes(escolhida) ? escolhida : (formas[0] ?? 'card');
   const [parcelas, setParcelas] = useState(1);
   const [email, setEmail] = useState('');
   const [cupom, setCupom] = useState('');
@@ -109,7 +113,7 @@ function Formulario({ aoFechar }: { aoFechar: () => void }) {
         <label className="block">
           <span className="rotulo block">Forma de pagamento</span>
           <select value={forma} onChange={(e) => setForma(e.target.value as FormaDePagamento)} className="campo mt-2 w-full">
-            {(Object.keys(FORMA) as FormaDePagamento[]).map((f) => (
+            {formas.map((f) => (
               <option key={f} value={f}>
                 {FORMA[f]}
               </option>
@@ -135,7 +139,7 @@ function Formulario({ aoFechar }: { aoFechar: () => void }) {
             <>
               Não há regra de parcelamento, então o anual sai só à vista.{' '}
               <Link to="/configuracoes#parcelamento" onClick={aoFechar} className="text-tramo-300 underline-offset-4 hover:underline">
-                Cadastrar em Configurações → Parcelamento
+                Cadastrar em Configurações → Condições de pagamento
               </Link>
             </>
           ) : (

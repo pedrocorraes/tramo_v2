@@ -26,7 +26,7 @@ type
 
     [MVCPath('')]
     [MVCHTTPMethod([httpPOST])]
-    [MVCSwagSummary('Cupons', 'Cria um cupom. O c'#$00F3'digo, o desconto e a dura'#$00E7#$00E3'o n'#$00E3'o mudam depois. A cobran'#$00E7'a com cupom nunca fica abaixo de R$ 1,00.', 'createCoupon')]
+    [MVCSwagSummary('Cupons', 'Cria um cupom. O c'#$00F3'digo, o desconto e a dura'#$00E7#$00E3'o n'#$00E3'o mudam depois. Se o desconto zerar a cobran'#$00E7'a, ela nasce quitada, sem link de pagamento e sem nota; se sobrar menos de R$ 1,00, cobra R$ 1,00.', 'createCoupon')]
     [MVCSwagParam(plBody, 'body', 'O cupom', TCouponBody, ptNotDefined, True)]
     [MVCSwagResponses(201, 'O cupom criado')]
     [MVCSwagResponses(409, 'C'#$00F3'digo repetido (DUP-COUPON)', TAdminErrorResponse)]

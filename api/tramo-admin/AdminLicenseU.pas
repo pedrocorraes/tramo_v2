@@ -251,8 +251,7 @@ var
   LMeta: TList<TResMeta>;
   LRes: TResMeta;
   LSnap: TSnap;
-  LBase: TFwkRowSet;
-  LArr, LTexts: TJSONArray;
+  LArr: TJSONArray;
   LPlan, LPrices, LFeatures, LLimits: TJSONObject;
   LTrial: string;
 begin
@@ -321,21 +320,7 @@ begin
     Result.AddPair('plans', LArr);
     LArr := nil;
     { o nome e o "o que e" de cada funcao, como a tela de planos do Tramo mostra }
-    LTexts := TJSONArray.Create;
-    Result.AddPair('features', LTexts);
-    for LRes in LMeta do
-      if LRes.Kind = 'feature' then
-        LTexts.AddElement(TJSONObject.Create.AddPair('key', LRes.Key).AddPair('label', LRes.LabelText)
-          .AddPair('description', LRes.Description));
-    { e o das que estao em todos os planos }
-    LBase := GDb.Query('SELECT key, label, description FROM base_functions ORDER BY sort', [], ATx);
-    try
-      for LRow in LBase do
-        LTexts.AddElement(TJSONObject.Create.AddPair('key', VarText(LRow['key'])).AddPair('label', VarText(LRow['label']))
-          .AddPair('description', VarText(LRow['description'])));
-    finally
-      LBase.Free;
-    end;
+    Result.AddPair('features', FeatureTextsJson(ATx));
   finally
     LArr.Free;
     LMeta.Free;

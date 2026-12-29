@@ -473,7 +473,7 @@ scenario('catalogo e contratacao', async () => {
   r = await off.m('POST', '/contratar', body({ terms_version: 'termos-2026-12' }));
   const c1 = ok(r) ? r.json.data : null;
   check('contratar o Pro mensal no cartao: 201, assinatura pending, 1a fatura de R$ 100,00, cobranca automatica', r.status === 201 && c1 && c1.subscription.status === 'pending' &&
-    c1.subscription.plan === PLAN.pro && c1.subscription.charge_mode === 'auto' && c1.subscription.price_cents === 10000 && c1.invoice.kind === 'first' && c1.invoice.status === 'pending' && c1.invoice.principal_cents === 10000, r.json);
+    c1.subscription.plan === PLAN.pro && c1.subscription.charge_mode === 'link' && c1.subscription.price_cents === 10000 && c1.invoice.kind === 'first' && c1.invoice.status === 'pending' && c1.invoice.principal_cents === 10000, r.json);
   check('...com link de pagamento do valor exato, sem multa nem juros', !!c1 && c1.checkout.amount_cents === 10000 && c1.checkout.fee_cents === 0 && c1.checkout.interest_cents === 0 && c1.checkout.days_late === 0 && typeof c1.checkout.checkout.url === 'string' && c1.checkout.checkout.url.length > 8, c1 && c1.checkout);
   check('aceite dos Termos registrado: versao, quem, IP e navegador', qn(`SELECT count(*) FROM contract_acceptances a JOIN customers c ON c.id = a.customer_id WHERE c.office_id = '${off.office}' AND a.terms_version = 'termos-2026-12' AND a.accepted_by = 'socio@exemplo.test' AND a.ip <> '' AND a.user_agent <> ''`) === 1);
   check('assinatura pendente nao gera licenca (o Tramo nada recebe)', eventsOf(off.office).length === 0 && qn(`SELECT count(*) FROM license_outbox WHERE office_id = '${off.office}'`) === 0);
@@ -621,7 +621,7 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
 
 scenario('modelos de e-mail: o que sai ao cliente vem do modelo, editavel e validado', async () => {
   let r = await call('GET', '/email-templates');
-  const kinds = ['payment_confirmed', 'payment_failed', 'cancel_confirmed', 'refund_done', 'plan_change_notice', 'plan_change_reminder', 'renewal_auto_notice', 'renewal_invoice', 'due_reminder', 'overdue_notice', 'rescission_notice'];
+  const kinds = ['payment_confirmed', 'payment_failed', 'cancel_confirmed', 'refund_done', 'plan_change_notice', 'plan_change_reminder', 'renewal_invoice', 'due_reminder', 'overdue_notice', 'rescission_notice', 'free_period'];
   check('um modelo para cada um dos 11 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.filter((m) => m.kind !== 'backup_failed').length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
   const emUso = qn(`SELECT count(DISTINCT kind) FROM email_outbox`);
   check('nenhum tipo na fila fica sem modelo', qn(`SELECT count(*) FROM email_outbox o WHERE NOT EXISTS (SELECT 1 FROM email_templates t WHERE t.kind = o.kind)`) === 0, emUso);
@@ -927,8 +927,17 @@ scenario('teste gratis, anual (parcelado e no Pix)', async () => {
   check('anual no Pix pago: 12 meses', subRow(off4.office)[5] === addMonthsYmd(today(), 12));
   // boleto
   const off5 = await newOffice({ users: 1 });
+  r = await off5.m('GET', '/catalogo');
+  check('o catalogo diz as formas ligadas no painel (boleto vem desligado) e o nome das funcoes', ok(r) && r.json.data.payment_methods.join() === 'card,pix' && r.json.data.features.some((f) => f.key === 'time_tracking' && f.label), r.json && r.json.data && { m: r.json.data.payment_methods, f: (r.json.data.features || []).length });
+  r = await contract(off5, { plan: PLAN.pro, cycle: 'monthly', method: 'boleto' });
+  check('boleto desligado: 422 METHOD-UNAVAILABLE', r.status === 422 && r.json.code === 'METHOD-UNAVAILABLE', r.json);
+  r = await call('PATCH', '/settings', { pay_card: false, pay_pix: false });
+  check('desligar todas as formas: 422, e nada muda', r.status === 422 && r.json.code === 'VAL-CONFIG' && (await off5.m('GET', '/catalogo')).json.data.payment_methods.join() === 'card,pix', r.json);
+  r = await call('PATCH', '/settings', { pay_boleto: true });
+  check('ligar o boleto no painel: aparece no catalogo na hora', ok(r) && (await off5.m('GET', '/catalogo')).json.data.payment_methods.join() === 'card,pix,boleto', r.json);
   r = await contract(off5, { plan: PLAN.pro, cycle: 'monthly', method: 'boleto' });
   check('boleto mensal: link com linha digitavel', ok(r) && r.json.data.checkout.checkout.boleto_line.length > 10, r.json);
+  await call('PATCH', '/settings', { pay_boleto: null });
   // link nao expira antes do prazo, e depois do prazo a contratacao que ninguem pagou sai sozinha
   const off6 = await newOffice({ users: 1 });
   r = await contract(off6, { plan: PLAN.pro, method: 'pix' });
@@ -956,7 +965,7 @@ scenario('renovacao no prazo e atraso com multa e juros', async () => {
   await tick(atDay(addDaysYmd(end1, -9)));
   let inv = invRows(off.office);
   check('a 9 dias do vencimento (cobranca 10 dias antes): fatura de renovacao do proximo mes', inv.length === 2 && inv[1].kind === 'renewal' && inv[1].status === 'pending' && inv[1].due === end1 && inv[1].ps === end1 && inv[1].pe === end2 && inv[1].principal === 10000, inv);
-  check('...com link de pagamento e e-mail para o Socio', qn(`SELECT count(*) FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id WHERE i.public_id = '${inv[1].id}'`) === 1 && emailsOf(off.office, 'renewal_invoice').length === 1);
+  check('...com e-mail para o Socio e sem link do Mercado Pago ate ele escolher a forma', qn(`SELECT count(*) FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id WHERE i.public_id = '${inv[1].id}'`) === 0 && emailsOf(off.office, 'renewal_invoice').length === 1);
   await tick(atDay(addDaysYmd(end1, -8)));
   check('rodar de novo no dia seguinte: nao duplica fatura nem link nem e-mail', invRows(off.office).length === 2 && emailsOf(off.office, 'renewal_invoice').length === 1);
   r = await off.m('GET', '/assinatura');
@@ -974,6 +983,8 @@ scenario('renovacao no prazo e atraso com multa e juros', async () => {
   await tick(atDay(addDaysYmd(end2, -9)));
   inv = invRows(off.office);
   check('proxima renovacao gerada (vence em ' + end2 + ')', inv.length === 3 && inv[2].due === end2 && inv[2].pe === end3, inv);
+  r = await off.m('POST', `/cobrancas/${inv[2].id}/pagar`);
+  check('o link pedido antes do vencimento sai pelo principal', ok(r) && r.json.data.amount_cents === 10000, r.json);
   await tick(atDay(end2));
   check('no dia do vencimento: ainda ativa, com lembrete de vencimento', subRow(off.office)[1] === 'active' && emailsOf(off.office, 'due_reminder').length === 1, [subRow(off.office)[1], emailsOf(off.office, 'due_reminder').length]);
   await tick(atDay(addDaysYmd(end2, 1)));
@@ -1013,6 +1024,70 @@ scenario('renovacao no prazo e atraso com multa e juros', async () => {
   inv = invRows(off.office);
   check('pago o valor do dia: a fatura guarda a multa e os juros, o principal segue 10000', ok(r) && r.json.data.notice.result === 'applied' && inv[3].paid === total && inv[3].fee === sim2.json.data.fee_cents && inv[3].interest === sim2.json.data.interest_cents && inv[3].principal === 10000, inv[3]);
   check('a nota fiscal sai pelo valor PAGO (principal, multa e juros de atraso)', qn(`SELECT amount_cents FROM tax_invoices WHERE reference = '${i4.id}'`) === total && total > 10000);
+});
+
+scenario('renovacao de quem contratou no cartao: o cliente escolhe a forma na pagina de pagamento', async () => {
+  const PG = V1 + '/pagamento/';
+  const page = (id) => raw('GET', PG + id);
+  const choose = (id, body) => raw('POST', PG + id + '/pagar', { body });
+  const links = (id) => psql(`SELECT k.payment_method, k.installments, k.preference_id FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id WHERE i.public_id = '${id}' ORDER BY k.id`).out.split('\n').filter(Boolean);
+  const off = await newOffice({ users: 1 });
+  let r = await contract(off, { plan: PLAN.pro, method: 'card' });
+  const first = r.json.data.invoice.id;
+  check('a primeira cobranca nao tem pagina de pagamento: 404', failedWith(await page(first), 404, 'INVOICE-NOT-FOUND') && failedWith(await choose(first, { payment_method: 'pix' }), 404, 'INVOICE-NOT-FOUND'));
+  await pay(first);
+  const td = today(), end1 = addMonthsYmd(td, 1), end2 = addMonthsYmd(td, 2);
+  await tick(atDay(addDaysYmd(end1, -9)));
+  await tick();
+  const ren = invRows(off.office)[1];
+  check('a renovacao nasce em aberto, por link, sem nada no Mercado Pago', ren.kind === 'renewal' && ren.status === 'pending' && links(ren.id).length === 0 && psql(`SELECT 1 FROM invoices WHERE public_id = '${ren.id}' AND charge_mode = 'link'`).out === '1', ren);
+  const html = (kind) => psql(`SELECT m.html FROM email_outbox m JOIN customers c ON c.id = m.customer_id WHERE c.office_id = '${off.office}' AND m.kind = '${kind}' ORDER BY m.id DESC LIMIT 1`).out;
+  check('o e-mail leva a pagina de pagamento desta cobranca, com o botao "Escolher como pagar"', html('renewal_invoice').includes('?pagar=' + ren.id) && html('renewal_invoice').includes('Escolher como pagar') && !html('renewal_invoice').includes('{{'), html('renewal_invoice').slice(0, 300));
+  check('o aviso de cobranca automatica no cartao nao sai mais', emailsOf(off.office, 'renewal_auto_notice').length === 0);
+  r = await page(ren.id);
+  const p = ok(r) ? r.json.data : {};
+  check('a pagina abre sem login: valor, plano, vencimento e so as formas ligadas (cartao e Pix)', ok(r) && p.open === true && p.amount_cents === 10000 && p.due_date === end1 && p.payment_methods.join() === 'card,pix' && p.installments === null && !!p.plan && !!p.office, r.json);
+  check('...e nao mostra documento, e-mail nem dados de pagamento', !/document|email|mp_payment|customer/i.test(JSON.stringify(p)), p);
+  check('id que nao existe e id invalido: 404', failedWith(await page('00000000-0000-4000-8000-000000000000'), 404, 'INVOICE-NOT-FOUND') && failedWith(await page('abc'), 404, 'INVOICE-NOT-FOUND'));
+  check('sem escolher, ou com forma desconhecida: 422 VAL-PAYMENT', failedWith(await choose(ren.id, {}), 422, 'VAL-PAYMENT') && failedWith(await choose(ren.id, { payment_method: 'cheque' }), 422, 'VAL-PAYMENT'));
+  check('forma desligada no painel (boleto): 422 METHOD-UNAVAILABLE', failedWith(await choose(ren.id, { payment_method: 'boleto' }), 422, 'METHOD-UNAVAILABLE'));
+  check('parcelar o mensal: 422 INSTALLMENTS-INVALID', failedWith(await choose(ren.id, { payment_method: 'card', installments: 2 }), 422, 'INSTALLMENTS-INVALID'));
+  check('as recusas nao criam link', links(ren.id).length === 0);
+  const px = await choose(ren.id, { payment_method: 'pix' });
+  check('escolheu Pix: agora sim o link, de 100,00', ok(px) && px.json.data.amount_cents === 10000 && !!px.json.data.checkout.pix_code && links(ren.id).length === 1, px.json);
+  const px2 = await choose(ren.id, { payment_method: 'pix' });
+  check('Pix de novo: o mesmo link', ok(px2) && px2.json.data.checkout.preference_id === px.json.data.checkout.preference_id && links(ren.id).length === 1);
+  const cd = await choose(ren.id, { payment_method: 'card' });
+  check('mudou para cartao: outro link', ok(cd) && cd.json.data.checkout.preference_id !== px.json.data.checkout.preference_id && !cd.json.data.checkout.pix_code && links(ren.id).length === 2, cd.json);
+  r = await call('POST', '/sim/mercadopago/pay', { invoice_id: ren.id, method: 'pix' });
+  check('pagou pelo Pix que tinha aberto antes: aplicado, e a cobranca e a assinatura ficam com Pix', ok(r) && r.json.data.notice.result === 'applied' && psql(`SELECT i.payment_method || ',' || s.payment_method || ',' || s.status || ',' || s.period_end FROM invoices i JOIN subscriptions s ON s.id = i.subscription_id WHERE i.public_id = '${ren.id}'`).out === `pix,pix,active,${end2}`, [r.json, subRow(off.office)]);
+  r = await page(ren.id);
+  check('paga: a pagina diz que nao ha o que pagar', ok(r) && r.json.data.open === false && r.json.data.status === 'paid' && r.json.data.payment_methods.length === 0, r.json);
+  check('...e nao gera outro link: 409 INVOICE-CLOSED', failedWith(await choose(ren.id, { payment_method: 'card' }), 409, 'INVOICE-CLOSED') && links(ren.id).length === 2);
+  // vencida: o mesmo endereco, com o valor do dia; os e-mails de atraso levam ate ele
+  await tick(atDay(addDaysYmd(end2, -9)));
+  const r2 = invRows(off.office)[2];
+  await tick(atDay(end2));
+  await tick(atDay(addDaysYmd(end2, 5)));
+  await tick();
+  r = await page(r2.id);
+  check('vencida ha 5 dias: a pagina mostra a multa e os juros do dia', ok(r) && r.json.data.days_late === 5 && r.json.data.fee_cents === 200 && r.json.data.amount_cents === 10000 + 200 + r.json.data.interest_cents, r.json);
+  check('os e-mails de vencimento e de atraso levam a mesma pagina', ['due_reminder', 'overdue_notice'].every((k) => html(k).includes('?pagar=' + r2.id) && !html(k).includes('{{')));
+  const lt = await choose(r2.id, { payment_method: 'card' });
+  check('...e o link sai por esse valor', ok(lt) && lt.json.data.amount_cents === r.json.data.amount_cents, lt.json);
+  // anual: escolhe tambem as parcelas
+  await call('PUT', '/sim/clock', { at: null });
+  const an = await newOffice({ users: 1 });
+  r = await contract(an, { plan: PLAN.pro, cycle: 'annual', method: 'card' });
+  await pay(r.json.data.invoice.id);
+  await tick(atDay(addDaysYmd(addMonthsYmd(td, 12), -9)));
+  const ra = invRows(an.office)[1];
+  r = await page(ra.id);
+  const max = ok(r) && r.json.data.installments ? r.json.data.installments.max : 0;
+  check('anual: a pagina oferece as parcelas do cartao pela regra do painel', max > 1, r.json);
+  check('parcelas acima do maximo ou no Pix: 422', failedWith(await choose(ra.id, { payment_method: 'pix', installments: 2 }), 422, 'INSTALLMENTS-INVALID') && (max >= 12 || failedWith(await choose(ra.id, { payment_method: 'card', installments: max + 1 }), 422, 'INSTALLMENTS-INVALID')));
+  r = await choose(ra.id, { payment_method: 'card', installments: 2 });
+  check('cartao em 2x: o link guarda as parcelas', ok(r) && links(ra.id).length === 1 && links(ra.id)[0].startsWith('card|2|'), [r.json, links(ra.id)]);
 });
 
 scenario('atraso longo: aviso de rescisao, suspensao, encerramento e volta ao pagar', async () => {

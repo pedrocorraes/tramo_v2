@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CancelPreview, Subscription } from '../../services/subscriptionApi.ts';
+import type { CancelPreview, OpenInvoice, Subscription } from '../../services/subscriptionApi.ts';
 import { CYCLE_LABELS, METHOD_LABELS, SUBSCRIPTION_STATUS, day, money } from '../../utils/subscriptionFormat.ts';
 
 // A assinatura atual: plano, situacao, cobranca em aberto e cancelamento (a previa vem da API antes de confirmar).
@@ -8,7 +8,7 @@ interface Props {
   subscription: Subscription;
   preview: CancelPreview | null;
   busy: boolean;
-  onPay: (invoiceId: string) => void;
+  onPay: (invoice: OpenInvoice) => void;
   onAskCancel: () => void;
   onDismissCancel: () => void;
   onConfirmCancel: () => void;
@@ -33,8 +33,6 @@ const Item: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
 const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, onPay, onAskCancel, onDismissCancel, onConfirmCancel }) => {
   const status = SUBSCRIPTION_STATUS[s.status] ?? { text: s.status, className: 'bg-gray-100 text-gray-600' };
   const open = s.open_invoice;
-  // no cartao a vista as renovacoes sao cobradas sozinhas: so a primeira tem botao de pagar
-  const payable = open && (s.charge_mode !== 'auto' || open.kind === 'first');
 
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-5 space-y-4" aria-label="Assinatura atual">
@@ -66,13 +64,9 @@ const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, 
             {day(open.due_date)}: <strong>{money(open.principal_cents)}</strong>
             {open.status === 'overdue' ? ' (mais multa e juros do dia)' : ''}
           </p>
-          {payable ? (
-            <button type="button" disabled={busy} onClick={() => onPay(open.id)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-              Pagar
-            </button>
-          ) : (
-            <span className="text-xs text-amber-800">Será cobrada no cartão automaticamente.</span>
-          )}
+          <button type="button" disabled={busy} onClick={() => onPay(open)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            {open.kind === 'first' ? 'Pagar' : 'Escolher como pagar'}
+          </button>
         </div>
       )}
 

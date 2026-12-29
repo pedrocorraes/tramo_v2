@@ -25,7 +25,7 @@ const mensagem = (e: unknown, padrao: string) => {
 };
 
 const ABAS = [
-  { id: 'parcelamento', nome: 'Parcelamento', texto: 'Quantas vezes o anual pode ser dividido no cartão. O número oferecido é o menor entre o máximo e o total dividido pela parcela mínima. Uma regra nova não muda quem já contratou.' },
+  { id: 'parcelamento', nome: 'Condições de pagamento', texto: 'Como o cliente pode pagar. Parcelamento: quantas vezes o anual pode ser dividido no cartão. O número oferecido é o menor entre o máximo e o total dividido pela parcela mínima. Uma regra nova não muda quem já contratou.' },
   { id: 'regras', nome: 'Regras de cobrança', texto: 'Multa, juros, prazos e avisos. Grave uma de cada vez; o valor entra em vigor na hora.' },
   { id: 'empresa', nome: 'Dados da empresa', texto: 'Quem cobra: aparece nos e-mails e nos documentos enviados ao cliente.' },
 ];
@@ -82,6 +82,49 @@ function faixa(c: Configuracao): string {
 }
 
 const sufixo = (c: Configuracao) => (c.unit === 'bps' ? '%' : c.unit === 'centavos' ? 'R$' : c.unit === 'dias' || c.unit === 'horas' ? c.unit : '');
+
+/** pay_card, pay_pix, pay_boleto: ficam em Condições de pagamento, não na lista de regras. */
+const ehForma = (c: Configuracao) => c.key.startsWith('pay_');
+
+/** As formas de pagamento oferecidas a quem contrata. A API não deixa desligar a última. */
+function FormasDePagamento({ formas, aoMudar }: { formas: Configuracao[]; aoMudar: (lista: Configuracao[]) => void }) {
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function mudar(c: Configuracao, ligada: boolean) {
+    setEnviando(true);
+    setErro(null);
+    try {
+      aoMudar(await patchSettings({ [c.key]: ligada }));
+    } catch (e) {
+      setErro(mensagem(e, 'Não consegui gravar.'));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="formas" className="cartao p-6">
+      <h2 id="formas" className="text-lg text-paper-50">Formas de pagamento</h2>
+      <p className="mt-1 text-sm text-paper-300">O que o cliente pode escolher ao contratar e a cada renovação.</p>
+      <ul className="mt-4 grid gap-4 md:grid-cols-3">
+        {formas.map((c) => (
+          <li key={c.key}>
+            <Interruptor marcado={c.value as boolean} aoMudar={(v) => void mudar(c, v)} desligado={enviando}>
+              {c.label}
+            </Interruptor>
+            <p className="mt-1 text-[13px] text-paper-500">{c.description}</p>
+          </li>
+        ))}
+      </ul>
+      {erro && (
+        <p role="alert" className="mt-3 text-sm text-bad">
+          {erro}
+        </p>
+      )}
+    </section>
+  );
+}
 
 function LinhaDeConfiguracao({ c, aoMudar }: { c: Configuracao; aoMudar: (lista: Configuracao[]) => void }) {
   const [texto, setTexto] = useState(paraTexto(c, c.value));
@@ -204,11 +247,14 @@ export default function Settings() {
       ) : (
         <div className="mt-3">
           <Aba ativa={aba === 'parcelamento'}>
-            <ParcelamentoBloco p={p} aoMudar={setParcelamento} />
+            <div className="space-y-3">
+              <FormasDePagamento formas={cs.filter(ehForma)} aoMudar={setConfiguracoes} />
+              <ParcelamentoBloco p={p} aoMudar={setParcelamento} />
+            </div>
           </Aba>
           <Aba ativa={aba === 'regras'}>
             <ul className="grid gap-3 lg:grid-cols-2">
-              {cs.map((c) => (
+              {cs.filter((c) => !ehForma(c)).map((c) => (
                 <LinhaDeConfiguracao key={`${c.key}:${JSON.stringify(c.value)}`} c={c} aoMudar={setConfiguracoes} />
               ))}
             </ul>

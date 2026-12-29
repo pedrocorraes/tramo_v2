@@ -70,6 +70,10 @@ function LoadPlan(const ATx: IFwkTransaction; const ACode: string; const ALock: 
 { Todos os recursos, na ordem da lista. Quem chama libera. }
 function LoadMeta(const ATx: IFwkTransaction): TList<TResMeta>;
 
+{ O nome e o "o que e" de cada funcao, como as telas de planos mostram: as dos planos e as que estao em todos ([key, label,
+  description]). Quem chama libera (ou entrega a um pai). }
+function FeatureTextsJson(const ATx: IFwkTransaction): TJSONArray;
+
 { Retrato da versao do plano com a situacao ('draft' | 'published'); nil se nao houver. Quem chama libera. }
 function LoadSnapByStatus(const ATx: IFwkTransaction; const APlanId: Int64; const AStatus: string): TSnap;
 function LoadSnapById(const ATx: IFwkTransaction; const AVersionId: Int64): TSnap;
@@ -167,6 +171,28 @@ begin
     end;
   finally
     LRows.Free;
+  end;
+end;
+
+function FeatureTextsJson(const ATx: IFwkTransaction): TJSONArray;
+var
+  LRows: TFwkRowSet;
+  LRow: TFwkRow;
+begin
+  Result := TJSONArray.Create;
+  try
+    LRows := GDb.Query('SELECT key, label, description FROM (SELECT 1 AS g, sort, key, label, description FROM resources ' +
+      'WHERE kind = ''feature'' UNION ALL SELECT 2, sort, key, label, description FROM base_functions) t ORDER BY g, sort, key', nil, ATx);
+    try
+      for LRow in LRows do
+        Result.AddElement(TJSONObject.Create.AddPair('key', VarText(LRow['key'])).AddPair('label', VarText(LRow['label']))
+          .AddPair('description', VarText(LRow['description'])));
+    finally
+      LRows.Free;
+    end;
+  except
+    Result.Free;
+    raise;
   end;
 end;
 

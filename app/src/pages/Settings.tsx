@@ -1,6 +1,6 @@
 import LoadErrorBanner from '../components/ui/LoadErrorBanner.tsx';
 import React, { useState, useEffect, useRef } from 'react';
-import { Building, Save, Upload, Loader, CreditCard, Palette, Check, Pipette, Crown, Lock, Copy, Users, Sparkles } from 'lucide-react';
+import { Building, Save, Upload, Loader, CreditCard, Palette, Check, Pipette, Crown, Lock, Users, Sparkles } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { teamService } from '../services/teamService';
 import { usePlan } from '../contexts/PlanContext.tsx';
@@ -14,6 +14,8 @@ import { useAuth } from '../contexts/AuthContext';
 import Notification, { NotificationType } from '../components/ui/Notification';
 import { useTheme } from '../contexts/ThemeContext';
 import LogoCropperModal from '../components/ui/LogoCropperModal.tsx';
+import { formatLimit } from '../config/plans.ts';
+import { isValidCpfCnpj, maskCpfCnpj } from '../utils/documentMask.ts';
 import SubscribeButton from '../components/plans/SubscribeButton.tsx';
 
 // Cor padrão original do sistema
@@ -49,17 +51,6 @@ const Settings: React.FC = () => {
   const { has: planHas, info: planInfo, planLabel, isLoading: planLoading } = usePlan();
   const whiteLabelEnabled = planHas('white_label');
   const navigate = useNavigate();
-  // Item 276.6 (E-7a): aba Assinatura — plano, situação, usuários (N de M), armazenamento a definir e o identificador
-  // do escritório (contrato §7, v1 manual). Sem cobrança nem troca de plano (vêm com a plataforma de licenças).
-  const copyOfficeId = async () => {
-    if (!user?.office_id) return;
-    try {
-      await navigator.clipboard.writeText(user.office_id);
-      setNotification({ type: 'success', message: 'Identificador do escritório copiado.' });
-    } catch {
-      setNotification({ type: 'error', message: 'Não foi possível copiar. Selecione o identificador e copie à mão.' });
-    }
-  };
   // Item 277: teste grátis com os dias que faltam, carência com a data e somente leitura com o motivo (nada é apagado)
   const subscriptionStatus = (): { text: string; className: string } => {
     if (!planInfo) return { text: '—', className: 'text-gray-500' };
@@ -115,6 +106,10 @@ const Settings: React.FC = () => {
 
   const [officeName, setOfficeName] = useState('');
   const [officeCnpj, setOfficeCnpj] = useState('');
+  // o documento como veio do cadastro: um antigo, incompleto, não impede de salvar os outros campos
+  const savedCnpjRef = useRef('');
+  const cnpjInvalid = officeCnpj !== '' && officeCnpj !== savedCnpjRef.current && !isValidCpfCnpj(officeCnpj);
+  const [showCnpjError, setShowCnpjError] = useState(false);
   const [officeAddress, setOfficeAddress] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   // Item 271.27 (#51): a logo nova só vai para o banco no "Salvar Dados" — avisa enquanto não salvar
@@ -153,7 +148,8 @@ const Settings: React.FC = () => {
 
       if (office) {
         setOfficeName(office.name || '');
-        setOfficeCnpj(office.cnpj || '');
+        savedCnpjRef.current = maskCpfCnpj(office.cnpj || '');
+        setOfficeCnpj(savedCnpjRef.current);
         setOfficeAddress(office.address || '');
         setLogoUrl(office.logo_url || null);
         savedLogoRef.current = office.logo_url || null;
@@ -231,6 +227,11 @@ const Settings: React.FC = () => {
   // --- SALVAR DADOS DA EMPRESA (SALVA EM OFFICES) ---
   const handleSave = async () => {
     if (!officeLoaded) return;
+    if (cnpjInvalid) {
+      setShowCnpjError(true);
+      setNotification({ type: 'error', message: 'O CNPJ ou CPF não é válido. Confira os números.' });
+      return;
+    }
     setLoading(true);
     try {
       if (!user) return;
@@ -257,6 +258,7 @@ const Settings: React.FC = () => {
       savedLogoRef.current = logoUrl;
       pendingLogoRef.current = null;
       if (oldLogo && oldLogo !== logoUrl) void officeBrandService.removeLogoFile(user.id, oldLogo);
+      savedCnpjRef.current = officeCnpj;
       setLogoDirty(false);
       setOfficeBrand({ logo: logoUrl, name: officeName }); // Item 272.1: o Header mostra a logo/nome novos na hora
       setNotification({ type: 'success', message: 'Dados da empresa salvos!' });
@@ -331,7 +333,11 @@ const Settings: React.FC = () => {
             <hr className="border-gray-100" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">Nome Fantasia</label><input type="text" value={officeName} onChange={e => setOfficeName(e.target.value)} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">CNPJ</label><input type="text" value={officeCnpj} onChange={e => setOfficeCnpj(e.target.value)} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" /></div>
+              <div>
+                <label htmlFor="office-cnpj" className="block text-sm font-medium text-gray-700 mb-1">CNPJ ou CPF</label>
+                <input id="office-cnpj" type="text" inputMode="numeric" value={officeCnpj} onChange={e => { setOfficeCnpj(maskCpfCnpj(e.target.value)); setShowCnpjError(false); }} onBlur={() => setShowCnpjError(cnpjInvalid)} aria-invalid={showCnpjError} aria-describedby={showCnpjError ? 'office-cnpj-error' : undefined} placeholder="00.000.000/0000-00" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" />
+                {showCnpjError && <p id="office-cnpj-error" role="alert" className="mt-1 text-sm text-red-700">Este CNPJ ou CPF não é válido. Confira os números.</p>}
+              </div>
               <div className="col-span-2"><label className="block text-sm font-medium text-gray-700 mb-1">Endereço</label><input type="text" value={officeAddress} onChange={e => setOfficeAddress(e.target.value)} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" /></div>
             </div>
           </div>
@@ -563,19 +569,8 @@ const Settings: React.FC = () => {
                     </p>
                     <p className="text-[11px] text-gray-400">ativos e convites pendentes; arquivados não contam</p>
                   </div>
-                  <div><p className="text-gray-400">Armazenamento</p><p className="font-semibold">a definir</p></div>
+                  <div><p className="text-gray-400">Armazenamento</p><p className="font-semibold">{formatLimit('storage_gb', planInfo?.storage_gb)}</p></div>
                 </div>
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-200 rounded-xl p-6 space-y-3">
-              <h3 className="text-sm font-semibold text-gray-900">Identificador do escritório</h3>
-              <p className="text-sm text-gray-500">É o código que a plataforma de assinatura usa para ligar a licença a este escritório. Informe-o quando pedirem.</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-800 select-all">{user?.office_id || '—'}</code>
-                <button type="button" onClick={copyOfficeId} disabled={!user?.office_id} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                  <Copy size={14} /> Copiar
-                </button>
               </div>
             </div>
 
@@ -588,7 +583,7 @@ const Settings: React.FC = () => {
                 <button type="button" onClick={() => navigate('/planos')} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50">
                   <Sparkles size={14} /> Conhecer os planos
                 </button>
-                <SubscribeButton />
+                <SubscribeButton onDocumentSaved={(d) => { setOfficeCnpj(maskCpfCnpj(d)); savedCnpjRef.current = maskCpfCnpj(d); }} />
               </div>
             </div>
           </div>

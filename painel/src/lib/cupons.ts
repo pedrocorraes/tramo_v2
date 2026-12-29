@@ -1,7 +1,7 @@
 import type { Cupom, CupomDaAssinatura, SituacaoDoCupom } from './api';
 import { reais } from './format';
 
-/** O mínimo de uma cobrança com cupom (o desconto é limitado para não passar disto): igual a COUPON_MIN_CHARGE_CENTS. */
+/** A menor cobrança que se faz: abaixo disto, só zero. Igual a COUPON_MIN_CHARGE_CENTS. */
 export const MINIMO_DA_COBRANCA = 100;
 
 type ComRegra = Pick<Cupom | CupomDaAssinatura, 'kind' | 'percent' | 'amount_cents' | 'duration' | 'duration_charges'>;
@@ -23,10 +23,10 @@ export function duracaoDoCupom(c: ComRegra): string {
 /** A regra inteira numa frase: "15% de desconto só na primeira cobrança". */
 export const regraDoCupom = (c: ComRegra) => `${descontoDoCupom(c)} ${duracaoDoCupom(c)}`;
 
-/** O desconto para um preço, com o mesmo limite do servidor (AdminCouponU.CouponDiscountCents). */
+/** O desconto para um preço, com a mesma regra do servidor (AdminCouponU.CouponDiscountCents): sobra zero, ou de R$ 1,00 para cima. */
 export function descontoPara(c: Pick<ComRegra, 'kind' | 'percent' | 'amount_cents'>, preco: number): number {
-  if (preco <= MINIMO_DA_COBRANCA) return 0;
   const bruto = c.kind === 'percent' ? Math.floor((preco * Math.round((c.percent ?? 0) * 100) * 2 + 10000) / 20000) : (c.amount_cents ?? 0);
+  if (bruto >= preco) return preco;
   return Math.max(0, Math.min(bruto, preco - MINIMO_DA_COBRANCA));
 }
 

@@ -17,10 +17,13 @@ function passosDe(c: Cobranca): Passo[] {
   const paga = PAGA.includes(c.status) || c.paid_at !== null;
   const morta = c.status === 'canceled' && !paga;
   const n = c.tax;
+  if (c.free) {
+    return ['Enviada ao Mercado Pago', 'Pagamento recebido', 'Nota criada no Bling', 'NFS-e enviada'].map((nome, i) => ({ nome, estado: 'nao', texto: i < 2 ? 'Nada a cobrar' : 'Sem nota' }));
+  }
 
   const envio: Passo = {
     nome: 'Enviada ao Mercado Pago',
-    ...(c.checkout_sent_at ? { estado: 'feito', texto: dataHora(c.checkout_sent_at) } : morta ? { estado: 'nao', texto: 'Cobrança cancelada' } : { estado: 'espera', texto: 'Sem link ainda' }),
+    ...(c.checkout_sent_at ? { estado: 'feito', texto: dataHora(c.checkout_sent_at) } : morta ? { estado: 'nao', texto: 'Cobrança cancelada' } : { estado: 'espera', texto: 'O cliente ainda não escolheu como pagar' }),
   };
   const pagamento: Passo = {
     nome: 'Pagamento recebido',
@@ -88,7 +91,7 @@ export function PassosDaCobranca({ c }: { c: Cobranca }) {
 
 /** O passo parado dito curto, na ordem dos passos: [esperando, com problema]. */
 const RESUMO = [
-  ['Falta gerar o link', 'Falta gerar o link'],
+  ['Aguardando o cliente escolher', 'Aguardando o cliente escolher'],
   ['Aguardando pagamento', 'Vencida, sem pagamento'],
   ['Nota na fila do Bling', 'Nota pede atenção'],
   ['Falta enviar a NFS-e', 'Nota pede atenção'],
@@ -96,6 +99,7 @@ const RESUMO = [
 
 /** Na lista: quatro marcas e, por escrito, só o passo em que a cobrança está. */
 export function PassosResumidos({ c }: { c: Cobranca }) {
+  if (c.free) return <span className="block text-[13px] leading-tight text-paper-500">Sem cobrança: o cupom cobriu o valor</span>;
   const passos = passosDe(c);
   const atual = passos.find((p) => p.estado === 'problema') ?? passos.find((p) => p.estado === 'espera');
   const resumo = atual ? RESUMO[passos.indexOf(atual)][atual.estado === 'problema' ? 1 : 0] : passos.every((p) => p.estado === 'feito') ? 'Tudo concluído' : passos.find((p) => p.estado === 'nao')?.texto ?? '';

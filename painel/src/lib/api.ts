@@ -334,6 +334,8 @@ export interface NotaDaCobranca {
 export interface PassosDaCobranca {
   status: string;
   paid_at: string | null;
+  /** O cupom cobriu o valor inteiro: nasce quitada, sem Mercado Pago e sem nota. */
+  free: boolean;
   /** Quando a cobrança foi mandada ao Mercado Pago (o primeiro link). */
   checkout_sent_at: string | null;
   /** A nota fiscal do pagamento; null enquanto não há pagamento. */
@@ -382,6 +384,8 @@ export interface CobrancaDaAssinatura extends PassosDaCobranca {
   /** Desconto de cupom nesta cobrança (principal_cents já vem com ele descontado). */
   discount_cents: number;
   coupon_code: string | null;
+  /** Renovação em aberto: a página em que o cliente escolhe como pagar (a mesma do e-mail). */
+  pay_url: string | null;
   /** O link de pagamento mais recente; só existe enquanto a cobrança está em aberto. */
   checkout: { url: string; amount_cents: number; expires_at: string | null } | null;
 }

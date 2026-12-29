@@ -66,7 +66,8 @@ type
 
     [MVCPath('/cobrancas/($id)/pagar')]
     [MVCHTTPMethod([httpPOST])]
-    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Gera (ou reaproveita) o link de pagamento de uma cobran'#$00E7'a em aberto. Se estiver vencida, o valor j'#$00E1' traz multa e juros do dia.', 'managePay')]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Gera (ou reaproveita) o link de pagamento de uma cobran'#$00E7'a em aberto. Se estiver vencida, o valor j'#$00E1' traz multa e juros do dia. Na renova'#$00E7''#$00E3'o, o corpo leva a forma de pagamento escolhida (sem ela, vale a que est'#$00E1' na cobran'#$00E7'a).', 'managePay')]
+    [MVCSwagParam(plBody, 'body', 'A escolha do cliente (opcional)', TPayChoiceBody, ptNotDefined, False)]
     [MVCSwagParam(plPath, 'id', 'Identificador da cobran'#$00E7'a (UUID)', ptString, True)]
     [MVCSwagResponses(200, 'data: checkout (link, Pix, boleto), valores')]
     [MVCSwagResponses(404, 'Cobran'#$00E7'a n'#$00E3'o encontrada (INVOICE-NOT-FOUND)', TAdminErrorResponse)]
@@ -90,6 +91,32 @@ type
     [MVCSwagResponses(200, 'O que foi feito')]
     [MVCSwagResponses(404, 'Sem assinatura para cancelar (NO-SUBSCRIPTION)', TAdminErrorResponse)]
     procedure Cancel;
+  end;
+
+  { A pagina de pagamento da renovacao, aberta pelo link do e-mail, sem login. A chave e o public_id da cobranca (UUID
+    aleatorio): quem o tem ve o valor daquela cobranca e pode paga-la, nada mais. }
+  [MVCPath('/admin-api/v1/pagamento')]
+  TAdminPayPageController = class(TAdminBaseController)
+  private
+    function InvoiceId: string;
+  public
+    [MVCPath('/($id)')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('P'#$00E1'gina de pagamento', 'A cobran'#$00E7'a de renova'#$00E7''#$00E3'o para quem recebeu o link por e-mail, sem login: valor do dia (com multa e juros, se vencida), formas de pagamento ligadas no painel e, no anual, as parcelas do cart'#$00E3'o.', 'payPage')]
+    [MVCSwagParam(plPath, 'id', 'Identificador da cobran'#$00E7'a (UUID)', ptString, True)]
+    [MVCSwagResponses(200, 'data: status, open, amount_cents, fee_cents, interest_cents, payment_methods, installments')]
+    [MVCSwagResponses(404, 'Cobran'#$00E7'a n'#$00E3'o encontrada ou que n'#$00E3'o '#$00E9' de renova'#$00E7''#$00E3'o (INVOICE-NOT-FOUND)', TAdminErrorResponse)]
+    procedure Show;
+
+    [MVCPath('/($id)/pagar')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('P'#$00E1'gina de pagamento', 'Registra a forma escolhida e gera (ou reaproveita) o link do Mercado Pago com ela.', 'payPageChoose')]
+    [MVCSwagParam(plPath, 'id', 'Identificador da cobran'#$00E7'a (UUID)', ptString, True)]
+    [MVCSwagParam(plBody, 'body', 'A escolha do cliente', TPayChoiceBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'data: checkout (link, Pix, boleto), valores')]
+    [MVCSwagResponses(409, 'J'#$00E1' paga ou cancelada (INVOICE-CLOSED)', TAdminErrorResponse)]
+    [MVCSwagResponses(422, 'Forma desligada (METHOD-UNAVAILABLE), inv'#$00E1'lida (VAL-PAYMENT) ou parcelas a mais (INSTALLMENTS-INVALID)', TAdminErrorResponse)]
+    procedure Pay;
   end;
 
 implementation
@@ -228,18 +255,45 @@ begin
   end;
 end;
 
+{ A escolha no corpo: payment_method e installments (opcionais em /gestao). }
+procedure ReadPayChoice(const ABody: TJSONObject; out AMethod: string; out AInstallments: Integer);
+var
+  LNumber: Int64;
+begin
+  AMethod := LowerCase(Trim(JStr(ABody, 'payment_method')));
+  AInstallments := 0;
+  if JHas(ABody, 'installments') then
+  begin
+    if (not JIntOf(JVal(ABody, 'installments'), LNumber)) or (LNumber < 1) or (LNumber > 12) then
+      raise EAdminHttp.Create(422, 'VAL-PAYMENT', Pt('As parcelas v'#$00E3'o de 1 a 12.'));
+    AInstallments := Integer(LNumber);
+  end;
+end;
+
 procedure TAdminManageController.PayInvoice;
 var
   LSession: TMgmtSession;
-  LId: string;
-  LData: TJSONObject;
+  LId, LMethod: string;
+  LInstallments: Integer;
+  LBody, LData: TJSONObject;
 begin
   try
     LSession := Session;
+    LMethod := '';
+    LInstallments := 0;
+    if Trim(Context.Request.Body) <> '' then
+    begin
+      LBody := ReadBody;
+      try
+        ReadPayChoice(LBody, LMethod, LInstallments);
+      finally
+        LBody.Free;
+      end;
+    end;
     LId := NormalizeUuid(Context.Request.Params['id']);
     if LId = '' then
       raise EAdminHttp.Create(404, 'INVOICE-NOT-FOUND', Pt('Cobran'#$00E7'a n'#$00E3'o encontrada.'));
-    LData := CreateInvoiceCheckout(LSession.CustomerId, LId, BillingNowUtc);
+    LData := CreateInvoiceCheckout(LSession.CustomerId, LId, BillingNowUtc, LMethod, LInstallments);
     RenderOk(LData);
   except
     on E: Exception do
@@ -277,6 +331,52 @@ begin
   except
     on E: Exception do
       RenderException(E);
+  end;
+end;
+
+{ ---- pagina de pagamento ---- }
+
+function TAdminPayPageController.InvoiceId: string;
+begin
+  RequireBilling;
+  Result := NormalizeUuid(Context.Request.Params['id']);
+  if Result = '' then
+    raise EAdminHttp.Create(404, 'INVOICE-NOT-FOUND', Pt('Cobran'#$00E7'a n'#$00E3'o encontrada.'));
+end;
+
+procedure TAdminPayPageController.Show;
+begin
+  try
+    RenderOk(PaymentPageJson(InvoiceId, BillingNowUtc));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminPayPageController.Pay;
+var
+  LBody: TJSONObject;
+  LId, LMethod: string;
+  LInstallments: Integer;
+begin
+  LBody := nil;
+  try
+    try
+      LId := InvoiceId;
+      LBody := ReadBody;
+      ReadPayChoice(LBody, LMethod, LInstallments);
+      if LMethod = '' then
+        raise EAdminHttp.Create(422, 'VAL-PAYMENT', Pt('Escolha uma forma de pagamento v'#$00E1'lida.'));
+      { so a renovacao tem pagina propria (404 para o resto) }
+      PaymentPageJson(LId, BillingNowUtc).Free;
+      RenderOk(CreateInvoiceCheckout(0, LId, BillingNowUtc, LMethod, LInstallments));
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
   end;
 end;
 

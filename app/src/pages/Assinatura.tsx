@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import TramoLogo from '../components/ui/TramoLogo.tsx';
 import ContractForm, { type ContractChoice } from '../components/subscription/ContractForm.tsx';
+import PlanComparison from '../components/plans/PlanComparison.tsx';
 import SubscriptionSummary from '../components/subscription/SubscriptionSummary.tsx';
+import PayInvoice from '../components/subscription/PayInvoice.tsx';
 import ChargesHistory from '../components/subscription/ChargesHistory.tsx';
 import {
   TERMS_VERSION,
   clearGestaoSession,
   exchangeCode,
   gestao,
+  paymentPageUrl,
   readGestaoSession,
   type CancelPreview,
   type Catalog,
@@ -16,11 +19,14 @@ import {
   type Cycle,
   type GestaoSession,
   type Invoice,
+  type OpenInvoice,
   type Result,
   type Subscription,
   type TaxInvoice,
 } from '../services/subscriptionApi.ts';
-import { money } from '../utils/subscriptionFormat.ts';
+import { featureText, parseTexts } from '../services/planCatalogService.ts';
+import { BaseKey, FeatureKey } from '../config/plans.ts';
+import { day, money } from '../utils/subscriptionFormat.ts';
 
 // Tela da assinatura (/assinatura?codigo=...). Abre fora da sessao do Tramo: quem identifica o escritorio e o codigo de
 // uso unico que a API do Tramo pede para o Titular. Depois do pagamento, o Mercado Pago volta para este endereco, sem o
@@ -35,7 +41,13 @@ interface Data {
 
 const SETTINGS_URL = '/settings?tab=subscription';
 
+/** /assinatura?pagar=<cobranca>: a pagina de pagamento da renovacao, aberta pelo e-mail e sem sessao. */
 const Assinatura: React.FC = () => {
+  const invoiceId = new URLSearchParams(useLocation().search).get('pagar');
+  return invoiceId ? <PayInvoice key={invoiceId} invoiceId={invoiceId} /> : <ManageSubscription />;
+};
+
+const ManageSubscription: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [session, setSession] = useState<GestaoSession | null>(() => readGestaoSession());
@@ -44,6 +56,7 @@ const Assinatura: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<CancelPreview | null>(null);
+  const [freeUntil, setFreeUntil] = useState<string | null>(null);
   const [payCodes, setPayCodes] = useState<CheckoutResult | null>(null);
 
   const code = new URLSearchParams(location.search).get('codigo');
@@ -122,15 +135,22 @@ const Assinatura: React.FC = () => {
       terms_version: TERMS_VERSION,
       ...(choice.couponCode ? { coupon_code: choice.couponCode } : {}),
     });
-    if (accept(r)) goToCheckout(r.data.checkout);
-    else {
+    if (accept(r)) {
+      if (r.data.checkout) return goToCheckout(r.data.checkout);
+      setFreeUntil(r.data.invoice.period_end);
+      await load();
+      setBusy(false);
+      window.scrollTo({ top: 0 });
+    } else {
       setBusy(false);
       load();
     }
   };
 
-  const pay = async (invoiceId: string) => {
+  const pay = async ({ id: invoiceId, kind }: OpenInvoice) => {
     if (!token) return;
+    // renovacao: escolhe a forma na pagina de pagamento; a primeira cobranca ja tem a forma da contratacao
+    if (kind !== 'first') return navigate(paymentPageUrl(invoiceId));
     setBusy(true);
     setError(null);
     const r = await gestao(token).pay(invoiceId);
@@ -164,6 +184,10 @@ const Assinatura: React.FC = () => {
     return r;
   };
 
+  // os nomes das funcoes vem do painel, junto com os planos
+  const texts = useMemo(() => parseTexts(data?.catalog.features), [data]);
+  const textOf = (key: FeatureKey | BaseKey) => featureText({ texts }, key);
+
   const sub = data?.subscription ?? null;
   const canContract = !sub || sub.status === 'canceled' || sub.status === 'pending';
   const loading = !expired && !data && (!!code || !!token) && !error;
@@ -171,7 +195,7 @@ const Assinatura: React.FC = () => {
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-4xl items-center gap-4 px-4 py-3">
+        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
           <TramoLogo className="h-6 w-auto" />
           <div className="min-w-0 flex-1">
             <h1 className="text-base font-bold text-gray-900">Assinatura</h1>
@@ -181,7 +205,7 @@ const Assinatura: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
         {simulated && (
           <p className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
             Pagamento simulado: este ambiente não cobra de verdade. A confirmação é feita pelo painel administrativo.
@@ -198,6 +222,12 @@ const Assinatura: React.FC = () => {
             </p>
             <a href={SETTINGS_URL} className="inline-block rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Ir para o Tramo</a>
           </div>
+        )}
+
+        {freeUntil && (
+          <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+            Plano ativo. O cupom cobriu o valor inteiro e não há nada a pagar agora. A próxima cobrança vence em {day(freeUntil)}; o link chega por e-mail antes disso.
+          </p>
         )}
 
         {loading && <p className="text-sm text-gray-500" role="status">Carregando…</p>}
@@ -229,8 +259,25 @@ const Assinatura: React.FC = () => {
                 {sub?.status === 'pending' && <p className="text-sm text-gray-600">Ainda não pagou? Você pode escolher de novo abaixo: a nova escolha substitui a anterior.</p>}
                 {data.catalog.plans.length === 0
                   ? <p className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600">Nenhum plano está à venda no momento. Fale com o suporte.</p>
-                  : <ContractForm catalog={data.catalog} busy={busy} onCheckCoupon={checkCoupon} onContract={contract} />}
+                  : <ContractForm catalog={data.catalog} busy={busy} textOf={textOf} onCheckCoupon={checkCoupon} onContract={contract} />}
               </>
+            )}
+
+            {data.catalog.plans.length > 0 && (
+              <section aria-labelledby="comparar" className="space-y-3 pt-4">
+                <h2 id="comparar" className="text-xl font-bold text-gray-900">Compare os planos</h2>
+                <PlanComparison
+                  plans={data.catalog.plans.map((p) => ({
+                    code: p.code,
+                    name: p.name,
+                    features: Object.keys(p.resources.features).filter((k) => p.resources.features[k]),
+                    limits: p.resources.limits,
+                  }))}
+                  textOf={textOf}
+                  highlight={data.catalog.current_plan}
+                  startWithDifferences
+                />
+              </section>
             )}
 
             <ChargesHistory invoices={data.invoices} taxInvoices={data.taxInvoices} />

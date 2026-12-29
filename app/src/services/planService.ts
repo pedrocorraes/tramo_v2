@@ -22,6 +22,8 @@ export interface OfficePlan {
   grace_ends_at: string | null;
   features: FeatureKey[];
   limits: Record<LimitKey, number | null>;
+  /** espaço para arquivos, em GB (null = sem limite; ausente = o painel ainda não informou) */
+  storage_gb?: number | null;
   /** de onde veio: a licença do banco, o teste grátis (sem licença), a reserva (o banco não respondeu) ou o seletor de teste */
   source: 'license' | 'trial' | 'fallback' | 'test';
 }
@@ -87,6 +89,7 @@ type DbPlan = {
   grace_ends_at?: unknown;
   features?: unknown;
   limits?: Record<string, unknown> | null;
+  storage_gb_total?: unknown;
 };
 
 const fromDb = (officeId: string, row: DbPlan): OfficePlan | null => {
@@ -110,6 +113,8 @@ const fromDb = (officeId: string, row: DbPlan): OfficePlan | null => {
     if (!(key in dbLimits)) limits[key] = PLAN_LIMITS[factory ?? 'basic'][key];
     else limits[key] = typeof dbLimits[key] === 'number' ? (dbLimits[key] as number) : null;
   }
+  // o total da licença (já com os pacotes) vale sobre o do plano
+  const storage = typeof row.storage_gb_total === 'number' ? row.storage_gb_total : dbLimits.storage_gb;
   return {
     office_id: officeId,
     plan,
@@ -121,6 +126,7 @@ const fromDb = (officeId: string, row: DbPlan): OfficePlan | null => {
     grace_ends_at: typeof row.grace_ends_at === 'string' ? row.grace_ends_at : null,
     features,
     limits,
+    storage_gb: typeof storage === 'number' || storage === null ? storage : undefined,
     source: row.source === 'license' ? 'license' : 'trial',
   };
 };

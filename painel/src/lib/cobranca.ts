@@ -45,6 +45,7 @@ export const EVENTO: Record<string, string> = {
   contracted: 'Contratada (aceitou os Termos de Uso)',
   checkout_expired: 'Cancelada: o link da primeira cobrança venceu sem pagamento',
   payment_applied: 'Pagamento aplicado',
+  free_period: 'Período sem cobrança: o cupom cobriu o valor inteiro',
   payment_failed: 'Pagamento recusado',
   renewal_invoice_created: 'Cobrança de renovação criada',
   past_due: 'Entrou em atraso',

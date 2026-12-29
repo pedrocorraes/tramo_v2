@@ -7,7 +7,8 @@ unit AdminBillingU;
 //   - o preco, as parcelas e a versao vem SEMPRE do servidor (o corpo do pedido nunca traz valor);
 //   - uma assinatura viva por escritorio; uma contratacao pendente (sem pagar) e substituida pela nova;
 //   - equipe maior que o plano escolhido: contratacao recusada;
-//   - cartao a vista = renovacao automatica (charge_mode auto); Pix, boleto e anual parcelado = link novo a cada renovacao;
+//   - toda renovacao e por link: o cliente recebe o endereco da pagina de pagamento (RenewalPayUrl), escolhe a forma e so
+//     entao o link do Mercado Pago e criado (charge_mode auto ficou so no historico);
 //   - o aceite dos Termos fica registrado (versao, quem, quando, de onde).
 
 interface
@@ -109,8 +110,16 @@ function PreviewCoupon(const ASession: TMgmtSession; const ABody: TJSONObject): 
 function ContractPlan(const ASession: TMgmtSession; const ABody: TJSONObject; const AIp, AUserAgent: string): TJSONObject;
 
 { Gera (ou reaproveita) o link de pagamento da fatura, com multa e juros do dia se estiver vencida. APublicId so serve se a
-  fatura for do cliente ACustomerId (0 = qualquer, uso administrativo). }
-function CreateInvoiceCheckout(const ACustomerId: Int64; const APublicId: string; const ANow: TDateTime): TJSONObject;
+  fatura for do cliente ACustomerId (0 = qualquer, uso administrativo e pagina de pagamento). Na renovacao, AMethod e
+  AInstallments sao a escolha do cliente ('' = a forma que ja esta na fatura); na primeira cobranca, nao mudam nada. }
+function CreateInvoiceCheckout(const ACustomerId: Int64; const APublicId: string; const ANow: TDateTime;
+  const AMethod: string = ''; const AInstallments: Integer = 0): TJSONObject;
+
+{ O endereco da pagina em que o cliente escolhe como pagar uma renovacao; '' se o front nao tem endereco. }
+function RenewalPayUrl(const APublicId: string): string;
+{ GET /pagamento/<id>: o que a pagina de pagamento mostra (valor do dia, formas ligadas no painel, parcelas do anual).
+  So renovacao: 404 INVOICE-NOT-FOUND para a primeira cobranca e para o que nao existe. }
+function PaymentPageJson(const APublicId: string; const ANow: TDateTime): TJSONObject;
 
 { Consultas (texto JSON). }
 function SubscriptionSummaryJson(const ACustomerId: Int64): string;
@@ -134,6 +143,7 @@ uses
   AdminDbU,
   AdminGlobalsU,
   AdminNotifyU,
+  AdminPaymentU,
   AdminProviderU,
   AdminSettingsU,
   AdminUtilU;
@@ -630,10 +640,10 @@ var
   LMeta: TList<TResMeta>;
   LRes: TResMeta;
   LRoot, LPlan, LPrices, LFeatures, LLimits: TJSONObject;
-  LPlans: TJSONArray;
+  LPlans, LMethods: TJSONArray;
   LLimit: Int64;
   LNow: TDateTime;
-  LCurrent: string;
+  LCurrent, LMethod: string;
 begin
   LNow := BillingNowUtc;
   LRoot := TJSONObject.Create;
@@ -648,6 +658,13 @@ begin
       LRoot.AddPair('current_plan', TJSONNull.Create)
     else
       LRoot.AddPair('current_plan', LCurrent);
+    { os nomes das funcoes como estao no painel, para a comparacao entre os planos }
+    LRoot.AddPair('features', FeatureTextsJson(nil));
+    { as formas de pagamento ligadas no painel (Configuracoes) }
+    LMethods := TJSONArray.Create;
+    LRoot.AddPair('payment_methods', LMethods);
+    for LMethod in EnabledPaymentMethods do
+      LMethods.Add(LMethod);
     LRoot.AddPair('team', TJSONObject.Create.AddPair('active_users', TJSONNumber.Create(ASession.ActiveUsers))
       .AddPair('storage_gb_used', TJSONNumber.Create(ASession.StorageGbUsed)));
     LRows := GDb.Query('SELECT p.code, p.name, v.id AS vid, v.number FROM plans p JOIN plan_versions v ON v.plan_id = p.id ' +
@@ -775,7 +792,9 @@ var
   LInvoiceId, LSubId: string;
   LCheckout: TJSONObject;
   LSubJson, LInvJson: string;
+  LFree: Boolean;
 begin
+  LFree := False;
   LPlanCode := LowerCase(Trim(JStr(ABody, 'plan_code')));
   LCycle := LowerCase(Trim(JStr(ABody, 'cycle')));
   LMethod := LowerCase(Trim(JStr(ABody, 'payment_method')));
@@ -787,6 +806,8 @@ begin
     raise EAdminHttp.Create(422, 'VAL-CONTRACT', Pt('cycle precisa ser monthly ou annual.'));
   if (LMethod <> 'card') and (LMethod <> 'pix') and (LMethod <> 'boleto') then
     raise EAdminHttp.Create(422, 'VAL-CONTRACT', Pt('payment_method precisa ser card, pix ou boleto.'));
+  if not PaymentMethodEnabled(LMethod) then
+    raise EAdminHttp.Create(422, 'METHOD-UNAVAILABLE', Pt('Esta forma de pagamento n'#$00E3'o est'#$00E1' dispon'#$00ED'vel. Escolha outra.'));
   LInstallments := 1;
   LVal := JVal(ABody, 'installments');
   if not JIsNull(LVal) then
@@ -813,7 +834,7 @@ begin
       LOffered: Integer;
       LAnnualOpts: TJSONObject;
       LCoupon: TCoupon;
-      LDiscount, LCharge: Int64;
+      LDiscount, LCharge, LInvRowId: Int64;
     begin
       LToday := UtcToBrtDate(LNow);
       LCoupon := Default(TCoupon);
@@ -863,6 +884,9 @@ begin
           LDiscount := CouponDiscountCents(LCoupon.Kind, LCoupon.PercentBps, LCoupon.AmountCents, LPrice);
         end;
         LCharge := LPrice - LDiscount;
+        LFree := LCharge = 0;
+        if LFree then
+          LInstallments := 1;
         { parcelas: so no anual, so no cartao, no maximo o que a regra vigente oferece para esse total (a conta e do servidor) }
         if LInstallments > 1 then
         begin
@@ -878,10 +902,7 @@ begin
             raise EAdminHttp.Create(422, 'INSTALLMENTS-INVALID',
               Format(Pt('Para este valor, o m'#$00E1'ximo de parcelas '#$00E9' %d.'), [LOffered]));
         end;
-        if (LMethod = 'card') and (LInstallments = 1) then
-          LChargeMode := 'auto'
-        else
-          LChargeMode := 'link';
+        LChargeMode := 'link';
         LRows := GDb.Query('INSERT INTO subscriptions (customer_id, plan_id, plan_version_id, status, cycle, price_cents, ' +
           'payment_method, installments, charge_mode, created_at) VALUES (CAST(:c AS bigint), CAST(:p AS bigint), ' +
           'CAST(:v AS bigint), ''pending'', :cy, CAST(:pr AS bigint), :m, CAST(:i AS integer), :cm, CAST(:n AS timestamptz)) ' +
@@ -901,12 +922,13 @@ begin
           'charge_mode, payment_method, installments, created_at, discount_cents, coupon_id) VALUES (CAST(:s AS bigint), ' +
           'CAST(:c AS bigint), ''first'', CAST(:v AS bigint), CAST(:d AS date), CAST(:pr AS bigint), :cm, :m, CAST(:i AS integer), ' +
           'CAST(:n AS timestamptz), CAST(:dc AS bigint), CAST(NULLIF(:cp, '''') AS bigint)) ' +
-          'RETURNING CAST(public_id AS text) AS pid', [PTxt('s', LSubId), PNum('c', ASession.CustomerId), PNum('v', LSnap.VersionId),
+          'RETURNING id, CAST(public_id AS text) AS pid', [PTxt('s', LSubId), PNum('c', ASession.CustomerId), PNum('v', LSnap.VersionId),
           PTxt('d', FormatIsoDate(LToday)), PNum('pr', LCharge), PTxt('cm', LChargeMode), PTxt('m', LMethod),
           PNum('i', LInstallments), PTxt('n', IsoUtcMs(LNow)), PNum('dc', LDiscount),
           PTxt('cp', IfThen(LCoupon.Id <> 0, IntToStr(LCoupon.Id), ''))], ATx);
         try
           LPubId := VarText(LRows[0]['pid']);
+          LInvRowId := Int64(LRows[0]['id']);
         finally
           LRows.Free;
         end;
@@ -920,29 +942,154 @@ begin
           ',"installments":' + IntToStr(LInstallments) + ',"price_cents":' + IntToStr(LPrice) + ',"terms_version":' +
           JsonQuote(LTerms) + IfThen(LCoupon.Id <> 0, ',"coupon":' + JsonQuote(LCoupon.Code) + ',"discount_cents":' + IntToStr(LDiscount), '') +
           '}', LNow);
+        { o cupom cobriu o preco inteiro: vale desde ja, sem link e sem nota; a cobranca comeca no proximo vencimento }
+        if LFree then
+          SettleFreeInvoice(ATx, LInvRowId, LNow);
       finally
         LSnap.Free;
       end;
     end);
 
-  { link de pagamento: fora da transacao (chamada ao provedor) }
-  LCheckout := CreateInvoiceCheckout(ASession.CustomerId, LInvoiceId, LNow);
+  { link de pagamento: fora da transacao (chamada ao provedor). Sem valor a pagar, nao ha link }
+  LCheckout := nil;
+  if not LFree then
+    LCheckout := CreateInvoiceCheckout(ASession.CustomerId, LInvoiceId, LNow);
   LSubJson := QueryJsonText('SELECT CAST(jsonb_build_object(''id'', s.id, ''status'', s.status, ''plan'', p.code, ''cycle'', s.cycle, ' +
     '''price_cents'', s.price_cents, ''payment_method'', s.payment_method, ''installments'', s.installments, ''charge_mode'', ' +
     's.charge_mode, ''coupon'', ' + SubCouponJsonSql('s') + ') AS text) AS j FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.id = CAST(:s AS bigint)',
     [PTxt('s', LSubId)]);
   LInvJson := QueryJsonText('SELECT CAST(jsonb_build_object(''id'', i.public_id, ''kind'', i.kind, ''status'', i.status, ' +
-    '''due_date'', i.due_date, ''principal_cents'', i.principal_cents, ''discount_cents'', i.discount_cents) AS text) AS j FROM invoices i ' +
+    '''due_date'', i.due_date, ''principal_cents'', i.principal_cents, ''discount_cents'', i.discount_cents, ''period_end'', i.period_end) AS text) AS j FROM invoices i ' +
     'WHERE i.public_id = CAST(:p AS uuid)', [PTxt('p', LInvoiceId)]);
   Result := TJSONObject.Create;
   Result.AddPair('subscription', TJSONObject.ParseJSONValue(LSubJson));
   Result.AddPair('invoice', TJSONObject.ParseJSONValue(LInvJson));
-  Result.AddPair('checkout', LCheckout);
+  if LFree then
+    Result.AddPair('checkout', TJSONNull.Create)
+  else
+    Result.AddPair('checkout', LCheckout);
 end;
 
 { ---- link de pagamento ---- }
 
-function CreateInvoiceCheckout(const ACustomerId: Int64; const APublicId: string; const ANow: TDateTime): TJSONObject;
+function RenewalPayUrl(const APublicId: string): string;
+begin
+  Result := Trim(GCfg.Get('management.front_url', ''));
+  if Result <> '' then
+    Result := Result + '?pagar=' + APublicId;
+end;
+
+{ Quantas parcelas o cartao pode ter nesta fatura: mais de uma so no anual, pela regra vigente. }
+function OfferedInstallments(const ATx: IFwkTransaction; const ASubscriptionId, ATotalCents: Int64; const ANow: TDateTime): TJSONObject;
+begin
+  Result := nil;
+  if QueryScalar('SELECT cycle FROM subscriptions WHERE id = CAST(:s AS bigint)', [PNum('s', ASubscriptionId)], ATx) = 'annual' then
+    Result := InstallmentsJson(ATx, ATotalCents, ANow);
+end;
+
+function PaymentPageJson(const APublicId: string; const ANow: TDateTime): TJSONObject;
+var
+  LInv: TInvRow;
+  LLate: TLateResult;
+  LToday: TDateTime;
+  LMethods: TJSONArray;
+  LMethod, LText: string;
+  LOptions: TJSONObject;
+  LOpen: Boolean;
+begin
+  if not LoadInvoiceByPublicId(nil, APublicId, False, LInv) or (LInv.Kind = 'first') then
+    raise EAdminHttp.Create(404, 'INVOICE-NOT-FOUND', Pt('Cobran'#$00E7'a n'#$00E3'o encontrada.'));
+  LToday := UtcToBrtDate(ANow);
+  LOpen := (LInv.Status = 'pending') or (LInv.Status = 'overdue');
+  LLate.DaysLate := 0;
+  LLate.FeeCents := 0;
+  LLate.InterestCents := 0;
+  LLate.TotalCents := LInv.PrincipalCents;
+  if LOpen and (LToday > LInv.DueDate) then
+    LLate := LateFor(LInv.PrincipalCents, LInv.DueDate, LToday, nil);
+  LText := QueryJsonText('SELECT CAST(jsonb_build_object(''id'', i.public_id, ''status'', i.status, ''office'', c.name, ''plan'', p.name, ' +
+    '''cycle'', s.cycle, ''due_date'', i.due_date, ''period_start'', i.period_start, ''period_end'', i.period_end, ' +
+    '''principal_cents'', i.principal_cents, ''discount_cents'', i.discount_cents, ''paid_cents'', i.paid_cents, ' +
+    '''payment_method'', i.payment_method) AS text) AS j FROM invoices i JOIN customers c ON c.id = i.customer_id ' +
+    'JOIN subscriptions s ON s.id = i.subscription_id JOIN plans p ON p.id = s.plan_id WHERE i.id = CAST(:i AS bigint)',
+    [PNum('i', LInv.Id)]);
+  Result := TJSONObject(TJSONObject.ParseJSONValue(LText));
+  try
+    Result.AddPair('open', TJSONBool.Create(LOpen));
+    Result.AddPair('amount_cents', TJSONNumber.Create(LLate.TotalCents));
+    Result.AddPair('fee_cents', TJSONNumber.Create(LLate.FeeCents));
+    Result.AddPair('interest_cents', TJSONNumber.Create(LLate.InterestCents));
+    Result.AddPair('days_late', TJSONNumber.Create(LLate.DaysLate));
+    LMethods := TJSONArray.Create;
+    Result.AddPair('payment_methods', LMethods);
+    if LOpen then
+      for LMethod in EnabledPaymentMethods do
+        LMethods.Add(LMethod);
+    LOptions := nil;
+    if LOpen then
+      LOptions := OfferedInstallments(nil, LInv.SubscriptionId, LLate.TotalCents, ANow);
+    if LOptions <> nil then
+      Result.AddPair('installments', LOptions)
+    else
+      Result.AddPair('installments', TJSONNull.Create);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ Renovacao: a forma e as parcelas que o cliente escolheu ficam na fatura. Sem escolha, vale a que ja esta nela. }
+procedure ApplyPaymentChoice(const ATx: IFwkTransaction; var AInv: TInvRow; const AMethod: string; const AInstallments: Integer;
+  const ATotalCents: Int64; const ANow: TDateTime);
+var
+  LMethod: string;
+  LInstallments, LMax: Integer;
+  LOffered: TJSONObject;
+begin
+  LMethod := AMethod;
+  LInstallments := AInstallments;
+  if LMethod = '' then
+  begin
+    LMethod := AInv.Method;
+    if LInstallments < 1 then
+      LInstallments := AInv.Installments;
+  end;
+  if (LMethod <> 'card') and (LMethod <> 'pix') and (LMethod <> 'boleto') then
+    raise EAdminHttp.Create(422, 'VAL-PAYMENT', Pt('Escolha uma forma de pagamento v'#$00E1'lida.'));
+  if not PaymentMethodEnabled(LMethod, ATx) then
+    raise EAdminHttp.Create(422, 'METHOD-UNAVAILABLE', Pt('Esta forma de pagamento n'#$00E3'o est'#$00E1' dispon'#$00ED'vel. Escolha outra.'));
+  if LInstallments < 1 then
+    LInstallments := 1;
+  if LInstallments > 1 then
+  begin
+    LMax := 1;
+    if LMethod = 'card' then
+    begin
+      LOffered := OfferedInstallments(ATx, AInv.SubscriptionId, ATotalCents, ANow);
+      try
+        if LOffered <> nil then
+          LMax := Integer(TJSONNumber(LOffered.GetValue('max')).AsInt);
+      finally
+        LOffered.Free;
+      end;
+    end;
+    if LInstallments > LMax then
+    begin
+      if AInstallments > 1 then
+        raise EAdminHttp.Create(422, 'INSTALLMENTS-INVALID',
+          Format(Pt('Para este valor, o m'#$00E1'ximo de parcelas '#$00E9' %d.'), [LMax]));
+      LInstallments := LMax;   { veio da contratacao e a regra mudou }
+    end;
+  end;
+  if (LMethod <> AInv.Method) or (LInstallments <> AInv.Installments) then
+    GDb.Execute('UPDATE invoices SET payment_method = :m, installments = CAST(:n AS integer) WHERE id = CAST(:i AS bigint) ' +
+      'AND status IN (''pending'', ''overdue'')', [PTxt('m', LMethod), PNum('n', LInstallments), PNum('i', AInv.Id)], ATx);
+  AInv.Method := LMethod;
+  AInv.Installments := LInstallments;
+end;
+
+function CreateInvoiceCheckout(const ACustomerId: Int64; const APublicId: string; const ANow: TDateTime;
+  const AMethod: string; const AInstallments: Integer): TJSONObject;
 var
   LInv: TInvRow;
   LToday: TDateTime;
@@ -965,15 +1112,12 @@ begin
   RunTx(
     procedure(const ATx: IFwkTransaction)
     begin
-      if not LoadInvoiceByPublicId(ATx, APublicId, False, LInv) then
+      if not LoadInvoiceByPublicId(ATx, APublicId, True, LInv) then
         raise EAdminHttp.Create(404, 'INVOICE-NOT-FOUND', Pt('Cobran'#$00E7'a n'#$00E3'o encontrada.'));
       if (ACustomerId <> 0) and (LInv.CustomerId <> ACustomerId) then
         raise EAdminHttp.Create(404, 'INVOICE-NOT-FOUND', Pt('Cobran'#$00E7'a n'#$00E3'o encontrada.'));
       if (LInv.Status <> 'pending') and (LInv.Status <> 'overdue') then
         raise EAdminHttp.Create(409, 'INVOICE-CLOSED', Pt('Esta cobran'#$00E7'a n'#$00E3'o est'#$00E1' em aberto.'));
-      { a primeira cobranca de um cartao recorrente tambem precisa do link (e onde o cartao e informado) }
-      if (LInv.ChargeMode = 'auto') and (LInv.Kind <> 'first') then
-        raise EAdminHttp.Create(409, 'AUTO-CHARGE', Pt('Esta cobran'#$00E7'a '#$00E9' feita automaticamente no cart'#$00E3'o.'));
       LLate.DaysLate := 0;
       LLate.FeeCents := 0;
       LLate.InterestCents := 0;
@@ -981,12 +1125,16 @@ begin
       if (LInv.Kind <> 'first') and (LToday > LInv.DueDate) then
         LLate := LateFor(LInv.PrincipalCents, LInv.DueDate, LToday, ATx);
       LAmount := LLate.TotalCents;
+      if LInv.Kind <> 'first' then
+        ApplyPaymentChoice(ATx, LInv, AMethod, AInstallments, LAmount, ANow);
       LEmail := CustomerOwnerEmail(ATx, LInv.CustomerId);
       LExpireDays := Integer(SettingInt('checkout_expire_days', ATx));
-      { link do mesmo valor, ainda valido e da credencial atual: reaproveita }
+      { link do mesmo valor e da mesma forma, ainda valido e da credencial atual: reaproveita }
       LExisting := QueryScalar('SELECT CAST(id AS text) FROM invoice_checkouts WHERE invoice_id = CAST(:i AS bigint) ' +
-        'AND amount_cents = CAST(:a AS bigint) AND expires_at > CAST(:n AS timestamptz) AND issuer = :iss ORDER BY id DESC LIMIT 1',
-        [PNum('i', LInv.Id), PNum('a', LAmount), PTxt('n', IsoUtcMs(ANow)), PTxt('iss', LIssuer)], ATx);
+        'AND amount_cents = CAST(:a AS bigint) AND expires_at > CAST(:n AS timestamptz) AND issuer = :iss ' +
+        'AND payment_method = :m AND installments = CAST(:ins AS integer) ORDER BY id DESC LIMIT 1',
+        [PNum('i', LInv.Id), PNum('a', LAmount), PTxt('n', IsoUtcMs(ANow)), PTxt('iss', LIssuer), PTxt('m', LInv.Method),
+         PNum('ins', LInv.Installments)], ATx);
       LHasExisting := LExisting <> '';
       if LHasExisting then
         LCheckoutJson := QueryJsonText('SELECT CAST(jsonb_build_object(''url'', checkout_url, ''pix_code'', pix_code, ' +
@@ -1024,6 +1172,10 @@ begin
     LReq.PayerEmail := LEmail;
     LReq.Description := LDesc;
     LReq.ExpiresAt := LExp;
+    if LInv.Kind = 'first' then
+      LReq.ReturnUrl := ''
+    else
+      LReq.ReturnUrl := RenewalPayUrl(LInv.PublicId);
     try
       LRes := PaymentGateway.CreateCheckout(LReq);
     except
@@ -1036,13 +1188,13 @@ begin
       procedure(const ATx: IFwkTransaction)
       begin
         GDb.Execute('INSERT INTO invoice_checkouts (invoice_id, amount_cents, principal_cents, fee_cents, interest_cents, days_late, ' +
-          'preference_id, checkout_url, pix_code, boleto_line, expires_at, created_at, issuer) VALUES (CAST(:i AS bigint), ' +
+          'preference_id, checkout_url, pix_code, boleto_line, expires_at, created_at, issuer, payment_method, installments) VALUES (CAST(:i AS bigint), ' +
           'CAST(:a AS bigint), CAST(:pr AS bigint), CAST(:f AS bigint), CAST(:it AS bigint), CAST(:d AS integer), :pf, :u, :px, :bl, ' +
-          'CAST(:e AS timestamptz), CAST(:n AS timestamptz), :iss)',
+          'CAST(:e AS timestamptz), CAST(:n AS timestamptz), :iss, :m, CAST(:ins AS integer))',
           [PNum('i', LInv.Id), PNum('a', LAmount), PNum('pr', LInv.PrincipalCents), PNum('f', LLate.FeeCents),
            PNum('it', LLate.InterestCents), PNum('d', LLate.DaysLate), PTxt('pf', LRes.PreferenceId), PTxt('u', LRes.CheckoutUrl),
            PTxt('px', LRes.PixCode), PTxt('bl', LRes.BoletoLine), PTxt('e', IsoUtcMs(LRes.ExpiresAt)), PTxt('n', IsoUtcMs(ANow)),
-           PTxt('iss', LIssuer)], ATx);
+           PTxt('iss', LIssuer), PTxt('m', LInv.Method), PNum('ins', LInv.Installments)], ATx);
       end);
     Result.AddPair('checkout', TJSONObject.Create
       .AddPair('url', LRes.CheckoutUrl)

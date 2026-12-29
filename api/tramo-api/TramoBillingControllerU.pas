@@ -41,8 +41,8 @@ type
     [MVCHTTPMethod([httpGET])]
     procedure ListPlans;
 
-    // POST (sem corpo) -> 200 {url, expires_at}. So o Titular (owner). 409 LICENSE-MANUAL se a licenca e dada a mao;
-    // 422 OFFICE-DOCUMENT se o escritorio ainda nao tem CNPJ ou CPF; 502/503 se a cobranca nao responde.
+    // POST {document?} -> 200 {url, expires_at}. So o Titular (owner). 409 LICENSE-MANUAL se a licenca e dada a mao;
+    // 422 OFFICE-DOCUMENT se o escritorio nao tem CNPJ ou CPF valido (a tela pergunta e manda em document, que fica gravado); 502/503 se a cobranca nao responde.
     [MVCPath('/subscription/management-link')]
     [MVCHTTPMethod([httpPOST])]
     procedure ManagementLink;
@@ -221,14 +221,24 @@ var
   LCustomer, LLink, LOut: TJSONObject;
   LReply: TAdminReply;
   LReplyJson, LData: TJSONValue;
-  LManagedBy, LSource, LTrialIso, LUrl, LExpires: string;
+  LManagedBy, LSource, LTrialIso, LUrl, LExpires, LNewDocument: string;
+  LSaved: Boolean;
+  LBody: TJSONObject;
 begin
+  LBody := nil;
   LPlan := nil;
   LCustomer := nil;
   LLink := nil;
   LReplyJson := nil;
   try
     LCaller := Authenticate;
+    LNewDocument := '';
+    LSaved := False;
+    if Trim(Context.Request.Body) <> '' then
+    begin
+      LBody := ReadBody;
+      LNewDocument := OnlyDigits(JsonStr(LBody, 'document'));
+    end;
     if not AdminConfigured then
       raise ETramoHttp.Create(503, 'BILLING-OFF', Pt('A assinatura ainda n\u00e3o est\u00e1 dispon\u00edvel neste ambiente.'));
 
@@ -293,9 +303,32 @@ begin
     if LManagedBy = 'manual' then
       raise ETramoHttp.Create(409, 'LICENSE-MANUAL',
         Pt('A licen\u00e7a deste escrit\u00f3rio \u00e9 gerenciada pelo suporte do Tramo e n\u00e3o tem assinatura online.'));
-    if (Length(LDocument) <> 11) and (Length(LDocument) <> 14) then
+    if LNewDocument <> '' then
+      LDocument := LNewDocument;
+    if LDocument = '' then
       raise ETramoHttp.Create(422, 'OFFICE-DOCUMENT',
         Pt('Informe o CNPJ ou o CPF do escrit\u00f3rio em Configura\u00e7\u00f5es antes de assinar.'));
+    if not IsValidDocument(LDocument) then
+      raise ETramoHttp.Create(422, 'OFFICE-DOCUMENT',
+        Pt('O CNPJ ou CPF do escrit\u00f3rio n\u00e3o \u00e9 v\u00e1lido. Confira os n\u00fameros.'));
+    { Gravado pela funcao da migration 018, e nao como a pessoa: com o teste vencido o escritorio esta em somente leitura, e e
+      justamente ai que ele precisa assinar. }
+    if LNewDocument <> '' then
+      RunAsAdmin(GDb,
+        procedure(const ATx: IFwkTransaction)
+        var
+          LRow: TFwkRow;
+        begin
+          if GDb.QueryOne('SELECT app.set_office_document(CAST(:u AS uuid), CAST(:o AS uuid), CAST(:d AS text)) AS saved',
+            [TFwkParam.Create('u', LCaller.UserId), TFwkParam.Create('o', LOfficeId), TFwkParam.Create('d', LNewDocument)], LRow, ATx) then
+            try
+              LSaved := Boolean(LRow['saved']);
+            finally
+              LRow.Free;
+            end;
+        end);
+    if (LNewDocument <> '') and not LSaved then
+      raise Exception.Create('o documento do escritorio nao foi gravado');
 
     { 1) cria ou atualiza o escritorio na cobranca }
     LCustomer := TJSONObject.Create;
@@ -344,6 +377,7 @@ begin
     on E: Exception do
       RenderException(E);
   end;
+  LBody.Free;
   LReplyJson.Free;
   LLink.Free;
   LCustomer.Free;

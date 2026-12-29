@@ -116,13 +116,17 @@ function Cobranca({ c, estado, aoMudar }: { c: CobrancaDaAssinatura; estado: Est
               </span>
             )}
           </span>
-          <Chip tom={s.tom}>{s.texto}</Chip>
+          <Chip tom={c.free ? 'mudo' : s.tom}>{c.free ? 'Sem cobrança' : s.texto}</Chip>
         </div>
       </div>
 
       <PassosDaCobranca c={c} />
 
-      {c.status === 'paid' || c.paid_cents ? (
+      {c.free ? (
+        <p className="mt-3 text-sm text-paper-300">
+          O cupom cobriu o valor inteiro{c.period_end ? <>: vale até {diaCivil(c.period_end)}, quando vence a próxima cobrança</> : null}. Nada foi enviado ao Mercado Pago e não há nota fiscal.
+        </p>
+      ) : c.status === 'paid' || c.paid_cents ? (
         <p className="mt-3 text-sm text-paper-300">
           Paga em {dataHora(c.paid_at)}: <span className="num text-paper-100">{reais(c.paid_cents ?? 0)}</span>
           {c.financing_cents > 0 ? ` (inclui ${reais(c.financing_cents)} do parcelamento)` : ''}
@@ -138,7 +142,17 @@ function Cobranca({ c, estado, aoMudar }: { c: CobrancaDaAssinatura; estado: Est
 
       {aberta && (
         <div className="mt-4 space-y-3">
-          {c.checkout ? (
+          {c.pay_url && (
+            <div className="rounded-lg border border-ink-700 bg-ink-950/40 p-4">
+              <p className="rotulo">Página de pagamento do cliente</p>
+              <p className="mt-2 break-all text-sm text-paper-300">{c.pay_url}</p>
+              <p className="mt-1 text-sm text-paper-500">É o link do e-mail de renovação: o cliente escolhe a forma e o link do Mercado Pago é gerado na hora.</p>
+              <button type="button" onClick={() => void copiar(c.pay_url!)} className="botao-discreto mt-3">
+                <Copy aria-hidden className="h-4 w-4" /> {copiado ? 'Copiado' : 'Copiar endereço'}
+              </button>
+            </div>
+          )}
+          {c.pay_url ? null : c.checkout ? (
             <div className="rounded-lg border border-ink-700 bg-ink-950/40 p-4">
               <p className="rotulo">Link de pagamento</p>
               <p className="mt-2 break-all text-sm text-paper-300">{c.checkout.url}</p>
@@ -159,9 +173,11 @@ function Cobranca({ c, estado, aoMudar }: { c: CobrancaDaAssinatura; estado: Est
             <p className="text-sm text-paper-500">Esta cobrança ainda não tem link de pagamento.</p>
           )}
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => void novoLink()} disabled={ocupado !== null} className="botao-discreto">
-              <RefreshCw aria-hidden className="h-4 w-4" /> {ocupado === 'link' ? 'Gerando…' : c.checkout ? 'Gerar link novo' : 'Gerar link'}
-            </button>
+            {!c.pay_url && (
+              <button type="button" onClick={() => void novoLink()} disabled={ocupado !== null} className="botao-discreto">
+                <RefreshCw aria-hidden className="h-4 w-4" /> {ocupado === 'link' ? 'Gerando…' : c.checkout ? 'Gerar link novo' : 'Gerar link'}
+              </button>
+            )}
             {estado?.mercadopago_live && (
               <button type="button" onClick={() => void conferir()} disabled={ocupado !== null} className="botao-primario">
                 {ocupado === 'conferir' ? 'Conferindo…' : 'Conferir pagamento'}

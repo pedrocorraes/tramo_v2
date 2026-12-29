@@ -96,7 +96,9 @@ begin
   try
     Authenticate;
     RenderDataText(200, QueryJsonRows(
-      'SELECT CAST(' + COLS + SqlIso('t.updated_at') + ') AS text) AS j FROM email_templates t ORDER BY t.label', nil));
+      'SELECT CAST(' + COLS + SqlIso('t.updated_at') + ') AS text) AS j FROM email_templates t ' +
+      { o aviso do cartao automatico nao sai mais: a renovacao e sempre por link }
+      'WHERE t.kind <> ''renewal_auto_notice'' ORDER BY t.label', nil));
   except
     on E: Exception do
       RenderException(E);

@@ -114,7 +114,7 @@ function NovoCupomForm({ aoFechar }: { aoFechar: () => void }) {
   const centavos = tipo === 'fixed' ? lerReais(valor) : null;
   const valorOk =
     tipo === 'percent'
-      ? Number.isFinite(percentual) && percentual >= 0.01 && percentual <= 99 && Math.abs(percentual * 100 - Math.round(percentual * 100)) < 1e-6
+      ? Number.isFinite(percentual) && percentual >= 0.01 && percentual <= 100 && Math.abs(percentual * 100 - Math.round(percentual * 100)) < 1e-6
       : typeof centavos === 'number' && centavos >= 1;
   const vezesOk = duracao !== 'repeating' || /^([2-9]|[1-9]\d|1[01]\d|120)$/.test(vezes.trim());
   const problema =
@@ -122,7 +122,7 @@ function NovoCupomForm({ aoFechar }: { aoFechar: () => void }) {
       ? 'O código tem de 3 a 40 caracteres: letras, números, - ou _ (sem espaço e sem acento).'
       : valor && !valorOk
         ? tipo === 'percent'
-          ? 'O percentual vai de 0,01 a 99. Para um período grátis, use o teste grátis.'
+          ? 'O percentual vai de 0,01 a 100.'
           : 'Informe um valor em reais, por exemplo 50,00.'
         : !vezesOk
           ? 'Em quantas cobranças: de 2 a 120.'
@@ -249,6 +249,10 @@ function exemploDe(
   const preco = ciclo === 'monthly' ? alvo.published.prices.monthly : alvo.published.prices.annual;
   if (preco == null) return null;
   const desconto = descontoPara(regra, preco);
+  if (desconto >= preco) {
+    const gratis = regra.duration === 'once' ? 'a primeira cobrança fica zerada' : regra.duration === 'repeating' ? `as ${regra.duration_charges} primeiras cobranças ficam zeradas` : 'todas as cobranças ficam zeradas, enquanto a assinatura durar';
+    return `No ${alvo.name} ${ciclo === 'monthly' ? 'mensal' : 'anual'} (${reais(preco)}), ${gratis}: sem Mercado Pago e sem nota fiscal.${regra.duration === 'forever' ? '' : ' A cobrança começa no vencimento seguinte.'}`;
+  }
   const quando =
     regra.duration === 'once' ? 'a primeira cobrança sai' : regra.duration === 'repeating' ? `as ${regra.duration_charges} primeiras cobranças saem` : 'todas as cobranças saem';
   return `Exemplo: no ${alvo.name} ${ciclo === 'monthly' ? 'mensal' : 'anual'} (${reais(preco)}), ${quando} por ${reais(preco - desconto)}.`;

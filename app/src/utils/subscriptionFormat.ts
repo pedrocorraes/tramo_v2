@@ -2,6 +2,15 @@
 
 export const money = (cents: number): string => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+/** Quanto o anual custa a menos que 12 mensalidades (null = nada, ou falta um dos precos). */
+export const annualSaving = (prices: { monthly: number | null; annual: number | null }): { cents: number; percent: number } | null => {
+  if (!prices.monthly || !prices.annual) return null;
+  const year = prices.monthly * 12;
+  const cents = year - prices.annual;
+  const percent = Math.floor((cents * 100) / year);
+  return percent >= 1 ? { cents, percent } : null;
+};
+
 /** Data "AAAA-MM-DD" (ou instante ISO) em pt-BR, sem deslocar o dia pelo fuso. */
 export const day = (iso: string | null | undefined): string => {
   if (!iso) return '—';

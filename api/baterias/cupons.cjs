@@ -3,7 +3,7 @@
 /*
  * Cupons de desconto da Tramo (tramo-admin, migration 014): cadastro no painel, conferencia pelo Socio, contratacao com
  * cupom, renovacoes (so a primeira, N cobrancas, para sempre), limites (validade, usos, um por escritorio, planos, ciclos),
- * minimo de R$ 1,00, parcelas sobre o valor com desconto, devolucao do uso e o estorno pelo valor pago.
+ * minimo de R$ 1,00, cobranca zerada (cupom de 100%: sem Mercado Pago e sem nota, cobra no proximo vencimento), parcelas sobre o valor com desconto, devolucao do uso e o estorno pelo valor pago.
  * Mercado Pago e Bling SIMULADOS; usa o relogio simulado e roda o agendador quando precisa.
  *
  * O servico precisa estar como para admin-assinaturas.cjs (cabecalho dele): APP_SCHEDULER__ENABLED=false, as chaves de
@@ -148,7 +148,7 @@ async function renewAndPay(off) {
     [{ code: 'a b', kind: 'percent', percent: 10, duration: 'once' }, 'codigo com espaco'],
     [{ code: 'AB', kind: 'percent', percent: 10, duration: 'once' }, 'codigo curto'],
     [{ code: C('X1'), kind: 'percent', percent: 0, duration: 'once' }, 'percentual 0'],
-    [{ code: C('X2'), kind: 'percent', percent: 100, duration: 'once' }, 'percentual 100 (periodo gratis e o teste gratis)'],
+    [{ code: C('X2'), kind: 'percent', percent: 100.01, duration: 'once' }, 'percentual acima de 100'],
     [{ code: C('X3'), kind: 'percent', percent: 12.345, duration: 'once' }, 'percentual com 3 casas'],
     [{ code: C('X4'), kind: 'fixed', amount_cents: 0, duration: 'once' }, 'valor fixo 0'],
     [{ code: C('X5'), kind: 'percent', percent: 10, duration: 'repeating' }, 'repeating sem o numero de cobrancas'],
@@ -257,13 +257,13 @@ async function renewAndPay(off) {
   check('o aviso de fim sai uma vez so: as renovacoes seguintes nao falam de cupom', rm.slice(3).every((m) => m.discount === '' && m.ended === '' && !m.html.includes('cupom')), rm.slice(3).map((m) => [m.discount, m.ended]));
   check('as 2 renovacoes com desconto dizem o cupom, o desconto e o valor do plano', rm.slice(0, 2).every((m) => m.discount === '2000' && m.html.includes('desconto do cupom <strong>' + C('TRESMESES') + '</strong>: R$ 20,00 a menos') && m.html.includes('o valor do plano é R$ 100,00')), rm.slice(0, 2).map((m) => m.html.slice(m.html.indexOf('paga:'), m.html.indexOf('paga:') + 400)));
   check('a renovacao sem desconto avisa que o desconto terminou e que o valor volta ao preco do plano', rm[2] && rm[2].ended === C('TRESMESES') && rm[2].html.includes('desconto do cupom <strong>' + C('TRESMESES') + '</strong> terminou') && !rm[2].html.includes('a menos'), rm[2] && rm[2].html.slice(rm[2].html.indexOf('paga:'), rm[2].html.indexOf('paga:') + 400));
-  const am = mails(offOnce.office, 'renewal_auto_notice');
-  check('cartao recorrente com cupom "so a primeira": o aviso da 1a renovacao diz que o desconto terminou', am.length >= 1 && am[0].ended === C('BEMVINDO') && am[0].html.includes('terminou na cobrança anterior'), am.map((m) => [m.status, m.ended]));
+  const am = mails(offOnce.office, 'renewal_invoice');
+  check('contratou no cartao com cupom "so a primeira": o aviso da 1a renovacao diz que o desconto terminou', am.length >= 1 && am[0].ended === C('BEMVINDO') && am[0].html.includes('terminou na cobrança anterior'), am.map((m) => [m.status, m.ended]));
   const fm = mails(offFor.office, 'renewal_invoice');
   check('para sempre: o e-mail da renovacao traz o desconto, e nao fala em fim', fm.length >= 1 && fm[0].discount === '1000' && !fm[0].html.includes('terminou'), fm.map((m) => [m.discount, m.ended]));
   const pv = await call('POST', '/email-templates/renewal_invoice/preview', {});
   check('a previa do modelo (painel) mostra o paragrafo do desconto com os dados de exemplo', ok(pv) && pv.json.data.html.replace(/\u00a0/g, ' ').includes('desconto do cupom <strong>BEMVINDO20</strong>: R$ 20,00 a menos') && !pv.json.data.warning, pv.json && pv.json.data && pv.json.data.warning);
-  const tv = await call('GET', '/email-templates/renewal_auto_notice');
+  const tv = await call('GET', '/email-templates/renewal_invoice');
   check('as 4 variaveis novas aparecem no modelo para quem edita', ok(tv) && ['desconto', 'cupom', 'valor_sem_desconto', 'cupom_terminou'].every((n) => tv.json.data.variables.some((v) => v.name === n)));
 
   section('minimo de R$ 1,00, limite de usos, um por escritorio, uso devolvido');
@@ -294,6 +294,51 @@ async function renewAndPay(off) {
   check('o mesmo escritorio contrata de novo com o mesmo cupom: 422 COUPON-ALREADY-USED', fail(r, 422, 'COUPON-ALREADY-USED'), r.json);
   r = await offW.contract({});
   check('sem o cupom, contrata normalmente', ok(r));
+
+  section('cupom que zera a cobranca: sem Mercado Pago, sem nota, cobra no proximo vencimento (migration 025)');
+  const rowOf = (office) => { const p = psql(`SELECT s.status, s.charge_mode, s.price_cents, s.period_start, s.period_end, s.installments FROM subscriptions s JOIN customers c ON c.id = s.customer_id WHERE c.office_id = '${office}' ORDER BY s.id DESC LIMIT 1`).split('|'); return { status: p[0], mode: p[1], price: +p[2], start: p[3], end: p[4], inst: +p[5] }; };
+  const conta = (tabela, office) => +psql(`SELECT count(*) FROM ${tabela} x JOIN invoices i ON i.id = x.invoice_id JOIN customers c ON c.id = i.customer_id WHERE c.office_id = '${office}'`);
+  const emails = (office) => psql(`SELECT m.kind FROM email_outbox m JOIN customers c ON c.id = m.customer_id WHERE c.office_id = '${office}' ORDER BY m.id`).split('\n').filter(Boolean);
+  const passa = async (office) => { clockDays = Math.max(clockDays + 1, Math.ceil((Date.parse(rowOf(office).end + 'T15:00:00Z') - T0) / DAY)); await tick(clockDays); };
+  await coupon({ code: C('GRATIS'), kind: 'percent', percent: 100, duration: 'once' });
+  await coupon({ code: C('GRATIS2'), kind: 'percent', percent: 100, duration: 'repeating', duration_charges: 2 });
+  await coupon({ code: C('MAIOR'), kind: 'fixed', amount_cents: 999900, duration: 'once' });
+  const offZ = await newOffice();
+  r = await offZ.preview(C('GRATIS'));
+  check('conferir o cupom de 100%: primeira cobranca 0,00', ok(r) && r.json.data.discount_cents === 10000 && r.json.data.first_charge_cents === 0, r.json);
+  r = await offZ.contract({ coupon: C('GRATIS'), method: 'card' });
+  check('contratar: 201, sem link de pagamento, cobranca de 0,00 ja quitada', r.status === 201 && r.json.data.checkout === null && r.json.data.invoice.principal_cents === 0 && r.json.data.invoice.status === 'paid' && r.json.data.invoice.period_end === rowOf(offZ.office).end, r.json);
+  let z = rowOf(offZ.office);
+  check('a assinatura fica ativa na hora, com o preco de tabela; a proxima cobranca sai por link (nenhum cartao foi informado)', z.status === 'active' && z.price === 10000 && z.mode === 'link', z);
+  check('nada foi ao Mercado Pago e nao ha nota', conta('invoice_checkouts', offZ.office) === 0 && conta('tax_invoices', offZ.office) === 0);
+  check('a licenca foi para a fila, como numa contratacao paga', +psql(`SELECT count(*) FROM license_outbox WHERE event_type = 'license.created' AND office_id = '${offZ.office}'`) === 1);
+  await tick(clockDays);
+  check('e-mail "periodo sem cobranca" (e nao "pagamento confirmado"), com o cupom, sem marcador sobrando', emails(offZ.office).join() === 'free_period' && ((h) => h.includes(C('GRATIS')) && h.includes('R$ 100,00') && !h.includes('{{'))(mails(offZ.office, 'free_period')[0].html), emails(offZ.office));
+  det = await call('GET', `/subscriptions/${sub(offZ.office).id}`);
+  check('o painel ve a cobranca como "sem cobranca" (free)', ok(det) && det.json.data.invoices[0].free === true, det.json.data && det.json.data.invoices[0]);
+  r = await offZ.m('POST', `/cobrancas/${invs(offZ.office)[0].id}/pagar`, {});
+  check('pedir link da cobranca zerada: 409 INVOICE-CLOSED', fail(r, 409, 'INVOICE-CLOSED'), r.json);
+  await passa(offZ.office);
+  let zi = invs(offZ.office);
+  check('no proximo vencimento a cobranca vem cheia, com o e-mail da pagina de pagamento', zi.length === 2 && zi[1].kind === 'renewal' && zi[1].principal === 10000 && mails(offZ.office, 'renewal_invoice').length === 1, zi);
+  await pay(zi[1].id);
+  check('paga: agora sim uma nota, de 100,00', psql(`SELECT string_agg(CAST(t.amount_cents AS text), ',') FROM tax_invoices t JOIN customers c ON c.id = t.customer_id WHERE c.office_id = '${offZ.office}'`) === '10000');
+  const offZ2 = await newOffice();
+  r = await offZ2.contract({ coupon: C('GRATIS2') });
+  z = rowOf(offZ2.office);
+  await passa(offZ2.office);
+  zi = invs(offZ2.office);
+  check('100% nas 2 primeiras: a renovacao tambem nasce quitada, estende o periodo, sem link e sem nota', zi.length === 2 && zi[1].principal === 0 && zi[1].status === 'paid' && rowOf(offZ2.office).start === z.end && conta('invoice_checkouts', offZ2.office) === 0 && conta('tax_invoices', offZ2.office) === 0, { zi, z, agora: rowOf(offZ2.office) });
+  await passa(offZ2.office);
+  zi = invs(offZ2.office);
+  check('a terceira cobranca vem cheia', zi.length === 3 && zi[2].principal === 10000 && zi[2].discount === 0 && zi[2].status !== 'paid', zi);
+  const offZ3 = await newOffice();
+  r = await offZ3.contract({ coupon: C('MAIOR'), cycle: 'annual', method: 'card', installments: 10 });
+  z = rowOf(offZ3.office);
+  check('desconto fixo maior que o anual, em 10x: 0,00, sem parcelas, 12 meses', r.status === 201 && r.json.data.checkout === null && z.inst === 1 && z.status === 'active' && z.end.slice(0, 4) - z.start.slice(0, 4) === 1, { j: r.json, z });
+  r = await offZ3.m('POST', '/cancelar', {});
+  check('cancelar no periodo sem cobranca: nada a devolver, o acesso vai ate o fim dele', ok(r) && r.json.data.refund_cents === 0 && r.json.data.kind === 'monthly_end' && r.json.data.access_until === z.end, r.json);
+  check('cobranca de zero sem desconto nao existe (regra do banco)', (psql(`UPDATE invoices SET discount_cents = 0 WHERE public_id = '${invs(offZ3.office)[0].id}'`), invs(offZ3.office)[0].discount === 100000));
 
   section('parcelas no anual com cupom e a assinatura de teste do painel');
   const offI = await newOffice();

@@ -38,6 +38,11 @@ function SettingInt(const AKey: string; const ATx: IFwkTransaction = nil): Int64
 function SettingBool(const AKey: string; const ATx: IFwkTransaction = nil): Boolean;
 function SettingIntList(const AKey: string; const ATx: IFwkTransaction = nil): TArray<Integer>;
 
+{ As formas de pagamento oferecidas a quem contrata (card, pix, boleto), na ordem em que aparecem. Quem ja assina com uma
+  forma desligada depois continua com ela. }
+function EnabledPaymentMethods(const ATx: IFwkTransaction = nil): TArray<string>;
+function PaymentMethodEnabled(const AMethod: string; const ATx: IFwkTransaction = nil): Boolean;
+
 { PATCH /settings: valida e grava as chaves do corpo (null volta ao padrao). Levanta EAdminHttp 422 se algo nao servir;
   nada e gravado nesse caso. Devolve um objeto com chave -> (de, para) do que mudou (auditoria). Quem chama libera. }
 function ApplySettingsPatch(const ATx: IFwkTransaction; const AUser: string; const ABody: TJSONObject): TJSONObject;
@@ -122,12 +127,44 @@ begin
       Pt('Prazo para cancelar a nota fiscal'),
       Pt('Dias, desde a emiss'#$00E3'o, em que um estorno ainda pede o cancelamento da nota ao munic'#$00ED'pio. Depois disso, ' +
         'o caso vai para revis'#$00E3'o manual. Confirmar com o contador.'));
+    AddDef('pay_card', skBool, 1, 0, 1, '',
+      Pt('Cart'#$00E3'o de cr'#$00E9'dito'),
+      Pt('Oferecer cart'#$00E3'o na contrata'#$00E7''#$00E3'o e nas renova'#$00E7''#$00F5'es. S'#$00F3' no cart'#$00E3'o o anual pode ser parcelado.'));
+    AddDef('pay_pix', skBool, 1, 0, 1, '',
+      Pt('Pix'),
+      Pt('Oferecer Pix na contrata'#$00E7''#$00E3'o e nas renova'#$00E7''#$00F5'es.'));
+    AddDef('pay_boleto', skBool, 0, 0, 1, '',
+      Pt('Boleto'),
+      Pt('Oferecer boleto na contrata'#$00E7''#$00E3'o e nas renova'#$00E7''#$00F5'es.'));
     AddDef('reconcile_hours', skInt, 1, 1, 24, 'horas',
       Pt('Conferir pagamentos no Mercado Pago'),
       Pt('De quantas em quantas horas o sistema pergunta ao Mercado Pago pelas cobran'#$00E7'as em aberto, para achar um pagamento cujo ' +
         'aviso n'#$00E3'o chegou. 1 = de hora em hora; 24 = uma vez por dia. O aviso do Mercado Pago continua valendo na hora.'));
   end;
   Result := GDefs;
+end;
+
+const
+  PAYMENT_METHODS: array [0 .. 2] of string = ('card', 'pix', 'boleto');
+
+function EnabledPaymentMethods(const ATx: IFwkTransaction): TArray<string>;
+var
+  LMethod: string;
+begin
+  Result := [];
+  for LMethod in PAYMENT_METHODS do
+    if SettingBool('pay_' + LMethod, ATx) then
+      Result := Result + [LMethod];
+end;
+
+function PaymentMethodEnabled(const AMethod: string; const ATx: IFwkTransaction): Boolean;
+var
+  LMethod: string;
+begin
+  for LMethod in EnabledPaymentMethods(ATx) do
+    if LMethod = AMethod then
+      Exit(True);
+  Result := False;
 end;
 
 function FindDef(const AKey: string; out ADef: TSettingDef): Boolean;
@@ -429,6 +466,8 @@ begin
       else
         LChange.AddPair('to', LNewVal);
     end;
+    if Length(EnabledPaymentMethods(ATx)) = 0 then
+      raise EAdminHttp.Create(422, 'VAL-CONFIG', Pt('Deixe ao menos uma forma de pagamento ligada: sem nenhuma, ningu'#$00E9'm consegue contratar.'));
   except
     Result.Free;
     LPlan.Free;

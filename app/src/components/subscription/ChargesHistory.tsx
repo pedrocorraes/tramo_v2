@@ -23,7 +23,7 @@ const ChargesHistory: React.FC<Props> = ({ invoices, taxInvoices }) => {
             <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
               <span className="w-24 text-gray-600">{day(i.due_date)}</span>
               <span className="w-28 font-semibold text-gray-900">{money(amountOf(i))}</span>
-              <span className="text-gray-600">{INVOICE_STATUS[i.status] ?? i.status}{i.status === 'paid' && i.paid_at ? ` em ${localDay(i.paid_at)}` : ''}</span>
+              <span className="text-gray-600">{i.principal_cents === 0 ? 'Sem cobrança (cupom)' : <>{INVOICE_STATUS[i.status] ?? i.status}{i.status === 'paid' && i.paid_at ? ` em ${localDay(i.paid_at)}` : ''}</>}</span>
               <span className="ml-auto flex gap-3">
                 {i.receipt_url && <a href={i.receipt_url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-600 hover:underline">Recibo</a>}
                 {note?.pdf_url && <a href={note.pdf_url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-600 hover:underline">Nota fiscal</a>}

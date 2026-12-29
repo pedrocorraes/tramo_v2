@@ -5,7 +5,9 @@ unit AdminCouponU;
 // duracao do cupom.
 //
 // Regras (docs/cobranca/REGRAS-DE-NEGOCIO.md, Cupons):
-//   - percentual (0,01% a 99%) ou valor fixo; a cobranca nunca fica abaixo de COUPON_MIN_CHARGE_CENTS (o desconto e limitado);
+//   - percentual (0,01% a 100%) ou valor fixo. O desconto pode zerar a cobranca: ela nasce quitada, sem link e sem nota, e a
+//     cobranca so comeca no proximo vencimento (AdminPaymentU.SettleFreeInvoice). O que sobrar entre zero e
+//     COUPON_MIN_CHARGE_CENTS e cobrado por COUPON_MIN_CHARGE_CENTS (o provedor nao cobra centavos);
 //   - duracao: once (so a primeira cobranca), repeating (as N primeiras) ou forever (enquanto a assinatura durar);
 //   - validade em dias (inclusive, horario de Brasilia), limite total de usos, planos e ciclos em que vale, ativo/inativo;
 //   - um uso por escritorio; a contratacao nunca paga (substituida ou vencida) devolve o uso;
@@ -20,7 +22,7 @@ uses
   Fwk.Database;
 
 const
-  { o desconto nunca deixa uma cobranca abaixo disto (R$ 1,00) }
+  { a menor cobranca que se faz (R$ 1,00): abaixo disto, so zero }
   COUPON_MIN_CHARGE_CENTS = 100;
 
 type
@@ -38,7 +40,7 @@ type
 { Codigo como fica guardado: sem espacos nas pontas, maiusculo. Nao valida. }
 function NormalizeCouponCode(const AText: string): string;
 
-{ O desconto para um preco, limitado para a cobranca nao ficar abaixo de COUPON_MIN_CHARGE_CENTS. }
+{ O desconto para um preco: a cobranca fica em zero ou em COUPON_MIN_CHARGE_CENTS para cima. }
 function CouponDiscountCents(const AKind: string; const APercentBps: Integer; const AAmountCents, APriceCents: Int64): Int64;
 
 { Confere se o cupom serve AGORA para o escritorio, o plano e o ciclo (trava o cupom ate o fim da transacao, por causa do
@@ -102,13 +104,15 @@ end;
 function CouponDiscountCents(const AKind: string; const APercentBps: Integer; const AAmountCents, APriceCents: Int64): Int64;
 begin
   Result := 0;
-  if APriceCents <= COUPON_MIN_CHARGE_CENTS then
+  if APriceCents <= 0 then
     Exit;
   if AKind = 'percent' then
     { metade para cima, em centavos }
     Result := (APriceCents * APercentBps * 2 + 10000) div 20000
   else if AKind = 'fixed' then
     Result := AAmountCents;
+  if Result >= APriceCents then
+    Exit(APriceCents);
   if Result > APriceCents - COUPON_MIN_CHARGE_CENTS then
     Result := APriceCents - COUPON_MIN_CHARGE_CENTS;
   if Result < 0 then
@@ -470,11 +474,11 @@ begin
   begin
     LVal := JVal(ABody, 'percent');
     if not (LVal is TJSONNumber) then
-      raise Bad(Pt('Informe o percentual de desconto (percent), de 0,01 a 99.'));
+      raise Bad(Pt('Informe o percentual de desconto (percent), de 0,01 a 100.'));
     LPct := TJSONNumber(LVal).AsDouble;
     LBps := Round(LPct * 100);
-    if (LBps < 1) or (LBps > 9900) or (Abs(LPct * 100 - LBps) > 0.0001) then
-      raise Bad(Pt('O percentual vai de 0,01 a 99, com at'#$00E9' duas casas. Para um per'#$00ED'odo gr'#$00E1'tis, use o teste gr'#$00E1'tis.'));
+    if (LBps < 1) or (LBps > 10000) or (Abs(LPct * 100 - LBps) > 0.0001) then
+      raise Bad(Pt('O percentual vai de 0,01 a 100, com at'#$00E9' duas casas.'));
   end
   else if LKind = 'fixed' then
   begin

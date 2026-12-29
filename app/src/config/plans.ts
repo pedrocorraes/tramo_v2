@@ -196,8 +196,18 @@ export const PLAN_LIMITS: Record<PlanId, Record<LimitKey, number | null>> = {
   premium: { max_users: 10, max_guests_client: 2, max_guests_builder: 1 },
 };
 
-export const LIMIT_LABELS: Record<LimitKey, string> = {
-  max_users: 'Usuários (equipe)',
-  max_guests_client: 'Clientes no portal, por projeto',
-  max_guests_builder: 'Construtores no portal, por projeto',
+/** Os limites que as telas de planos mostram. O armazenamento só vem do painel (não há valor de fábrica). */
+export type ShownLimitKey = LimitKey | 'storage_gb';
+export const SHOWN_LIMITS: Array<{ key: ShownLimitKey; label: string; description: string }> = [
+  { key: 'max_users', label: 'Usuários (equipe)', description: 'Só a equipe conta: convidados e colaboradores arquivados não contam.' },
+  { key: 'max_guests_client', label: 'Clientes no portal, por projeto', description: 'Acesso do cliente ao portal do projeto.' },
+  { key: 'max_guests_builder', label: 'Construtores no portal, por projeto', description: 'Acesso do construtor ao portal da obra.' },
+  { key: 'storage_gb', label: 'Armazenamento', description: 'Espaço para os arquivos do escritório.' },
+];
+
+/** null = sem limite; ausente ou zero = o plano não tem. */
+export const formatLimit = (key: ShownLimitKey, value: number | null | undefined): string => {
+  if (value === null) return 'sem limite';
+  if (!value) return '—';
+  return key === 'storage_gb' ? `${value.toLocaleString('pt-BR')} GB` : String(value);
 };

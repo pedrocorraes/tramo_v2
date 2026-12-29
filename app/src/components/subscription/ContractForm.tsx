@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { Catalog, CatalogPlan, CouponPreview, Cycle, Installments, PaymentMethod } from '../../services/subscriptionApi.ts';
-import { CYCLE_LABELS, METHOD_LABELS, money } from '../../utils/subscriptionFormat.ts';
+import { BaseKey, FeatureKey } from '../../config/plans.ts';
+import { CYCLE_LABELS, METHOD_LABELS, annualSaving, money } from '../../utils/subscriptionFormat.ts';
+import PlanCards from './PlanCards.tsx';
 
 // Contratar: ciclo, plano, forma de pagar, parcelas, cupom e aceite. Todos os valores vem da API; aqui nada e calculado
 // alem de mostrar o que ela devolveu.
@@ -16,27 +18,27 @@ export interface ContractChoice {
 interface Props {
   catalog: Catalog;
   busy: boolean;
+  textOf: (key: FeatureKey | BaseKey) => { label: string; description: string };
   onCheckCoupon: (code: string, planCode: string, cycle: Cycle) => Promise<{ data?: CouponPreview; error?: string }>;
   onContract: (choice: ContractChoice) => void;
 }
 
 const priceOf = (plan: CatalogPlan, cycle: Cycle) => plan.prices[cycle];
 
-const usersText = (plan: CatalogPlan) => {
-  const max = plan.resources.limits.max_users;
-  return max === null || max === undefined ? 'Usuários sem limite' : `Até ${max} usuários`;
-};
-
-const ContractForm: React.FC<Props> = ({ catalog, busy, onCheckCoupon, onContract }) => {
+const ContractForm: React.FC<Props> = ({ catalog, busy, textOf, onCheckCoupon, onContract }) => {
   const [cycle, setCycle] = useState<Cycle>('monthly');
   const [planCode, setPlanCode] = useState('');
-  const [method, setMethod] = useState<PaymentMethod>('card');
+  const [chosenMethod, setMethod] = useState<PaymentMethod>('card');
   const [installments, setInstallments] = useState(1);
   const [couponText, setCouponText] = useState('');
   const [coupon, setCoupon] = useState<CouponPreview | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [accepted, setAccepted] = useState(false);
+
+  // so as formas ligadas no painel; a API recusa as outras
+  const methods = catalog.payment_methods ?? (['card', 'pix'] as PaymentMethod[]);
+  const method = methods.includes(chosenMethod) ? chosenMethod : methods[0];
 
   // o cupom vale para um plano e um ciclo: mudou um dos dois, confere de novo
   const dropCoupon = () => {
@@ -48,9 +50,21 @@ const ContractForm: React.FC<Props> = ({ catalog, busy, onCheckCoupon, onContrac
   const plan = catalog.plans.find((p) => p.code === planCode && priceOf(p, cycle) !== null && p.fits_team) ?? null;
   const price = plan ? priceOf(plan, cycle)! : 0;
   const firstCharge = coupon ? coupon.first_charge_cents : price;
+  // o cupom cobriu tudo: nada a pagar agora, a cobranca comeca no proximo vencimento
+  const free = !!plan && firstCharge === 0;
   const offered: Installments | null =
-    cycle === 'annual' && method === 'card' && plan ? (coupon?.installments ?? plan.annual_installments) : null;
+    !free && cycle === 'annual' && method === 'card' && plan ? (coupon?.installments ?? plan.annual_installments) : null;
   const chosenInstallments = offered ? Math.min(installments, offered.max) : 1;
+
+  const bestSaving = Math.max(0, ...catalog.plans.map((p) => annualSaving(p.prices)?.percent ?? 0));
+
+  // escolheu: leva ate o pagamento, que abre logo abaixo dos planos
+  const paymentRef = useRef<HTMLDivElement>(null);
+  const choose = (code: string) => {
+    setPlanCode(code);
+    dropCoupon();
+    requestAnimationFrame(() => paymentRef.current?.scrollIntoView({ block: 'center' }));
+  };
 
   const applyCoupon = async () => {
     if (!plan || !couponText.trim()) return;
@@ -82,52 +96,25 @@ const ContractForm: React.FC<Props> = ({ catalog, busy, onCheckCoupon, onContrac
             className={`px-4 py-1.5 text-sm font-semibold rounded-md ${cycle === c ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
           >
             {CYCLE_LABELS[c]}
+            {c === 'annual' && bestSaving > 0 && <span className={`ml-1.5 text-xs ${cycle === c ? 'text-white' : 'text-green-700'}`}>até {bestSaving}% a menos</span>}
           </button>
         ))}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {catalog.plans.map((p) => {
-          const value = priceOf(p, cycle);
-          const disabled = value === null || !p.fits_team;
-          const selected = plan?.code === p.code;
-          return (
-            <button
-              key={p.code}
-              type="button"
-              disabled={disabled}
-              aria-pressed={selected}
-              onClick={() => { setPlanCode(p.code); dropCoupon(); }}
-              className={`text-left rounded-xl border p-4 bg-white disabled:opacity-50 disabled:cursor-not-allowed ${selected ? 'border-primary-600 ring-2 ring-primary-200' : 'border-gray-200 hover:border-primary-300'}`}
-            >
-              <span className="block text-base font-bold text-gray-900">{p.name}</span>
-              <span className="block mt-1 text-xl font-bold text-gray-900">
-                {value === null ? '—' : money(value)}
-                <span className="text-xs font-medium text-gray-500"> {cycle === 'monthly' ? 'por mês' : 'por ano'}</span>
-              </span>
-              <span className="block mt-2 text-xs text-gray-500">{usersText(p)}</span>
-              {!p.fits_team && (
-                <span className="block mt-1 text-xs text-red-700">
-                  A equipe tem {catalog.team.active_users} pessoas ativas: não cabe neste plano.
-                </span>
-              )}
-              {value === null && <span className="block mt-1 text-xs text-gray-500">Sem opção {CYCLE_LABELS[cycle].toLowerCase()}.</span>}
-            </button>
-          );
-        })}
-      </div>
+      <PlanCards plans={catalog.plans} cycle={cycle} selected={plan?.code ?? null} activeUsers={catalog.team.active_users} textOf={textOf} onSelect={choose} />
 
       {plan && (
-        <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+        <div ref={paymentRef} className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+          <h3 className="text-base font-bold text-gray-900">Pagamento do plano {plan.name}, {CYCLE_LABELS[cycle].toLowerCase()}</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium text-gray-700">
-              Forma de pagamento
+              {free ? 'Forma de pagamento das próximas cobranças' : 'Forma de pagamento'}
               <select
                 value={method}
                 onChange={(e) => { setMethod(e.target.value as PaymentMethod); setInstallments(1); }}
                 className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
               >
-                {(Object.keys(METHOD_LABELS) as PaymentMethod[]).map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+                {methods.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </label>
 
@@ -178,6 +165,7 @@ const ContractForm: React.FC<Props> = ({ catalog, busy, onCheckCoupon, onContrac
               {money(firstCharge)}
               {coupon && <span className="ml-2 text-sm font-medium text-gray-400 line-through">{money(price)}</span>}
             </p>
+            {free && <p className="mt-1 text-sm text-gray-600">Nada a pagar agora: o plano fica ativo na hora e a cobrança começa no próximo vencimento, por link enviado ao seu e-mail.</p>}
           </div>
 
           <label className="flex items-start gap-2 text-sm text-gray-700">
@@ -191,7 +179,7 @@ const ContractForm: React.FC<Props> = ({ catalog, busy, onCheckCoupon, onContrac
             onClick={() => onContract({ planCode: plan.code, cycle, method, installments: chosenInstallments, couponCode: coupon?.code ?? '' })}
             className="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
           >
-            {busy ? 'Abrindo o pagamento…' : 'Ir para o pagamento'}
+            {free ? (busy ? 'Ativando…' : 'Ativar o plano') : busy ? 'Abrindo o pagamento…' : 'Ir para o pagamento'}
           </button>
           {!!couponText.trim() && !coupon && <p className="text-xs text-gray-500">Aplique o cupom ou apague o campo para continuar.</p>}
         </div>

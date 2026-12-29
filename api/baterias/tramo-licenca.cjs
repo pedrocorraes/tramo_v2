@@ -325,6 +325,19 @@ const OF = {};
     }
     r = await call('POST', '/api/v1/subscription/management-link', undefined, ana.token);
     check('Titular sem CNPJ/CPF no escritorio: 422 OFFICE-DOCUMENT com a orientacao', r.status === 422 && r.json.code === 'OFFICE-DOCUMENT' && /Configura/.test(r.json.error), r.json);
+    // o documento digitado na hora de assinar, inclusive com o teste vencido (escritorio em somente leitura)
+    const leo = await conta(email('leo'), 'Leo Sem Documento');
+    sql(`update public.offices set created_at = now() - interval '90 days' where id='${leo.office}'`);
+    r = await call('POST', '/api/v1/subscription/management-link', { document: '11.111.111/1111-11' }, leo.token);
+    check('documento que nao existe: 422 OFFICE-DOCUMENT, e nada e gravado', r.status === 422 && r.json.code === 'OFFICE-DOCUMENT' && sql(`select coalesce(cnpj, '') from public.offices where id='${leo.office}'`) === '', r.json);
+    const leoDoc = cnpj();
+    r = await call('POST', '/api/v1/subscription/management-link', { document: leoDoc }, leo.token);
+    check('documento certo, com o teste vencido: 200, e fica no cadastro do escritorio', r.status === 200 && /codigo=/.test(r.json.data.url) && sql(`select regexp_replace(cnpj, '[^0-9]', '', 'g') from public.offices where id='${leo.office}'`) === leoDoc, r.json);
+    if (gil) {
+      r = await call('POST', '/api/v1/subscription/management-link', { document: cnpj() }, gil.token);
+      check('a Gerente nao grava documento por aqui: 403', r.status === 403, r.json);
+    }
+
     r = await call('POST', '/api/v1/subscription/management-link', undefined, bia.token);
     check('licenca manual: 409 LICENSE-MANUAL (sem link)', r.status === 409 && r.json.code === 'LICENSE-MANUAL', r.json);
 

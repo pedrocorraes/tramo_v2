@@ -31,6 +31,7 @@ type
     PayerEmail: string;
     Description: string;
     ExpiresAt: TDateTime;   { UTC }
+    ReturnUrl: string;      { para onde o comprador volta; '' = o endereco padrao da integracao }
   end;
 
   TCheckoutResult = record

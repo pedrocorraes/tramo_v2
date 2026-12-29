@@ -160,6 +160,17 @@ type
     property Active: Boolean read FActive write FActive;
   end;
 
+  TPayChoiceBody = class
+  private
+    FPaymentMethod: string;
+    FInstallments: Integer;
+  public
+    [MVCSwagJSONSchemaField(stString, 'payment_method', 'card, pix ou boleto (so as formas ligadas no painel).', True)]
+    property PaymentMethod: string read FPaymentMethod write FPaymentMethod;
+    [MVCSwagJSONSchemaField(stInteger, 'installments', 'Parcelas: so no plano anual, no cart'#$00E3'o.', False)]
+    property Installments: Integer read FInstallments write FInstallments;
+  end;
+
   TCouponCheckBody = class
   private
     FCode: string;

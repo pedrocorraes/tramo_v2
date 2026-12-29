@@ -48,6 +48,9 @@ function JsonStr(const AObj: TJSONObject; const AName: string; const ADefault: s
   (LGPD). nil se o corpo estiver vazio. Quem chama libera. }
 function BodyShape(const ABody: string): TJSONValue;
 
+{ CPF (11 digitos) ou CNPJ (14) com os digitos verificadores certos. So digitos. }
+function IsValidDocument(const ADigits: string): Boolean;
+
 implementation
 
 constructor ETramoHttp.Create(const AStatus: Integer; const ACode, AMessage: string);
@@ -281,6 +284,39 @@ begin
   finally
     LValue.Free;
   end;
+end;
+
+function IsValidDocument(const ADigits: string): Boolean;
+var
+  I, LPass, LLen, LWeight, LSum, LDigit: Integer;
+begin
+  LLen := Length(ADigits);
+  if (LLen <> 11) and (LLen <> 14) then
+    Exit(False);
+  for I := 1 to LLen do
+    if not CharInSet(ADigits[I], ['0'..'9']) then
+      Exit(False);
+  if ADigits = StringOfChar(ADigits[1], LLen) then
+    Exit(False);
+  { os dois ultimos digitos, um de cada vez; os pesos contam da direita: no CNPJ voltam a 2 depois do 9 }
+  for LPass := LLen - 1 to LLen do
+  begin
+    LSum := 0;
+    LWeight := 2;
+    for I := LPass - 1 downto 1 do
+    begin
+      LSum := LSum + (Ord(ADigits[I]) - Ord('0')) * LWeight;
+      Inc(LWeight);
+      if (LLen = 14) and (LWeight > 9) then
+        LWeight := 2;
+    end;
+    LDigit := 11 - (LSum mod 11);
+    if LDigit > 9 then
+      LDigit := 0;
+    if LDigit <> Ord(ADigits[LPass]) - Ord('0') then
+      Exit(False);
+  end;
+  Result := True;
 end;
 
 end.

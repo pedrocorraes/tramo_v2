@@ -721,6 +721,9 @@ begin
     { sem endereco no painel: volta para a tela da assinatura (o Mercado Pago so aceita https) }
     if (LReturn = '') and Trim(GCfg.Get('management.front_url', '')).StartsWith('https://', True) then
       LReturn := Trim(GCfg.Get('management.front_url', ''));
+    { renovacao: volta para a pagina de pagamento dela, que abre sem entrar no Tramo }
+    if AReq.ReturnUrl.StartsWith('https://', True) then
+      LReturn := AReq.ReturnUrl;
     if LReturn <> '' then
     begin
       LOnline := TJSONObject.Create;

@@ -131,6 +131,7 @@ begin
   FMVC.AddController(TAdminSimController);
   FMVC.AddController(TAdminIntegrationController);
   FMVC.AddController(TAdminManageController);
+  FMVC.AddController(TAdminPayPageController);
   FMVC.AddController(TAdminSubsController);
   FMVC.AddController(TAdminWebhookController);
   FMVC.AddController(TAdminBlingController);

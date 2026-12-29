@@ -18,15 +18,17 @@ Nesta revisão: respostas do Pedro de 14/12 (11A, 11B e 11C), o nome `tramo-admi
 - **Telas:** feitas por um desenvolvedor front, à parte, usando só essa API. As regras abaixo ficam na API, não nas telas.
 - **API do Tramo:** fica desacoplada. Guarda só a cópia da licença de cada escritório e aplica limites, teste, tolerância e somente leitura. Não guarda dado de cobrança.
 - Se a cobrança sair do ar, o Tramo segue funcionando com a última licença recebida.
-- Meios de pagamento: **cartão, Pix e boleto**, pelo Mercado Pago. Nota fiscal pelo **Bling**.
+- Meios de pagamento: **cartão, Pix e boleto**, pelo Mercado Pago. O painel liga e desliga cada um em Configurações → Condições de pagamento; o **boleto vem desligado** (29/12/2026, decisão do Ralph). Desligar não muda quem já assina. Nota fiscal pelo **Bling**.
 
 ## 2. Formas de contratar: mensal ou anual
 
 | Ciclo | Meios | Renovação | Permanência |
 |---|---|---|---|
-| Mensal | cartão, Pix, boleto | cartão automática; Pix e boleto por link a cada mês | nenhuma |
-| Anual à vista, com desconto | cartão, Pix, boleto | cartão automática; Pix e boleto por link a cada ano | 12 meses |
-| Anual parcelado (opcional) | cartão | link novo a cada ano | 12 meses |
+| Mensal | cartão, Pix, boleto | por link a cada mês: o cliente escolhe a forma | nenhuma |
+| Anual à vista, com desconto | cartão, Pix, boleto | por link a cada ano: o cliente escolhe a forma | 12 meses |
+| Anual parcelado (opcional) | cartão | por link a cada ano: o cliente escolhe a forma e as parcelas | 12 meses |
+
+**Renovação (29/12/2026, decisão do Ralph):** não há cobrança automática no cartão. O e-mail leva a uma página que abre sem login; o cliente escolhe Pix ou cartão (as formas ligadas no painel) e o link é gerado na hora. Renovação vencida leva multa e juros em qualquer forma.
 
 ### Parcelamento
 
@@ -45,11 +47,12 @@ Nesta revisão: respostas do Pedro de 14/12 (11A, 11B e 11C), o nome `tramo-admi
 ### Cupons de desconto (21/12/2026, decisões do Ralph)
 
 - **Cupom da Tramo**, cadastrado no painel (`/cupons`); o Sócio digita o código ao contratar no Tramo. O Tramo aplica o desconto **antes** de criar a cobrança: o Mercado Pago recebe o valor já com desconto. O campo "Inserir cupom" da página do Mercado Pago é outra coisa (campanhas da conta do Mercado Pago); se alguém pagar menos por ele, a cobrança não fecha e vira a pendência "valor diferente".
-- **Desconto:** percentual (0,01% a 99%) ou valor fixo em reais.
+- **Desconto:** percentual (0,01% a 100%) ou valor fixo em reais.
 - **Duração:** só na primeira cobrança; nas N primeiras cobranças (2 a 120, a primeira conta); ou em todas, enquanto a assinatura durar. No anual, cada cobrança é um ano.
 - **Limites:** validade (de/até, em dias), limite total de usos, um uso por escritório, planos e ciclos (mensal, anual) em que vale; o cupom pode ser desativado.
 - **Regra fixa:** o código, o desconto e a duração não mudam depois de criados (quem usou tem aquela regra). Desativar ou vencer o cupom não tira o desconto de quem já usou.
-- **Mínimo:** a cobrança com cupom nunca fica abaixo de R$ 1,00. Período grátis é o teste grátis, não cupom.
+- **Cupom que zera o valor (29/12/2026, decisão do Ralph):** do plano ou do pacote extra, não gera cobrança nem NFS-e; o acesso vale normalmente e a cobrança só sai no próximo vencimento. A venda de pacote extra ainda não existe; a regra valerá quando existir.
+- **Mínimo:** fora o zero, a cobrança nunca fica abaixo de R$ 1,00.
 - **Valores:** a cobrança guarda o desconto; a nota sai pelo valor pago; parcelas, multa e juros de atraso, desistência e devolução do anual seguem o valor cobrado (com desconto). O preço de tabela da assinatura não muda.
 - **Aviso ao cliente:** o e-mail de renovação diz o desconto enquanto ele vale e, na primeira cobrança sem ele, que o valor volta ao preço do plano.
 - **Uso devolvido:** a contratação que nunca foi paga (trocada, vencida ou cancelada antes de pagar) devolve o uso. A desistência em 7 dias devolve o dinheiro, não o uso.

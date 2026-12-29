@@ -43,6 +43,7 @@ export function ParcelamentoBloco({ p, aoMudar }: { p: Parcelamento; aoMudar: (n
 
   return (
     <div className="cartao p-6">
+      <h2 className="mb-1 text-lg text-paper-50">Parcelamento do anual no cartão</h2>
       <p className="text-paper-100">
         {atual ? (
           <>

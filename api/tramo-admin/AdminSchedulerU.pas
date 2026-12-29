@@ -91,6 +91,12 @@ end;
 
 { ---- 3: cobrancas de renovacao ---- }
 
+{ O campo checkout.url dos e-mails de cobranca: a pagina de pagamento, que vale enquanto a cobranca estiver em aberto. }
+function PayLinkField(const APublicId: string): string;
+begin
+  Result := ',"checkout":{"url":' + JsonQuote(RenewalPayUrl(APublicId)) + '}';
+end;
+
 { Gera a cobranca da proxima renovacao de UMA assinatura (idempotente: o indice unico impede duas por periodo). }
 function RenewalInvoiceFor(const ASubId: Int64; const ANow: TDateTime): Boolean;
 var
@@ -103,6 +109,7 @@ begin
       LSub: TSubRow;
       LStart, LEnd: TDateTime;
       LVersion, LToVersion, LPrice, LInvoiceId, LDiscount, LCouponId, LCharge: Int64;
+      LPublicId: string;
       LRows: TFwkRowSet;
     begin
       if not LoadSub(ATx, ASubId, True, LSub) then
@@ -131,15 +138,16 @@ begin
         'CAST(:s AS bigint), CAST(:c AS bigint), ''renewal'', CAST(:v AS bigint), CAST(:ps AS date), CAST(:pe AS date), ' +
         'CAST(:ps2 AS date), CAST(:pr AS bigint), :cm, :m, CAST(:i AS integer), CAST(:n AS timestamptz), CAST(:dc AS bigint), ' +
         'CAST(NULLIF(:cp, '''') AS bigint)) ' +
-        'ON CONFLICT (subscription_id, period_start) WHERE kind = ''renewal'' AND status <> ''canceled'' DO NOTHING RETURNING id',
+        'ON CONFLICT (subscription_id, period_start) WHERE kind = ''renewal'' AND status <> ''canceled'' DO NOTHING RETURNING id, CAST(public_id AS text) AS pid',
         [PNum('s', LSub.Id), PNum('c', LSub.CustomerId), PNum('v', LVersion), PTxt('ps', FormatIsoDate(LStart)),
-         PTxt('pe', FormatIsoDate(LEnd)), PTxt('ps2', FormatIsoDate(LStart)), PNum('pr', LCharge), PTxt('cm', LSub.ChargeMode),
+         PTxt('pe', FormatIsoDate(LEnd)), PTxt('ps2', FormatIsoDate(LStart)), PNum('pr', LCharge), PTxt('cm', 'link'),
          PTxt('m', LSub.Method), PNum('i', LSub.Installments), PTxt('n', IsoUtcMs(ANow)), PNum('dc', LDiscount),
          PTxt('cp', IfThen(LCouponId <> 0, IntToStr(LCouponId), ''))], ATx);
       try
         if LRows.Count = 0 then
           Exit;
         LInvoiceId := Int64(LRows[0]['id']);
+        LPublicId := VarText(LRows[0]['pid']);
       finally
         LRows.Free;
       end;
@@ -147,9 +155,14 @@ begin
         ConsumeCouponCharge(ATx, LSub.Id);
       AddSubscriptionEvent(ATx, LSub.Id, 'renewal_invoice_created', '{"invoice_id":' + IntToStr(LInvoiceId) + ',"due_date":' +
         JsonQuote(FormatIsoDate(LStart)) + ',"amount_cents":' + IntToStr(LCharge) + ',"discount_cents":' + IntToStr(LDiscount) + '}', ANow);
-      if LSub.ChargeMode = 'auto' then
-        QueueEmail(ATx, 'renewal_auto_notice', LSub.CustomerId, CustomerOwnerEmail(ATx, LSub.CustomerId),
-          '{"due_date":' + JsonQuote(FormatIsoDate(LStart)) + ',"amount_cents":' + IntToStr(LCharge) + CouponEmailFields(ATx, LInvoiceId) + '}',
+      if LCharge = 0 then
+        { o cupom cobriu a renovacao inteira: quitada agora, sem link, sem cartao e sem nota }
+        SettleFreeInvoice(ATx, LInvoiceId, ANow)
+      else
+        { o link do e-mail abre a pagina em que o cliente escolhe a forma; o do Mercado Pago so nasce depois da escolha }
+        QueueEmail(ATx, 'renewal_invoice', LSub.CustomerId, CustomerOwnerEmail(ATx, LSub.CustomerId),
+          '{"invoice_id":' + JsonQuote(LPublicId) + ',"due_date":' + JsonQuote(FormatIsoDate(LStart)) + ',"amount_cents":' +
+          IntToStr(LCharge) + PayLinkField(LPublicId) + CouponEmailFields(ATx, LInvoiceId) + '}',
           'renewal:' + IntToStr(LInvoiceId), ANow);
       LCreated := True;
     end);
@@ -178,51 +191,6 @@ begin
   end;
 end;
 
-{ ---- 4: links das cobrancas de renovacao por link ---- }
-
-function StepCheckouts(const ANow: TDateTime): Integer;
-var
-  LRows: TFwkRowSet;
-  LRow: TFwkRow;
-  LCount: Integer;
-  LCheckout: TJSONObject;
-  LKey, LPublic: string;
-  LCustomerId: Int64;
-  LAmount: Int64;
-begin
-  LCount := 0;
-  LRows := GDb.Query('SELECT i.id, CAST(i.public_id AS text) AS public_id, i.customer_id FROM invoices i ' +
-    'WHERE i.kind = ''renewal'' AND i.charge_mode = ''link'' AND i.status IN (''pending'', ''overdue'') ' +
-    'AND NOT EXISTS (SELECT 1 FROM invoice_checkouts k WHERE k.invoice_id = i.id) ORDER BY i.id LIMIT 200', nil);
-  try
-    for LRow in LRows do
-    begin
-      LPublic := VarText(LRow['public_id']);
-      LCustomerId := Int64(LRow['customer_id']);
-      try
-        LCheckout := CreateInvoiceCheckout(0, LPublic, ANow);
-      except
-        on E: EAdminHttp do
-          Continue;   { provedor fora do ar: tenta na proxima rodada }
-      end;
-      try
-        LKey := 'renewal:' + IntToStr(Int64(LRow['id']));
-        LAmount := 0;
-        JIntOf(JVal(LCheckout, 'amount_cents'), LAmount);
-        QueueEmail(nil, 'renewal_invoice', LCustomerId, CustomerOwnerEmail(nil, LCustomerId),
-          '{"invoice_id":' + JsonQuote(LPublic) + ',"amount_cents":' + IntToStr(LAmount) + ',"checkout":' +
-          JVal(LCheckout, 'checkout').ToJSON + CouponEmailFields(nil, Int64(LRow['id'])) + '}', LKey, ANow);
-        Inc(LCount);
-      finally
-        LCheckout.Free;
-      end;
-    end;
-  finally
-    LRows.Free;
-  end;
-  Result := LCount;
-end;
-
 { ---- 6: lembrete no dia do vencimento ---- }
 
 function StepDueReminders(const ANow: TDateTime): Integer;
@@ -243,7 +211,7 @@ begin
       LId := Int64(LRow['id']);
       LCustomerId := Int64(LRow['customer_id']);
       QueueEmail(nil, 'due_reminder', LCustomerId, CustomerOwnerEmail(nil, LCustomerId),
-        '{"invoice_id":' + JsonQuote(VarText(LRow['public_id'])) + ',"due_date":' + JsonQuote(VarText(LRow['due'])) + '}',
+        '{"invoice_id":' + JsonQuote(VarText(LRow['public_id'])) + ',"due_date":' + JsonQuote(VarText(LRow['due'])) + PayLinkField(VarText(LRow['public_id'])) + '}',
         'due:' + IntToStr(LId), ANow);
       Inc(LCount);
     end;
@@ -284,7 +252,7 @@ begin
         GDb.Execute('UPDATE invoices SET status = ''overdue'', overdue_notified_at = CAST(:n AS timestamptz) WHERE id = CAST(:i AS bigint)',
           [PTxt('n', IsoUtcMs(ANow)), PNum('i', LInv.Id)], ATx);
         QueueEmail(ATx, 'overdue_notice', LSub.CustomerId, LOwner, '{"invoice_id":' + JsonQuote(LInv.PublicId) + ',"due_date":' +
-          JsonQuote(FormatIsoDate(LInv.DueDate)) + '}', 'overdue:' + IntToStr(LInv.Id), ANow);
+          JsonQuote(FormatIsoDate(LInv.DueDate)) + PayLinkField(LInv.PublicId) + '}', 'overdue:' + IntToStr(LInv.Id), ANow);
       end;
       if LSub.Status = 'active' then
       begin
@@ -304,7 +272,7 @@ begin
         AddSubscriptionEvent(ATx, LSub.Id, 'suspended', '{"days_late":' + IntToStr(LLate) + '}', ANow);
         QueueLicenseEvent(ATx, LSub.Id, 'license.suspended', ANow);
         QueueEmail(ATx, 'rescission_notice', LSub.CustomerId, LOwner,
-          '{"invoice_id":' + JsonQuote(LInv.PublicId) + ',"export_days":' + IntToStr(AExport) + '}',
+          '{"invoice_id":' + JsonQuote(LInv.PublicId) + ',"export_days":' + IntToStr(AExport) + PayLinkField(LInv.PublicId) + '}',
           'rescission:' + IntToStr(LSub.Id) + ':' + IntToStr(LInv.Id), ANow);
         LSub.Status := 'suspended';
         Inc(LChanged);
@@ -587,7 +555,6 @@ begin
   Step('emails', function: Integer begin Result := SendPendingEmails(ANow); end);
   Step('pending_expired', function: Integer begin Result := StepExpirePending(ANow); end);
   Step('renewal_invoices', function: Integer begin Result := StepRenewalInvoices(ANow); end);
-  Step('checkouts', function: Integer begin Result := StepCheckouts(ANow); end);
   Step('change_reminders', function: Integer begin Result := QueueChangeReminders(ANow); end);
   Step('due_reminders', function: Integer begin Result := StepDueReminders(ANow); end);
   Step('overdue', function: Integer begin Result := StepOverdue(ANow); end);

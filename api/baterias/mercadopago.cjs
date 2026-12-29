@@ -308,7 +308,9 @@ const lastOrder = () => mock.orders[mock.orders.length - 1];
   pf = lastPref();
   check('Pix: so Pix no link (cartao, boleto e caixa eletronico ficam de fora)', r.status === 201 && ['credit_card', 'debit_card', 'ticket', 'atm'].every((t) => pm(pf).not_allowed_types.includes(t)) && !pm(pf).not_allowed_types.includes('bank_transfer'), pm(pf));
   o2 = await newOffice();
+  await call('PATCH', '/settings', { pay_boleto: true });   // desligado de fabrica
   r = await contract(o2, { method: 'boleto' });
+  await call('PATCH', '/settings', { pay_boleto: null });
   pf = lastPref();
   check('boleto: so boleto no link', r.status === 201 && ['credit_card', 'debit_card', 'bank_transfer', 'atm'].every((t) => pm(pf).not_allowed_types.includes(t)) && !pm(pf).not_allowed_types.includes('ticket'), pm(pf));
   o2 = await newOffice();

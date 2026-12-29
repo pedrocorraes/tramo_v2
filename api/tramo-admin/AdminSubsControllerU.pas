@@ -253,7 +253,7 @@ end;
   A fatura e o alias i. }
 function ChargeStepsSql: string;
 begin
-  Result := '''checkout_sent_at'', (SELECT ' + SqlIso('min(k0.created_at)') + ' FROM invoice_checkouts k0 WHERE k0.invoice_id = i.id), ' +
+  Result := '''free'', i.principal_cents = 0, ''checkout_sent_at'', (SELECT ' + SqlIso('min(k0.created_at)') + ' FROM invoice_checkouts k0 WHERE k0.invoice_id = i.id), ' +
     '''tax'', (SELECT jsonb_build_object(''id'', t.id, ''status'', t.status, ''sent_to_city'', t.sent_to_city, ''number'', t.number, ' +
     '''issued_at'', ' + SqlIso('t.issued_at') + ', ''city_sent_at'', ' + SqlIso('t.city_sent_at') + ', ''last_error'', t.last_error) ' +
     'FROM tax_invoices t WHERE t.invoice_id = i.id)';
@@ -356,6 +356,9 @@ begin
       '  ''refunded_cents'', i.refunded_cents, ''mp_payment_id'', i.mp_payment_id, ''attempts'', i.attempts, ''charge_mode'', i.charge_mode, ' +
       '  ''financing_cents'', i.financing_cents, ''payment_method'', i.payment_method, ''installments'', i.installments, ' +
       '  ''discount_cents'', i.discount_cents, ''coupon_code'', (SELECT cc.code FROM coupons cc WHERE cc.id = i.coupon_id), ' + ChargeStepsSql + ', ' +
+      { renovacao em aberto: a pagina em que o cliente escolhe como pagar (a mesma do e-mail) }
+      '  ''pay_url'', CASE WHEN i.kind <> ''first'' AND i.status IN (''pending'', ''overdue'') AND CAST(:pu1 AS text) <> '''' THEN ' +
+      '    CAST(:pu2 AS text) || CAST(i.public_id AS text) END, ' +
       '  ''checkout'', (SELECT jsonb_build_object(''url'', k.checkout_url, ''amount_cents'', k.amount_cents, ''expires_at'', ' + SqlIso('k.expires_at') +
       ') FROM invoice_checkouts k WHERE k.invoice_id = i.id AND i.status IN (''pending'', ''overdue'') AND k.issuer = :iss ' +
       '  ORDER BY k.id DESC LIMIT 1)) ' +
@@ -374,7 +377,8 @@ begin
       '  ''from_version_id'', sc.from_version_id, ''to_version_id'', sc.to_version_id) ORDER BY sc.id DESC), CAST(''[]'' AS jsonb)) ' +
       '  FROM scheduled_changes sc WHERE sc.subscription_id = s.id)) AS text) AS j ' +
       'FROM subscriptions s JOIN customers c ON c.id = s.customer_id JOIN plans p ON p.id = s.plan_id ' +
-      'JOIN plan_versions v ON v.id = s.plan_version_id WHERE s.id = CAST(:i AS bigint)', [PNum('i', LId), PTxt('iss', PaymentIssuer)]);
+      'JOIN plan_versions v ON v.id = s.plan_version_id WHERE s.id = CAST(:i AS bigint)', [PNum('i', LId), PTxt('iss', PaymentIssuer),
+      PTxt('pu1', RenewalPayUrl('')), PTxt('pu2', RenewalPayUrl(''))]);
     if LJson = '' then
       raise EAdminHttp.Create(404, 'NOT-FOUND', Pt('Assinatura n'#$00E3'o encontrada.'));
     LData := TJSONObject.ParseJSONValue(LJson) as TJSONObject;
@@ -786,6 +790,11 @@ begin
       LInvoice := NormalizeUuid(JStr(LBody, 'invoice_id'));
       if LInvoice = '' then
         raise EAdminHttp.Create(422, 'VAL-SIM', Pt('invoice_id '#$00E9' obrigat'#$00F3'rio (o identificador da cobran'#$00E7'a).'));
+      { renovacao sem link ainda (o cliente nao escolheu a forma): cria um, como a pagina de pagamento faria }
+      if QueryScalar('SELECT CAST(i.id AS text) FROM invoices i WHERE i.public_id = CAST(:p AS uuid) AND i.kind <> ''first'' ' +
+        'AND i.status IN (''pending'', ''overdue'') AND NOT EXISTS (SELECT 1 FROM invoice_checkouts k WHERE k.invoice_id = i.id)',
+        [PTxt('p', LInvoice)]) <> '' then
+        CreateInvoiceCheckout(0, LInvoice, BillingNowUtc).Free;
       { o valor do link mais recente (com multa e juros, se for o caso); sem link, o principal }
       LAmountText := QueryScalar('SELECT CAST(COALESCE((SELECT k.amount_cents FROM invoice_checkouts k WHERE k.invoice_id = i.id ' +
         'ORDER BY k.id DESC LIMIT 1), i.principal_cents) AS text) FROM invoices i WHERE i.public_id = CAST(:p AS uuid)',
