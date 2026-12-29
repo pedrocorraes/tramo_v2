@@ -99,7 +99,7 @@ try {
   $srv = Join-Path $out 'servidor'
   foreach ($d in @($srv, (Join-Path $srv 'init'), (Join-Path $srv 'seed'))) { New-Item -ItemType Directory -Force $d | Out-Null }
   $copias = @{}
-  foreach ($f in @('compose.yml', 'aplicar.sh', 'backup.sh', 'backup-cifrar.sh', 'backup-enviar.sh', 'backup-testar.sh', 'configurar-nginx.sh', 'preparar-vps.sh', 'nginx-host.conf.modelo', 'nginx-limites.conf', 'env.modelo', 'admin-banco.sql')) {
+  foreach ($f in @('compose.yml', 'aplicar.sh', 'backup.sh', 'backup-cifrar.sh', 'backup-enviar.sh', 'backup-testar.sh', 'vigia.sh', 'configurar-nginx.sh', 'preparar-vps.sh', 'nginx-host.conf.modelo', 'nginx-limites.conf', 'env.modelo', 'admin-banco.sql')) {
     $copias[(Join-Path $dep "servidor\$f")] = (Join-Path $srv $f)
   }
   $copias[(Join-Path $api 'db\init\00_bootstrap.sql')] = (Join-Path $srv 'init\00_bootstrap.sql')

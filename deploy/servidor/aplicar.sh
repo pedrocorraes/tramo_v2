@@ -31,6 +31,9 @@ touch RELEASES
 mkdir -p backups pacotes
 chmod 700 backups
 ANTERIOR="$(tail -n 1 RELEASES | cut -f2)"
+# O vigia.sh nao reinicia ninguem enquanto esta trava existir: a API pode estar aplicando migrations
+exec 9> .vigia.lock
+flock -w 90 9 || echo "AVISO: o vigia.sh nao soltou a trava; seguindo"
 
 # Ambiente criado antes da API administrativa: completa o .env (segredo do banco dela, Swagger so na homologacao, CORS vazio).
 # Idempotente: o que ja existe nao e tocado.
@@ -234,8 +237,14 @@ printf '%s\t%s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')" "$VERSAO" >> RELEASES
 # sem pacote nenhum (producao promovida) o ls falha, e o pipefail derrubaria o roteiro
 { ls -1t pacotes/tramo-*.tar.gz 2>/dev/null || true; } | tail -n +4 | xargs -r rm -f
 docker image prune -f > /dev/null || true
+# A versao ja esta no ar: falha no cron vira aviso, nao derruba o deploy
+if [ -f vigia.sh ]; then
+  chmod 750 vigia.sh
+  if ! ( crontab -l 2>/dev/null | grep -vF "$DIR/vigia.sh" || true; echo "* * * * * $DIR/vigia.sh > /dev/null 2>&1" ) | crontab -; then
+    echo "AVISO: nao consegui agendar o vigia.sh no cron; um programa que travar nao sera reiniciado sozinho"
+  fi
+fi
 if [ "$AMBIENTE" = prd ]; then
-  # A versao ja esta no ar: falha no cron vira aviso, nao derruba o deploy
   if ! ( crontab -l 2>/dev/null | grep -v "$DIR/backup.sh" || true; echo "30 3 * * * $DIR/backup.sh >> $DIR/backups/cron.log 2>&1" ) | crontab -; then
     echo "AVISO: nao consegui agendar o backup diario no cron; agende $DIR/backup.sh a mao"
   fi

@@ -6,10 +6,15 @@
 # Postgres, Redis, API e e-mail nao publicam porta nenhuma: so o "web" publica, em 127.0.0.1, para o nginx do host.
 # Uso (a partir da pasta do ambiente): docker compose -f compose.yml up -d   (quem chama e o aplicar.sh)
 
+# Memoria: mem_limit e um teto, nao uma reserva. Quem passa dele e encerrado e sobe de novo sozinho, sem levar os outros
+# junto. Para mudar, MEM_<PROGRAMA> no .env. O Postgres nao tem teto (encerrar o banco derruba todos), e com oom_score_adj
+# ele e o ultimo que o servidor encerra se a memoria da maquina acabar. Quem trava sem cair: vigia.sh.
+
 services:
   postgres:
     image: postgres:17
     restart: unless-stopped
+    oom_score_adj: -800
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tramo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
@@ -28,6 +33,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    mem_limit: ${MEM_REDIS:-512m}
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
       REDISCLI_AUTH: ${REDIS_PASSWORD}
@@ -46,6 +52,7 @@ services:
   sendmail:
     image: tramo-sendmail:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
+    mem_limit: ${MEM_SENDMAIL:-256m}
     init: true
     read_only: true
     tmpfs:
@@ -68,6 +75,7 @@ services:
   api:
     image: tramo-api:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
+    mem_limit: ${MEM_API:-1536m}
     depends_on:
       postgres:
         condition: service_healthy
@@ -123,6 +131,7 @@ services:
   audit:
     image: tramo-audit:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
+    mem_limit: ${MEM_AUDIT:-384m}
     init: true
     read_only: true
     tmpfs:
@@ -150,6 +159,7 @@ services:
   admin:
     image: tramo-admin:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
+    mem_limit: ${MEM_ADMIN:-512m}
     init: true
     read_only: true
     tmpfs:
@@ -207,6 +217,7 @@ services:
   web:
     image: tramo-web:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
+    mem_limit: ${MEM_WEB:-512m}
     networks:
       - default
       - audit
@@ -225,6 +236,7 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
     restart: unless-stopped
+    mem_limit: ${MEM_MAILPIT:-256m}
     profiles: ["mailpit"]
     environment:
       MP_WEBROOT: /mailpit/
