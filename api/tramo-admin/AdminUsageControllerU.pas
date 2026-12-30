@@ -43,6 +43,17 @@ type
     [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-CONTACT)', TAdminErrorResponse)]
     procedure AddOfficeContact;
 
+    [MVCPath('/offices/($id)/contacts/($contact)/reply')]
+    [MVCHTTPMethod([httpPUT])]
+    [MVCSwagSummary('Uso', 'O que se soube depois de um contato: reply (answered|interested|not_interested|no_answer), on (aaaa-mm-dd), ' +
+      'note e next_at. Regravar corrige.', 'setUsageContactReply')]
+    [MVCSwagParam(plPath, 'id', 'Identificador do escrit'#$00F3'rio no app', ptString, True)]
+    [MVCSwagParam(plPath, 'contact', 'Identificador do contato', ptInteger, True)]
+    [MVCSwagResponses(200, 'O mesmo do GET do escrit'#$00F3'rio')]
+    [MVCSwagResponses(404, 'Contato n'#$00E3'o encontrado (USAGE-CONTACT-NOT-FOUND)', TAdminErrorResponse)]
+    [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-CONTACT)', TAdminErrorResponse)]
+    procedure ReplyContact;
+
     [MVCPath('/offices/($id)/email')]
     [MVCHTTPMethod([httpPOST])]
     [MVCSwagSummary('Uso', 'Pr'#$00E9'via (send=false) ou envio de um texto de contato: kind, message (recado, opcional) e send.', 'usageContactEmail')]
@@ -139,6 +150,29 @@ begin
       LId := OfficeId;
       LBody := ReadBody;
       AddContact(LId, LBody, LMe.Username, ClientIp);
+      RenderDataText(200, UsageOfficeJson(LId));
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminUsageController.ReplyContact;
+var
+  LMe: TAdminUser;
+  LBody: TJSONObject;
+  LId: string;
+begin
+  LBody := nil;
+  try
+    try
+      LMe := Authenticate;
+      LId := OfficeId;
+      LBody := ReadBody;
+      SetContactReply(LId, Context.Request.Params['contact'], LBody, LMe.Username, ClientIp);
       RenderDataText(200, UsageOfficeJson(LId));
     except
       on E: Exception do

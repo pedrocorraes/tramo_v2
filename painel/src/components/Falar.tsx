@@ -9,9 +9,11 @@ import {
   type DetalheDeUso,
   type ResultadoDoContato,
 } from '../lib/api';
-import { data as dia, dataHora, diaCivil } from '../lib/format';
+import { data as dia } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { assuntoSugerido, CANAL, haQuanto, primeiroNome, RESULTADO } from '../lib/uso';
+import { ItemDeContato } from './Contatos';
+import { Paginador, usePaginas } from './Paginas';
 import { Aba, Abas, useAbas } from './Abas';
 import { BotaoCopiar } from './BotaoCopiar';
 import { Dialogo } from './Dialogo';
@@ -126,7 +128,7 @@ function Corpo({ d, id, aoMudar, aoEnviar }: { d: DetalheDeUso; id: string; aoMu
         <Anotar id={id} aoMudar={aoMudar} aoGravar={() => setAba('historico')} />
       </Aba>
       <Aba ativa={aba === 'historico'} className="mt-4">
-        <Historico d={d} />
+        <Historico d={d} aoGravar={aoMudar} porPagina={2} />
       </Aba>
 
       <div className="mt-5 border-t border-ink-700 pt-4 text-sm">
@@ -147,6 +149,7 @@ function Email({ d, id, aoEnviar }: { d: DetalheDeUso; id: string; aoEnviar: () 
   const sugerido = assuntoSugerido(d.office);
   const [kind, setKind] = useState(() => (d.templates.some((t) => t.kind === sugerido) ? sugerido : (d.templates[0]?.kind ?? '')));
   const [recado, setRecado] = useState('');
+  const [nota, setNota] = useState('');
   const [previa, setPrevia] = useState<{ subject: string; html: string } | null>(null);
   const [ocupado, setOcupado] = useState<'previa' | 'envio' | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -155,10 +158,11 @@ function Email({ d, id, aoEnviar }: { d: DetalheDeUso; id: string; aoEnviar: () 
     setOcupado(send ? 'envio' : 'previa');
     setAviso(null);
     try {
-      const r = await emailDeContato(id, { kind, message: recado.trim(), send });
+      const r = await emailDeContato(id, { kind, message: recado.trim(), note: nota.trim(), send });
       if (send) {
         setPrevia(null);
         setRecado('');
+        setNota('');
         setAviso({ ok: true, texto: d.email_real ? `E-mail enviado para ${r.to}.` : 'Envio simulado: neste ambiente nenhum e-mail sai de verdade. O contato ficou anotado.' });
         aoEnviar();
       } else {
@@ -207,6 +211,10 @@ function Email({ d, id, aoEnviar }: { d: DetalheDeUso; id: string; aoEnviar: () 
           placeholder="Entra no meio do texto pronto."
           className="campo mt-2 w-full resize-y"
         />
+      </label>
+      <label className="block">
+        <span className="rotulo block">Observação (só no painel, não vai ao cliente)</span>
+        <input value={nota} onChange={(x) => setNota(x.target.value)} maxLength={1000} className="campo mt-2 w-full" />
       </label>
       {previa && (
         <div>
@@ -302,23 +310,19 @@ function Anotar({ id, aoMudar, aoGravar }: { id: string; aoMudar: (n: DetalheDeU
   );
 }
 
-export function Historico({ d, limite }: { d: DetalheDeUso; limite?: number }) {
+export function Historico({ d, aoGravar, porPagina }: { d: DetalheDeUso; aoGravar: (n: DetalheDeUso) => void; porPagina: number }) {
+  const pag = usePaginas(`contatos-${d.office.office_id}`, d.contacts, porPagina);
   if (!d.contacts.length) return <p className="text-paper-500">Nenhum contato anotado.</p>;
   return (
-    <ul className="max-h-64 space-y-3 overflow-y-auto">
-      {d.contacts.slice(0, limite).map((c) => (
-        <li key={c.id} className="border-l-2 border-ink-600 pl-3">
-          <p className="text-sm text-paper-100">
-            {CANAL[c.channel]}
-            {c.subject && ` · ${c.subject}`} · {RESULTADO[c.result]}
-          </p>
-          <p className="num text-[13px] text-paper-500">
-            {dataHora(c.at)} · {c.by_user}
-            {c.next_at && !c.next_done && ` · falar de novo em ${diaCivil(c.next_at)}`}
-          </p>
-          {c.note && <p className="mt-0.5 break-words text-sm text-paper-300">{c.note}</p>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-3">
+        {pag.visiveis.map((c) => (
+          <li key={c.id} className="border-l-2 border-ink-600 pl-3">
+            <ItemDeContato c={c} aoGravar={aoGravar} />
+          </li>
+        ))}
+      </ul>
+      <Paginador p={pag} />
+    </>
   );
 }

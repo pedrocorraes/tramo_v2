@@ -12,6 +12,7 @@ const CAMPOS: { k: Numeros; rotulo: string; ajuda: string; min: number; max: num
   { k: 'offday_weight_percent', rotulo: 'Peso de fim de semana e feriado (%)', ajuda: '0: esses dias não contam como parado. 100: contam como dia útil.', min: 0, max: 100 },
   { k: 'trial_storage_gb', rotulo: 'Espaço no teste grátis (GB)', ajuda: 'Quanto quem está em teste pode guardar. 0: sem limite.', min: 0, max: 1000 },
   { k: 'storage_margin_percent', rotulo: 'Margem do armazenamento (%)', ajuda: 'O envio só é recusado acima do limite mais esta margem.', min: 0, max: 100 },
+  { k: 'glance_seconds', rotulo: '"Só olhou": até (segundos)', ajuda: 'Tempo na tela da assinatura. Acima disso, sem escolher nada, é "analisou".', min: 1, max: 120 },
 ];
 
 /** Os números que mudam o que as telas de uso e consumo mostram. */
@@ -31,6 +32,7 @@ export function FormularioDePrazos({ atual, aoGravar, comFeriados = false }: { a
     offday_weight_percent: atual.offday_weight_percent,
     trial_storage_gb: atual.trial_storage_gb,
     storage_margin_percent: atual.storage_margin_percent,
+    glance_seconds: atual.glance_seconds,
   }));
   const [feriados, setFeriados] = useState<Feriado[]>(atual.holidays ?? []);
   const [ocupado, setOcupado] = useState(false);

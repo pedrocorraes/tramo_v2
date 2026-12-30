@@ -17,6 +17,7 @@ import {
   Clock,
 } from "lucide-react";
 import TramoLogo from "../components/ui/TramoLogo.tsx";
+import PasswordRules from "../components/auth/PasswordRules.tsx";
 
 // ============================================================================
 // InviteLanding — Rota pública /invite/:token
@@ -433,6 +434,7 @@ const InviteLanding: React.FC = () => {
                     {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
+                {mode === "register" && <PasswordRules password={password} />}
               </div>
 
               {formError && (

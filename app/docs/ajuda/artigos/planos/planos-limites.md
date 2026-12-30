@@ -11,7 +11,7 @@ palavras_chave: [limite de usuários, usuários do plano, limite atingido, quant
 relacionados: [equipe-adicionar, portal-convidar, equipe-arquivar, planos-comparar, config-assinatura]
 arquivos: [src/pages/TeamManagement.tsx, src/components/projects/ProjectGuestsModal.tsx, src/config/plans.ts, src/contexts/PlanContext.tsx]
 publico: sim
-atualizado_em: 2026-11-13
+atualizado_em: 2026-12-30
 aula:
 ---
 
@@ -23,6 +23,7 @@ Cada plano tem um número de usuários da equipe e um número de convidados do p
 *O contador fica ao lado de Nomes dos papéis. No limite, o número fica vermelho.*
 
 - Em **Equipe**, o contador **Usuários: N de M** mostra quantas vagas o escritório usa. Contam as pessoas **ativas** e os **convites pendentes**; os arquivados não contam. Sem limite na licença, o contador diz **(sem limite)**.
+- O Sócio Titular vê o mesmo número, junto com o armazenamento e os convidados do portal, em **Configurações › Consumo do plano**.
 - O número **M** vem da licença do escritório: Basic 2, Pro 5 e Premium 10, mais os pacotes contratados. A aba **Assinatura** mostra o mesmo número.
 - No limite, **Adicionar …** e **Reativar** abrem a janela **Limite de usuários**: **Limite de usuários do plano atingido (N de M). Para convidar mais pessoas, arquive alguém da equipe ou mude de plano.**
 - O limite vale sempre: um convite ou uma reativação acima dele é recusado.

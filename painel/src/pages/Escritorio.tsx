@@ -5,10 +5,11 @@ import { getUsoDoEscritorio, type DetalheDeUso } from '../lib/api';
 import { data as dia, numero } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
-import { FASE, haQuanto, INTERESSE, MOTIVO_DE_SAUDE, nomeDaPasta, nomeDaTela, PAROU, plural, SAUDE, situacaoDoEspaco, tamanho, ultimosDias, diasSemExpediente } from '../lib/uso';
+import { ASSINATURA, duracao, FASE, haQuanto, INTERESSE, MOTIVO_DE_SAUDE, nomeDaPasta, nomeDaTela, PAROU, plural, SAUDE, situacaoDoEspaco, tamanho, ultimosDias, diasSemExpediente } from '../lib/uso';
 import { Aba, Abas, useAbas } from '../components/Abas';
 import { Chip } from '../components/Chip';
 import { ErroTela, Esqueleto } from '../components/Estados';
+import { ComoLer } from '../components/ComoLer';
 import { BotaoFalar, Falar, Historico } from '../components/Falar';
 import { Barra, ColunasPorDia } from '../components/Grafico';
 
@@ -149,6 +150,7 @@ export default function Escritorio() {
   const fase = FASE[e.phase];
   const interesse = e.interest ? INTERESSE[e.interest] : null;
   const saude = e.health ? SAUDE[e.health] : null;
+  const antesDeAssinar = e.phase === 'trial' || e.phase === 'not_converted';
 
   return (
     <div>
@@ -167,10 +169,13 @@ export default function Escritorio() {
             </span>
           </p>
         </div>
-        <BotaoFalar nome={e.name} bloqueado={e.no_contact} aoAbrir={() => setFalar(e.office_id)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ComoLer tela="ficha" inicial={aba} />
+          <BotaoFalar nome={e.name} bloqueado={e.no_contact} aoAbrir={() => setFalar(e.office_id)} />
+        </div>
       </div>
 
-      <dl className="cartao mt-4 grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className={`cartao mt-4 grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-3 ${antesDeAssinar ? 'lg:grid-cols-4 xl:grid-cols-7' : 'lg:grid-cols-6'}`}>
         <Fato nome="Cadastro">{dia(e.created_at)}</Fato>
         <Fato nome="Último uso">{haQuanto(e.last_seen_at)}</Fato>
         <Fato nome="Dias de uso">{numero(e.use_days)}</Fato>
@@ -184,6 +189,17 @@ export default function Escritorio() {
           <Fato nome="Atenção a">{e.reasons.length ? e.reasons.map((r) => MOTIVO_DE_SAUDE[r]).join(', ') : 'nada'}</Fato>
         ) : (
           <Fato nome="Teste até">{dia(e.trial_end)}</Fato>
+        )}
+        {antesDeAssinar && (
+          <Fato nome="Assinatura">
+            {e.checkout ? ASSINATURA[e.checkout].texto : 'não abriu'}
+            {e.checkout_visits > 0 && (
+              <span className="block text-[13px] text-paper-500">
+                <span className="block whitespace-nowrap">{plural(e.checkout_visits, 'visita', 'visitas')}</span>
+                <span className="block whitespace-nowrap">maior: {duracao(e.checkout_seconds ?? 0)}</span>
+              </span>
+            )}
+          </Fato>
         )}
       </dl>
 
@@ -206,7 +222,7 @@ export default function Escritorio() {
       </Aba>
       <Aba ativa={aba === 'contatos'} className="mt-3">
         <section className="cartao px-4 py-4">
-          <Historico d={d} />
+          <Historico d={d} aoGravar={recarregar} porPagina={3} />
         </section>
       </Aba>
       <Falar id={falar} aoFechar={() => setFalar(null)} aoMudar={recarregar} />

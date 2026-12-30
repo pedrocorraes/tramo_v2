@@ -21,6 +21,9 @@ import {
 } from '../lib/uso';
 import { Aba, Abas, useAbas } from '../components/Abas';
 import { Chip } from '../components/Chip';
+import { ComoLer } from '../components/ComoLer';
+import { ListaDeContatos } from '../components/Contatos';
+import { SeloDaAssinatura } from '../components/SeloDaAssinatura';
 import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
 import { BotaoFalar, Falar } from '../components/Falar';
 import { Barra } from '../components/Grafico';
@@ -32,6 +35,7 @@ const PERIODOS = [7, 30, 90, 365];
 const POR_PAGINA = 8;
 
 type AoFalar = (id: string) => void;
+
 
 /** O nome do escritório (abre o detalhe) com o Titular e o último contato embaixo. */
 function Nome({ e, abaixo }: { e: EscritorioEmUso; abaixo?: ReactNode }) {
@@ -160,14 +164,14 @@ function VisaoGeral({ p, aoFalar }: { p: PaginaDeUso; aoFalar: AoFalar }) {
 
 /* ------------------------------------------------------------------ em teste */
 
-const GRADE_TESTE = 'md:grid-cols-[minmax(0,1.6fr)_90px_90px_70px_70px_100px_96px]';
+const GRADE_TESTE = 'md:grid-cols-[minmax(0,1.6fr)_80px_90px_60px_60px_96px_150px_96px]';
 
 function EmTeste({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: AoFalar }) {
-  const pag = usePaginas('uso-teste', lista, POR_PAGINA);
+  const pag = usePaginas('uso-teste', lista, POR_PAGINA - 1);
   if (!lista.length) return <Vazio titulo="Ninguém em teste agora.">Os cadastros novos aparecem aqui.</Vazio>;
   return (
     <>
-      <Lista grade={GRADE_TESTE} colunas={['Escritório', 'Termina em', 'Último uso', 'Dias de uso', 'Passos', 'Interesse', '']}>
+      <Lista grade={GRADE_TESTE} colunas={['Escritório', 'Termina em', 'Último uso', 'Dias de uso', 'Passos', 'Interesse', 'Assinatura', '']}>
         {pag.visiveis.map((e) => {
           const i = e.interest ? INTERESSE[e.interest] : null;
           return (
@@ -178,6 +182,7 @@ function EmTeste({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: AoFala
               <Cel rotulo="Dias de uso" className="num">{numero(e.use_days)}</Cel>
               <Cel rotulo="Primeiros passos" className="num">{e.steps} de 5</Cel>
               <span>{i && <Chip tom={i.tom}>{i.texto}</Chip>}</span>
+              <Cel rotulo="Assinatura"><SeloDaAssinatura e={e} /></Cel>
               <span className="md:text-right">
                 <BotaoFalar nome={e.name} bloqueado={e.no_contact} aoAbrir={() => aoFalar(e.office_id)} />
               </span>
@@ -193,7 +198,7 @@ function EmTeste({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: AoFala
 
 /* ------------------------------------------------------------------ não converteu */
 
-const GRADE_NAO = 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_100px_80px_96px]';
+const GRADE_NAO = 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_90px_70px_150px_96px]';
 
 function NaoConverteu({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: AoFalar }) {
   const [onde, setOnde] = useState<ParouEm>('');
@@ -220,13 +225,14 @@ function NaoConverteu({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: A
           </button>
         ))}
       </div>
-      <Lista grade={GRADE_NAO} colunas={['Escritório', 'Parou em', 'Venceu há', 'Dias de uso', '']}>
+      <Lista grade={GRADE_NAO} colunas={['Escritório', 'Parou em', 'Venceu há', 'Dias de uso', 'Assinatura', '']}>
         {pag.visiveis.map((e) => (
           <li key={e.office_id} className={`${linha} ${GRADE_NAO}`}>
             <Nome e={e} abaixo={`${e.owner_name} · ${contato(e)}`} />
             <Cel rotulo="Parou em" className="!text-paper-100">{e.stopped_at ? PAROU[e.stopped_at] : '—'}</Cel>
             <Cel rotulo="Venceu há" className="num">{e.days_since_end ? plural(e.days_since_end, 'dia', 'dias') : e.days_left ? 'no prazo' : 'hoje'}</Cel>
             <Cel rotulo="Dias de uso" className="num">{numero(e.use_days)}</Cel>
+            <Cel rotulo="Assinatura"><SeloDaAssinatura e={e} /></Cel>
             <span className="md:text-right">
               <BotaoFalar nome={e.name} bloqueado={e.no_contact} aoAbrir={() => aoFalar(e.office_id)} />
             </span>
@@ -355,7 +361,7 @@ export default function Uso() {
   const [prazos, setPrazos] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [aba, setAba] = useAbas(['visao', 'teste', 'nao-converteu', 'assinantes', 'cancelados', 'novidades', 'paginas']);
+  const [aba, setAba] = useAbas(['visao', 'teste', 'nao-converteu', 'assinantes', 'cancelados', 'contatos', 'novidades', 'paginas']);
 
   async function atualizar() {
     setAtualizando(true);
@@ -383,7 +389,7 @@ export default function Uso() {
         <div>
           <h1 className="text-[26px] leading-tight">Uso do sistema</h1>
           <p className="mt-1 text-paper-300">
-            Quem está testando, quem não assinou e como vão os assinantes.
+            Testes, não convertidos e assinantes.
             {p?.settings.synced_at && <span className="text-paper-500"> Dados de {dataHora(p.settings.synced_at)}.</span>}
           </p>
         </div>
@@ -395,6 +401,7 @@ export default function Uso() {
               </option>
             ))}
           </select>
+          <ComoLer inicial={aba} />
           <button type="button" onClick={() => setPrazos(true)} disabled={!p} className="botao-discreto !py-2">
             <SlidersHorizontal aria-hidden className="h-4 w-4" /> Prazos
           </button>
@@ -429,6 +436,7 @@ export default function Uso() {
               { id: 'nao-converteu', nome: `Não converteu (${nao.length})` },
               { id: 'assinantes', nome: `Assinantes (${assinantes.length})`, alerta: p.overview.risk },
               { id: 'cancelados', nome: `Cancelamentos (${p.cancellations.length})` },
+              { id: 'contatos', nome: `Contatos (${p.contacts.length})` },
               { id: 'novidades', nome: `Novidades (${todos.filter(recebeNovidades).length})` },
               { id: 'paginas', nome: 'Páginas' },
             ]}
@@ -447,6 +455,9 @@ export default function Uso() {
           </Aba>
           <Aba ativa={aba === 'cancelados'} className="mt-3">
             <Cancelados p={p} aoFalar={setFalar} />
+          </Aba>
+          <Aba ativa={aba === 'contatos'} className="mt-3">
+            <ListaDeContatos lista={p.contacts} aoMudar={recarregar} />
           </Aba>
           <Aba ativa={aba === 'novidades'} className="mt-3">
             <Novidades escritorios={todos} aoMudar={recarregar} />

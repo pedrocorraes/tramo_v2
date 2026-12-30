@@ -24,6 +24,7 @@ import {
   type Subscription,
   type TaxInvoice,
 } from '../services/subscriptionApi.ts';
+import { useCheckoutVisit } from '../hooks/useCheckoutVisit.ts';
 import { featureText, parseTexts } from '../services/planCatalogService.ts';
 import { BaseKey, FeatureKey } from '../config/plans.ts';
 import { day, money } from '../utils/subscriptionFormat.ts';
@@ -93,6 +94,7 @@ const ManageSubscription: React.FC = () => {
   }, [code, expire, navigate]);
 
   const token = session?.token;
+  const markChosen = useCheckoutVisit(token);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -259,7 +261,12 @@ const ManageSubscription: React.FC = () => {
                 {sub?.status === 'pending' && <p className="text-sm text-gray-600">Ainda não pagou? Você pode escolher de novo abaixo: a nova escolha substitui a anterior.</p>}
                 {data.catalog.plans.length === 0
                   ? <p className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600">Nenhum plano está à venda no momento. Fale com o suporte.</p>
-                  : <ContractForm catalog={data.catalog} busy={busy} textOf={textOf} onCheckCoupon={checkCoupon} onContract={contract} />}
+                  : (
+                    // mexeu em qualquer campo ou botao da compra: comecou a comprar
+                    <div onChangeCapture={markChosen} onClickCapture={(e) => { if ((e.target as Element).closest('button')) markChosen(); }}>
+                      <ContractForm catalog={data.catalog} busy={busy} textOf={textOf} onCheckCoupon={checkCoupon} onContract={contract} />
+                    </div>
+                  )}
               </>
             )}
 

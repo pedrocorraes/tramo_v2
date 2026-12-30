@@ -91,6 +91,13 @@ type
     [MVCSwagResponses(200, 'O que foi feito')]
     [MVCSwagResponses(404, 'Sem assinatura para cancelar (NO-SUBSCRIPTION)', TAdminErrorResponse)]
     procedure Cancel;
+
+    [MVCPath('/visita')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Gest'#$00E3'o (S'#$00F3'cio)', 'Quanto tempo o Titular ficou na tela da assinatura (seconds), se escolheu algo (chose) e se acabou de abrir (open). Alimenta as listas de uso do painel.', 'manageVisit')]
+    [MVCSwagResponses(200, 'data vazio')]
+    [MVCSwagResponses(422, 'Segundos fora de 0 a 86400 (VAL-VISIT)', TAdminErrorResponse)]
+    procedure Visit;
   end;
 
   { A pagina de pagamento da renovacao, aberta pelo link do e-mail, sem login. A chave e o public_id da cobranca (UUID
@@ -129,6 +136,7 @@ uses
   AdminGlobalsU,
   AdminPaymentU,
   AdminProviderU,
+  AdminUsageU,
   AdminUtilU;
 
 procedure RequireBilling;
@@ -177,6 +185,27 @@ begin
         raise EAdminHttp.Create(401, 'LINK-INVALID', Pt('Link inv'#$00E1'lido ou vencido. Pe'#$00E7'a outro pelo Tramo.'));
       LData := ExchangeManagementCode(LCode, ClientIp);
       RenderOk(LData);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminManageController.Visit;
+var
+  LBody: TJSONObject;
+  LSession: TMgmtSession;
+begin
+  LBody := nil;
+  try
+    try
+      LSession := Session;
+      LBody := ReadBody;
+      RecordCheckoutVisit(LSession.OfficeId, LBody);
+      RenderOk(TJSONObject.Create);
     except
       on E: Exception do
         RenderException(E);

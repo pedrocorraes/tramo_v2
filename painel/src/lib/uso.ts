@@ -1,7 +1,7 @@
 // Os textos e as contas pequenas das telas de uso e consumo (docs/METRICAS.md). As regras (fase, saúde, onde parou) são
 // decididas no servidor; aqui só se diz em português.
 
-import type { CanalDoContato, EscritorioEmUso, FaseDoEscritorio, Interesse, MotivoDeSaude, ParouEm, ResultadoDoContato, Saude } from './api';
+import type { CanalDoContato, ContatoFeito, EscritorioEmUso, FaseDoEscritorio, Interesse, MotivoDeSaude, NivelDaAssinatura, ParouEm, RespostaDoContato, ResultadoDoContato, Saude } from './api';
 import { numero } from './format';
 
 type Tom = 'ok' | 'aviso' | 'marca' | 'mudo';
@@ -19,6 +19,22 @@ export const INTERESSE: Record<Exclude<Interesse, ''>, { texto: string; tom: Tom
   warm: { texto: 'Morno', tom: 'marca' },
   cold: { texto: 'Frio', tom: 'mudo' },
 };
+
+/** O que o escritório fez na assinatura, do mais adiantado para o menos. */
+export const ASSINATURA: Record<Exclude<NivelDaAssinatura, ''>, { texto: string; tom: Tom }> = {
+  unpaid: { texto: 'Falta pagar', tom: 'aviso' },
+  started: { texto: 'Iniciou compra', tom: 'aviso' },
+  analyzed: { texto: 'Analisou', tom: 'marca' },
+  glanced: { texto: 'Só olhou', tom: 'mudo' },
+  plans: { texto: 'Viu planos', tom: 'mudo' },
+};
+
+/** "8 s", "2 min 5 s". */
+export function duracao(segundos: number) {
+  if (segundos < 60) return `${segundos} s`;
+  const resto = segundos % 60;
+  return `${Math.floor(segundos / 60)} min${resto ? ` ${resto} s` : ''}`;
+}
 
 export const PAROU: Record<Exclude<ParouEm, ''>, string> = {
   payment_generated: 'Gerou o pagamento e não pagou',
@@ -58,6 +74,29 @@ export const RESULTADO: Record<ResultadoDoContato, string> = {
   not_interested: 'Não tem interesse',
   other: 'Outro',
 };
+
+export const RESPOSTA: Record<RespostaDoContato, string> = {
+  answered: 'Respondeu',
+  interested: 'Respondeu: tem interesse',
+  not_interested: 'Respondeu: não tem interesse',
+  no_answer: 'Não respondeu',
+};
+
+export type SituacaoDoContato = 'waiting' | RespostaDoContato | '';
+
+export const SITUACAO: Record<Exclude<SituacaoDoContato, ''>, { texto: string; tom: Tom }> = {
+  waiting: { texto: 'Aguardando resposta', tom: 'aviso' },
+  answered: { texto: 'Respondeu', tom: 'ok' },
+  interested: { texto: 'Tem interesse', tom: 'ok' },
+  not_interested: { texto: 'Sem interesse', tom: 'mudo' },
+  no_answer: { texto: 'Sem resposta', tom: 'mudo' },
+};
+
+/** Como está um contato: a resposta registrada depois ou, sem ela, o que o próprio resultado já diz. */
+export function situacaoDoContato(c: ContatoFeito) {
+  const id: SituacaoDoContato = c.reply || (c.result === 'sent' ? 'waiting' : c.result === 'other' ? '' : c.result);
+  return id ? { id, ...SITUACAO[id] } : null;
+}
 
 /** O motivo que o cliente marcou ao cancelar. */
 export const MOTIVO_DO_CLIENTE: Record<string, string> = {

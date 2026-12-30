@@ -471,3 +471,12 @@ Ligam o Tramo à `api/tramo-admin`. As duas ficam desligadas (`503`) enquanto as
 | `POST /api/v1/subscription/management-link` | **só o Titular** (`owner`; o Sócio não: PERMISSOES.md) | Cadastra ou atualiza o escritório na tramo-admin (`POST /clientes`: nome, Titular, CNPJ/CPF só com dígitos e o fim do teste) e pede o link de uso único (`POST /sessoes-gestao`, com a equipe de hoje). Devolve só `{url, expires_at}`: o navegador nunca vê chave nenhuma. `403 FORBIDDEN` (não é o Titular), `409 LICENSE-MANUAL` (licença dada à mão: sem assinatura online), `422 OFFICE-DOCUMENT` (o escritório não tem CNPJ ou CPF, ou o que veio no corpo não existe). Corpo opcional `{document}`: CNPJ (só numérico) ou CPF, com ou sem máscara; os dígitos são conferidos e o número é gravado no cadastro do escritório antes de pedir o link, mesmo com o teste vencido (`app.set_office_document`, migration 018), `422 BILLING-REJECTED` (a cobrança recusou os dados), `502 BILLING-UNREACHABLE` / `BILLING-ERROR`, `503 BILLING-OFF` (sem chave, cobrança desligada no ambiente ou front da gestão sem endereço) |
 
 **Como a licença vira plano.** `plan_resolve` (o banco) usa os `resources` da licença da plataforma (funções ligadas e limites, já somados com os pacotes; limite `null` = sem teto) e, sem `resources` (as licenças manuais), o catálogo de sempre. Teste, carência de 7 dias, somente leitura e as travas de limite não mudaram. `valid_until` é obrigatório no evento: licença ativa sem validade seria permanente, e só a manual pode ser. O registro de cada evento fica em `license_events` (`result`: `applied`, `stale` ou `ignored_manual`).
+
+## Uso do sistema e consumo do plano (migration 019; `/usage/plan` em 30/12/2026)
+
+| Rota | Quem | O que faz |
+|---|---|---|
+| `POST /api/v1/usage/screen` | logado | O app avisa qual tela abriu (só o nome; ids viram `:id`). `204` |
+| `POST /api/v1/usage/signup-view` | sem login | A tela de cadastro foi aberta por um navegador que nunca entrou. `204` |
+| `GET /api/v1/usage/storage` | logado | `{used_bytes, limit_bytes, margin_percent, state}` com o limite que vale (no teste grátis, o do teste) |
+| `GET /api/v1/usage/plan` | **só o Titular** | O que já foi usado do plano: `{projects_open, projects_total, clients_total, client_guests, builder_guests}`; cada `*_guests` = `{total, projects, max_in_project}` (o limite é por projeto; o revogado não conta) |

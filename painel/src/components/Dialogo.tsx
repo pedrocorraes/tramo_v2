@@ -8,13 +8,15 @@ interface Props {
   children: ReactNode;
   /** Enquanto algo está sendo enviado, o diálogo não fecha (nem por Esc, nem clicando fora). */
   ocupado?: boolean;
+  /** Janela mais larga, para conteúdo com menu lateral. */
+  largo?: boolean;
 }
 
 /**
  * Janela de confirmação. Usa o <dialog> do navegador: o foco fica preso dentro, Esc fecha e o resto da página fica
  * inerte, sem nenhum código nosso para isso. O conteúdo só existe enquanto está aberto, então cada abertura começa limpa.
  */
-export function Dialogo({ aberto, aoFechar, titulo, children, ocupado = false }: Props) {
+export function Dialogo({ aberto, aoFechar, titulo, children, ocupado = false, largo = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
 
@@ -39,7 +41,7 @@ export function Dialogo({ aberto, aoFechar, titulo, children, ocupado = false }:
         // clique no fundo escuro: o alvo é o próprio <dialog>, nunca o conteúdo
         if (e.target === ref.current && !ocupado) aoFechar();
       }}
-      className="m-auto max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[600px] overflow-y-auto rounded-2xl border border-ink-600 bg-ink-850 p-0 text-paper-100 shadow-2xl backdrop:bg-ink-950/80 open:animate-subir"
+      className={`m-auto max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] ${largo ? 'max-w-[860px]' : 'max-w-[600px]'} overflow-y-auto rounded-2xl border border-ink-600 bg-ink-850 p-0 text-paper-100 shadow-2xl backdrop:bg-ink-950/80 open:animate-subir`}
     >
       {aberto && (
         <div className="p-6 sm:p-8">

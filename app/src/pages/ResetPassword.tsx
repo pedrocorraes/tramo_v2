@@ -12,7 +12,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { PASSWORD_MIN } from "../lib/backend.ts";
 import { api } from "../lib/apiClient.ts";
 import TramoLogo from "../components/ui/TramoLogo.tsx";
-import { getPasswordStrength } from "../utils/passwordStrength.ts";
+import PasswordRules from "../components/auth/PasswordRules.tsx";
 import { authErrorMessage } from "../utils/authErrors.ts";
 import { clearRecoveryLinkError, recoveryLinkError } from "../utils/passwordRecovery.ts";
 
@@ -139,7 +139,6 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin, onDone
     onNavigateToLogin();
   };
 
-  const passwordStrength = getPasswordStrength(formData.password);
 
   if (resetSuccess) {
     return (
@@ -257,32 +256,7 @@ const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin, onDone
                     {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                   </button>
                 </div>
-                {formData.password && (
-                  <div className="mt-2">
-                    <div className="flex items-center space-x-2">
-                      <div className="flex-1 bg-gray-200 rounded-full h-2">
-                        <div
-                          className={`h-2 rounded-full transition-all duration-300 ${
-                            passwordStrength.strength === 1
-                              ? "bg-red-500 w-1/4"
-                              : passwordStrength.strength === 2
-                                ? "bg-yellow-500 w-2/4"
-                                : passwordStrength.strength === 3
-                                  ? "bg-green-500 w-3/4"
-                                  : passwordStrength.strength === 4
-                                    ? "bg-green-600 w-full"
-                                    : "w-0"
-                          }`}
-                        />
-                      </div>
-                      <span
-                        className={`text-xs font-medium ${passwordStrength.color}`}
-                      >
-                        {passwordStrength.label}
-                      </span>
-                    </div>
-                  </div>
-                )}
+                <PasswordRules password={formData.password} />
                 {errors.password && (
                   <p className="mt-1 text-sm text-red-600">{errors.password}</p>
                 )}

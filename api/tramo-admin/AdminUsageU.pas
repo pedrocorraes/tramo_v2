@@ -20,7 +20,7 @@ procedure StopUsageSyncThread;
 { Busca agora. Levanta EAdminHttp (503 USAGE-OFF sem endereco; 502 USAGE-UNREACHABLE) e guarda o erro para a tela. }
 procedure SyncUsage;
 
-{ Tudo da pagina: settings, overview, offices, today (retornos marcados), screens. APeriod em dias. }
+{ Tudo da pagina: settings, overview, offices, today (retornos marcados), contacts (do periodo), screens. APeriod em dias. }
 function UsagePageJson(const APeriod: Integer): string;
 { Um escritorio: dados, dias, telas, contatos e os textos de contato. 404 USAGE-OFFICE-NOT-FOUND. }
 function UsageOfficeJson(const AOfficeId: string): string;
@@ -29,9 +29,15 @@ function UsageOfficeJson(const AOfficeId: string): string;
 function UsageSettingsJson: string;
 procedure SaveUsageSettings(const ABody: TJSONObject; const AUser, AIp: string);
 procedure AddContact(const AOfficeId: string; const ABody: TJSONObject; const AUser, AIp: string);
+{ O que se soube depois de um contato, corpo (reply, on, note, next_at). Regravar corrige. 404 USAGE-CONTACT-NOT-FOUND;
+  422 VAL-CONTACT. }
+procedure SetContactReply(const AOfficeId, AContactId: string; const ABody: TJSONObject; const AUser, AIp: string);
 procedure SetContactBlock(const AOfficeId: string; const ABlocked: Boolean; const AUser, AIp: string);
 { Tira da lista de novidades (ou devolve), sem mexer nos e-mails sobre a conta. }
 procedure SetNewsStop(const AOfficeId: string; const AStopped: Boolean; const AUser, AIp: string);
+{ Aviso da tela da assinatura, corpo (seconds, chose, open): quanto tempo o Titular ficou nela e se escolheu algo. O
+  escritorio vem da sessao da tela, nunca do corpo. }
+procedure RecordCheckoutVisit(const AOfficeId: string; const ABody: TJSONObject);
 { Previa ou envio de um texto de contato: corpo (kind, message, send). Devolve (subject, html, to, sent). }
 function ContactEmailJson(const AOfficeId: string; const ABody: TJSONObject; const AUser, AIp: string): string;
 
@@ -310,7 +316,8 @@ begin
     '''visits_30'', v.visits_30, ''usage_change'', v.usage_change, ''users_total'', v.users_total, ' +
     '''users_max'', v.users_max, ''users_used_7d'', v.users_used_7d, ''requests_per_day'', v.requests_per_day, ' +
     '''records'', v.records, ''storage_bytes'', v.storage_bytes, ''storage_limit_bytes'', v.storage_limit_bytes, ' +
-    '''last_contact_at'', v.last_contact_at, ''no_contact'', v.no_contact)';
+    '''last_contact_at'', v.last_contact_at, ''no_contact'', v.no_contact) || ' +
+    'usage_checkout(v.office_id, v.had_checkout, v.saw_plans, v.phase)';
 end;
 
 function ContactTemplatesJson: string;
@@ -325,7 +332,7 @@ var
 begin
   LRow := QueryJsonText('SELECT CAST(jsonb_build_object(''inactive_days'', inactive_days, ''risk_days'', risk_days, ' +
     '''storage_margin_percent'', storage_margin_percent, ''trial_storage_gb'', trial_storage_gb, ' +
-    '''offday_weight_percent'', offday_weight_percent, ''synced_at'', synced_at, ''sync_error'', sync_error) AS text) AS j ' +
+    '''offday_weight_percent'', offday_weight_percent, ''glance_seconds'', glance_seconds, ''synced_at'', synced_at, ''sync_error'', sync_error) AS text) AS j ' +
     'FROM usage_settings WHERE id = 1', nil);
   LHolidays := QueryJsonRows('SELECT CAST(jsonb_build_object(''first_day'', first_day, ''last_day'', last_day, ''name'', name) ' +
     'AS text) AS j FROM usage_holidays ORDER BY first_day, id', nil);
@@ -335,7 +342,7 @@ end;
 
 function UsagePageJson(const APeriod: Integer): string;
 var
-  LDays, LToday, LSettings, LOverview, LFunnel, LRetention, LCancels, LOffices, LFollow, LScreens: string;
+  LDays, LToday, LSettings, LOverview, LFunnel, LRetention, LCancels, LOffices, LFollow, LContacts, LScreens: string;
 begin
   LDays := IntToStr(APeriod);
   LToday := 'CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date)';
@@ -385,6 +392,9 @@ begin
     '''result'', c.result, ''note'', c.note, ''by_user'', c.by_user) AS text) AS j FROM office_contacts c ' +
     'JOIN office_overview v ON v.office_id = c.office_id WHERE c.next_at <= ' + LToday + ' AND NOT c.next_done ' +
     'AND NOT v.no_contact ORDER BY c.next_at, c.id', nil);
+  LContacts := QueryJsonRows('SELECT CAST(contact_json(c) || jsonb_build_object(''name'', v.name, ''phase'', v.phase) AS text) AS j ' +
+    'FROM office_contacts c JOIN office_overview v ON v.office_id = c.office_id ' +
+    'WHERE c.at > now() - make_interval(days => ' + LDays + ') ORDER BY c.id DESC LIMIT 300', nil);
   LScreens := QueryJsonRows('SELECT CAST(jsonb_build_object(''screen'', s.screen, ''views'', sum(s.views), ' +
     '''offices'', count(DISTINCT s.office_id), ' +
     '''trial'', coalesce(sum(s.views) FILTER (WHERE v.phase = ''trial''), 0), ' +
@@ -394,7 +404,7 @@ begin
     'WHERE s.day > ' + LToday + ' - ' + LDays + ' AND v.phase <> ''courtesy'' GROUP BY s.screen ORDER BY sum(s.views) DESC LIMIT 100', nil);
   Result := '{"period":' + LDays + ',"settings":' + LSettings + ',"funnel":' + LFunnel + ',"overview":' + LOverview +
     ',"retention":' + LRetention + ',"cancellations":' + LCancels + ',"offices":' + LOffices + ',"today":' + LFollow +
-    ',"screens":' + LScreens + ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
+    ',"contacts":' + LContacts + ',"screens":' + LScreens + ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
 end;
 
 procedure RequireOffice(const AOfficeId: string);
@@ -420,9 +430,8 @@ begin
     'FROM office_usage_screens WHERE office_id = CAST(:o AS uuid) ' +
     'AND day > CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - 30 GROUP BY screen ORDER BY sum(views) DESC LIMIT 15',
     [PTxt('o', AOfficeId)]);
-  LContacts := QueryJsonRows('SELECT CAST(jsonb_build_object(''id'', id, ''at'', at, ''by_user'', by_user, ''channel'', channel, ' +
-    '''subject'', subject, ''result'', result, ''next_at'', next_at, ''next_done'', next_done, ''note'', note) AS text) AS j ' +
-    'FROM office_contacts WHERE office_id = CAST(:o AS uuid) ORDER BY id DESC LIMIT 100', [PTxt('o', AOfficeId)]);
+  LContacts := QueryJsonRows('SELECT CAST(contact_json(c) AS text) AS j FROM office_contacts c ' +
+    'WHERE c.office_id = CAST(:o AS uuid) ORDER BY c.id DESC LIMIT 100', [PTxt('o', AOfficeId)]);
   { fins de semana e feriados do periodo dos graficos, para uma queda nesses dias ser lida como esperada }
   LOffDays := QueryJsonRows('SELECT CAST(jsonb_build_object(''day'', x.day, ''holiday'', usage_holiday_name(x.day)) AS text) AS j ' +
     'FROM (SELECT CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - n AS day FROM generate_series(0, 59) AS n) x ' +
@@ -462,7 +471,7 @@ procedure SaveUsageSettings(const ABody: TJSONObject; const AUser, AIp: string);
   end;
 
 var
-  LInactive, LRisk, LMargin, LTrialGb, LWeight, I: Integer;
+  LInactive, LRisk, LMargin, LTrialGb, LWeight, LGlance, I: Integer;
   LHolidays: TJSONArray;
 begin
   LInactive := Number('inactive_days', 1, 90, Pt('Dias para inativo'));
@@ -470,6 +479,7 @@ begin
   LMargin := Number('storage_margin_percent', 0, 100, Pt('Margem do armazenamento'));
   LTrialGb := Number('trial_storage_gb', 0, 1000, Pt('Espa\u00E7o do teste gr\u00E1tis (GB)'));
   LWeight := Number('offday_weight_percent', 0, 100, Pt('Peso de fim de semana e feriado'));
+  LGlance := Number('glance_seconds', 1, 120, Pt('Segundos para "s\u00F3 olhou"'));
   { sem a lista no corpo, os feriados ficam como estao }
   LHolidays := nil;
   if ABody.GetValue('holidays') is TJSONArray then
@@ -488,9 +498,10 @@ begin
     begin
       GDb.Execute('UPDATE usage_settings SET inactive_days = CAST(:i AS integer), risk_days = CAST(:r AS integer), ' +
         'storage_margin_percent = CAST(:m AS integer), trial_storage_gb = CAST(:t AS integer), ' +
-        'offday_weight_percent = CAST(:w AS integer), updated_at = now(), updated_by = :u WHERE id = 1',
+        'offday_weight_percent = CAST(:w AS integer), glance_seconds = CAST(:g AS integer), updated_at = now(), updated_by = :u ' +
+        'WHERE id = 1',
         [PNum('i', LInactive), PNum('r', LRisk), PNum('m', LMargin), PNum('t', LTrialGb), PNum('w', LWeight),
-        PTxt('u', AUser)], ATx);
+        PNum('g', LGlance), PTxt('u', AUser)], ATx);
       if LHolidays = nil then
         Exit;
       GDb.Execute('DELETE FROM usage_holidays', nil, ATx);
@@ -503,7 +514,7 @@ begin
     end);
   AuditAdd(nil, AUser, 'usage.settings', 'usage', '1', AIp,
     Format('{"inactive_days":%d,"risk_days":%d,"storage_margin_percent":%d,"trial_storage_gb":%d,' +
-    '"offday_weight_percent":%d}', [LInactive, LRisk, LMargin, LTrialGb, LWeight]));
+    '"offday_weight_percent":%d,"glance_seconds":%d}', [LInactive, LRisk, LMargin, LTrialGb, LWeight, LGlance]));
 end;
 
 function OneOf(const AValue: string; const AList: array of string): Boolean;
@@ -516,14 +527,15 @@ begin
       Exit(True);
 end;
 
-procedure InsertContact(const ATx: IFwkTransaction; const AOfficeId, AUser, AChannel, ASubject, AResult, ANext, ANote: string);
+procedure InsertContact(const ATx: IFwkTransaction; const AOfficeId, AUser, AChannel, ASubject, AResult, ANext, ANote,
+  AMessage: string);
 begin
   GDb.Execute('UPDATE office_contacts SET next_done = true WHERE office_id = CAST(:o AS uuid) AND NOT next_done',
     [PTxt('o', AOfficeId)], ATx);
-  GDb.Execute('INSERT INTO office_contacts (office_id, by_user, channel, subject, result, next_at, note) ' +
-    'VALUES (CAST(:o AS uuid), :u, :c, :s, :r, CAST(NULLIF(:n, '''') AS date), :t)',
+  GDb.Execute('INSERT INTO office_contacts (office_id, by_user, channel, subject, result, next_at, note, message) ' +
+    'VALUES (CAST(:o AS uuid), :u, :c, :s, :r, CAST(NULLIF(:n, '''') AS date), :t, :m)',
     [PTxt('o', AOfficeId), PTxt('u', AUser), PTxt('c', AChannel), PTxt('s', Copy(ASubject, 1, 120)), PTxt('r', AResult),
-     PTxt('n', ANext), PTxt('t', ANote)], ATx);
+     PTxt('n', ANext), PTxt('t', ANote), PTxt('m', AMessage)], ATx);
 end;
 
 function IsDay(const AText: string): Boolean;
@@ -555,8 +567,50 @@ begin
   RunTx(
     procedure(const ATx: IFwkTransaction)
     begin
-      InsertContact(ATx, AOfficeId, AUser, LChannel, LSubject, LResult, LNext, LNote);
+      InsertContact(ATx, AOfficeId, AUser, LChannel, LSubject, LResult, LNext, LNote, '');
       AuditAdd(ATx, AUser, 'usage.contact', 'office', AOfficeId, AIp, '');
+    end);
+end;
+
+procedure SetContactReply(const AOfficeId, AContactId: string; const ABody: TJSONObject; const AUser, AIp: string);
+var
+  LReply, LOn, LNote, LNext, LDay, LToday: string;
+  LId: Int64;
+begin
+  RequireOffice(AOfficeId);
+  LId := StrToInt64Def(AContactId, 0);
+  { o dia do contato, no fuso do escritorio: a resposta nao pode ser anterior a ele }
+  LDay := QueryScalar('SELECT CAST(CAST(at AT TIME ZONE ''America/Sao_Paulo'' AS date) AS text) FROM office_contacts ' +
+    'WHERE id = CAST(:i AS bigint) AND office_id = CAST(:o AS uuid)', [PTxt('i', IntToStr(LId)), PTxt('o', AOfficeId)]);
+  if LDay = '' then
+    raise EAdminHttp.Create(404, 'USAGE-CONTACT-NOT-FOUND', Pt('Contato n\u00E3o encontrado.'));
+  LToday := QueryScalar('SELECT CAST(CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) AS text)', nil);
+  LReply := JStr(ABody, 'reply');
+  LOn := Trim(JStr(ABody, 'on'));
+  LNote := Trim(JStr(ABody, 'note'));
+  LNext := Trim(JStr(ABody, 'next_at'));
+  if not OneOf(LReply, ['answered', 'interested', 'not_interested', 'no_answer']) then
+    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('Escolha qual foi a resposta.'));
+  if not IsDay(LOn) or (LOn < LDay) or (LOn > LToday) then
+    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('A data da resposta vai do dia do contato at\u00E9 hoje.'));
+  if Length(LNote) > 1000 then
+    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('A observa\u00E7\u00E3o tem no m\u00E1ximo 1000 caracteres.'));
+  if (LNext <> '') and not IsDay(LNext) then
+    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('A data para falar de novo n\u00E3o \u00E9 v\u00E1lida.'));
+  RunTx(
+    procedure(const ATx: IFwkTransaction)
+    begin
+      { uma data nova para falar de novo substitui as que estavam marcadas; sem ela, o que estava marcado fica }
+      if LNext <> '' then
+        GDb.Execute('UPDATE office_contacts SET next_done = true WHERE office_id = CAST(:o AS uuid) AND NOT next_done',
+          [PTxt('o', AOfficeId)], ATx);
+      GDb.Execute('UPDATE office_contacts SET reply = :r, reply_on = CAST(:d AS date), reply_note = :t, reply_by = :u, ' +
+        'reply_at = now(), next_at = COALESCE(CAST(NULLIF(:n, '''') AS date), next_at), ' +
+        'next_done = CASE WHEN :n2 = '''' THEN next_done ELSE false END WHERE id = CAST(:i AS bigint)',
+        [PTxt('r', LReply), PTxt('d', LOn), PTxt('t', LNote), PTxt('u', AUser), PTxt('n', LNext), PTxt('n2', LNext),
+         PTxt('i', IntToStr(LId))], ATx);
+      AuditAdd(ATx, AUser, 'usage.contact_reply', 'office', AOfficeId, AIp,
+        Format('{"contact":%d,"reply":"%s"}', [LId, LReply]));
     end);
 end;
 
@@ -572,6 +626,29 @@ begin
     AuditAdd(nil, AUser, 'usage.contact_block', 'office', AOfficeId, AIp, '{"blocked":true}')
   else
     AuditAdd(nil, AUser, 'usage.contact_block', 'office', AOfficeId, AIp, '{"blocked":false}');
+end;
+
+procedure RecordCheckoutVisit(const AOfficeId: string; const ABody: TJSONObject);
+
+  function Flag(const AName: string): Integer;
+  begin
+    Result := 0;
+    if (ABody.GetValue(AName) is TJSONBool) and TJSONBool(ABody.GetValue(AName)).AsBoolean then
+      Result := 1;
+  end;
+
+var
+  LSeconds: Integer;
+begin
+  if not ((ABody.GetValue('seconds') is TJSONNumber) and TryStrToInt(ABody.GetValue('seconds').Value, LSeconds) and
+    (LSeconds >= 0) and (LSeconds <= 86400)) then
+    raise EAdminHttp.Create(422, 'VAL-VISIT', Pt('Informe os segundos na tela.'));
+  GDb.Execute('INSERT INTO office_checkout_views (office_id, max_seconds, chose_at) VALUES (CAST(:o AS uuid), ' +
+    'CAST(:s AS integer), CASE WHEN CAST(:c AS integer) = 1 THEN now() END) ON CONFLICT (office_id) DO UPDATE SET ' +
+    'last_at = now(), visits = office_checkout_views.visits + CAST(:n AS integer), ' +
+    'max_seconds = GREATEST(office_checkout_views.max_seconds, excluded.max_seconds), ' +
+    'chose_at = COALESCE(office_checkout_views.chose_at, excluded.chose_at)',
+    [PTxt('o', AOfficeId), PNum('s', LSeconds), PNum('c', Flag('chose')), PNum('n', Flag('open'))]);
 end;
 
 procedure SetNewsStop(const AOfficeId: string; const AStopped: Boolean; const AUser, AIp: string);
@@ -592,7 +669,7 @@ end;
 
 function ContactEmailJson(const AOfficeId: string; const ABody: TJSONObject; const AUser, AIp: string): string;
 var
-  LKind, LMessage, LLabel, LName, LOwner, LTo, LSubject, LHtml, LData: string;
+  LKind, LMessage, LNote, LLabel, LName, LOwner, LTo, LSubject, LHtml, LData: string;
   LSend, LBlocked, LSent: Boolean;
   LRow: TFwkRow;
   LDataObj, LOut: TJSONObject;
@@ -601,10 +678,13 @@ begin
   RequireOffice(AOfficeId);
   LKind := JStr(ABody, 'kind');
   LMessage := Trim(JStr(ABody, 'message'));
+  LNote := Trim(JStr(ABody, 'note'));
   LFlag := ABody.GetValue('send');
   LSend := (LFlag is TJSONBool) and TJSONBool(LFlag).AsBoolean;
   if Length(LMessage) > 1000 then
     raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('O recado tem no m\u00E1ximo 1000 caracteres.'));
+  if Length(LNote) > 1000 then
+    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('A observa\u00E7\u00E3o tem no m\u00E1ximo 1000 caracteres.'));
   LLabel := '';
   if LKind.StartsWith('contact_') then
     LLabel := QueryScalar('SELECT replace(label, ''Contato: '', '''') FROM email_templates WHERE kind = :k', [PTxt('k', LKind)]);
@@ -658,7 +738,7 @@ begin
         GDb.Execute('INSERT INTO email_outbox (kind, office_id, to_email, data, status, attempts, created_at, sent_at, subject, html) ' +
           'VALUES (:k, CAST(:o AS uuid), :t, CAST(:d AS jsonb), ''sent'', 1, now(), now(), :s, :h)',
           [PTxt('k', LKind), PTxt('o', AOfficeId), PTxt('t', LTo), PTxt('d', LData), PTxt('s', LSubject), PTxt('h', LHtml)], ATx);
-        InsertContact(ATx, AOfficeId, AUser, 'email', LLabel, 'sent', '', LMessage);
+        InsertContact(ATx, AOfficeId, AUser, 'email', LLabel, 'sent', '', LNote, LMessage);
         AuditAdd(ATx, AUser, 'usage.contact_email', 'office', AOfficeId, AIp, '{"kind":"' + LKind + '"}');
       end);
   end;

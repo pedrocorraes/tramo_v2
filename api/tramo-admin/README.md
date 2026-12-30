@@ -165,7 +165,7 @@ Todas exigem `Authorization: Bearer` (exceto o login e `/admin-api/health`). Cor
 | `GET /v1/backup` · `PUT /v1/backup` | regras de backup por tipo e as últimas execuções (abaixo) |
 | `POST/PUT/DELETE /v1/backup/destinations[/{id}]` | destinos dos backups |
 | `GET/PUT /v1/monitor`, `GET /v1/monitor/summary`, `POST /v1/monitor/run`, `/test` e `/alerts/{id}/ack` | monitor com alertas (abaixo) |
-| `GET /v1/usage`, `GET /v1/usage/offices/{id}`, `POST .../contacts` e `.../email`, `PUT .../no-contact`, `PUT .../news` (sair da lista de novidades), `GET/PUT /v1/usage/settings` (prazos, peso de fim de semana e feriado, espaço do teste, margem e feriados), `POST /v1/usage/sync` | uso do sistema, consumo por escritório e contatos (abaixo) |
+| `GET /v1/usage`, `GET /v1/usage/offices/{id}`, `POST .../contacts` e `.../email`, `PUT .../contacts/{contato}/reply` (o que se soube depois: `{reply, on, note, next_at}`), `PUT .../no-contact`, `PUT .../news` (sair da lista de novidades), `GET/PUT /v1/usage/settings` (prazos, peso de fim de semana e feriado, espaço do teste, margem e feriados), `POST /v1/usage/sync` | uso do sistema, consumo por escritório e contatos (abaixo) |
 | `GET/PUT /v1/storage`, `POST /v1/storage/check`, `POST /v1/storage/transfers[/{id}/cancel]` | onde ficam os arquivos dos clientes (abaixo) |
 | `GET /v1/audit` | trilha de auditoria (`?username=`, `?action=`, `?entity=`, `?entity_id=`, `?limit=` até 200, `?before_id=` para paginar) |
 | `POST /v1/simulacoes/...` | as contas, sem gravar nada (abaixo) |
@@ -255,6 +255,7 @@ Quem usa: o **Tramo** (servidor a servidor, assinado), o **Sócio do escritório
 | `GET cobrancas` · `POST cobrancas/{id}/pagar` | faturas (com o link aberto) · gera ou reaproveita o link de uma fatura em aberto; vencida, traz multa e juros do dia. Na renovação, o corpo leva a escolha `{payment_method, installments?}` (sem ela, vale a forma que já está na fatura) |
 | `GET notas-fiscais` | notas emitidas |
 | `GET cancelamento` · `POST cancelar` | prévia do que acontece (e quanto volta) · cancela |
+| `POST visita` | `{seconds, chose, open}`: quanto tempo o Titular está na tela da assinatura, se escolheu algo e se acabou de abrir (migration 030). Alimenta a coluna **Assinatura** das listas de uso; `422 VAL-VISIT` |
 
 Regras que a tela precisa respeitar: uma assinatura viva por escritório (`409 ALREADY-SUBSCRIBED`); aceite dos Termos obrigatório (`422 TERMS-REQUIRED`); a equipe atual tem que caber no plano (`422 TEAM-TOO-BIG`); `409 INVOICE-CLOSED` pede link de fatura já paga ou cancelada; toda renovação é por link (ver "Página de pagamento da renovação"). Se o provedor não responde ao gerar o link, volta `502 PROVIDER-ERROR` **e a contratação fica salva**: peça o link de novo em `POST cobrancas/{id}/pagar`. Cupom que não serve (no `cupom` e no `contratar`), sempre `422` com a explicação para mostrar ao Sócio: `COUPON-NOT-FOUND`, `COUPON-INACTIVE`, `COUPON-NOT-YET` e `COUPON-EXPIRED` (com a data), `COUPON-EXHAUSTED` (limite de usos), `COUPON-ALREADY-USED` (o escritório já usou), `COUPON-NOT-FOR-PLAN`, `COUPON-NOT-FOR-CYCLE`. Com cupom, o máximo de parcelas do anual é calculado sobre o valor com desconto (`422 INSTALLMENTS-INVALID`). `GET assinatura` traz `coupon` (a regra, `charges_used` e `charges_left`, null = para sempre) e a fatura em aberto traz `discount_cents`.
 
@@ -489,7 +490,7 @@ Confere a saúde e a segurança do ambiente e avisa por e-mail. Não depende da 
 
 ## Uso do sistema e contatos (`/v1/usage`, migration 029)
 
-A cada `usage.sync_minutes` (60) o painel busca na API do app o retrato de cada escritório (`POST /api/v1/integration/metrics`, assinado com o par da licença; o endereço é o de `license_webhook.url` com `/metrics`, ou `usage.metrics_url`) e leva a margem do armazenamento e o espaço do teste grátis. A vista `office_overview` é a única regra de fase, onde parou, interesse e saúde. Não depende da cobrança. Regras e telas: [docs/METRICAS.md](../../docs/METRICAS.md). Bateria: `api/baterias/metricas.cjs`.
+A cada `usage.sync_minutes` (60) o painel busca na API do app o retrato de cada escritório (`POST /api/v1/integration/metrics`, assinado com o par da licença; o endereço é o de `license_webhook.url` com `/metrics`, ou `usage.metrics_url`) e leva a margem do armazenamento e o espaço do teste grátis. A vista `office_overview` é a única regra de fase, onde parou, interesse e saúde; a função `usage_checkout` (migration 030) é a do nível na tela da assinatura e a `contact_json` (031), o formato de um contato. As regras aparecem ao usuário em `painel/src/components/ComoLer.tsx`. Não depende da cobrança. Regras e telas: [docs/METRICAS.md](../../docs/METRICAS.md). Bateria: `api/baterias/metricas.cjs`.
 
 ## Arquivos dos clientes (`/v1/storage`, migration 020)
 

@@ -7,6 +7,9 @@ unit TramoUsageControllerU;
 //  POST /api/v1/usage/signup-view  (SEM login) a tela de cadastro foi aberta: {visitor} e um codigo ao acaso que o
 //                                  navegador guarda (nenhum dado da pessoa); cada um conta uma vez so. 204.
 //  GET  /api/v1/usage/storage      (logado) quanto o escritorio usa: {used_bytes, limit_bytes, margin_percent, state}.
+//  GET  /api/v1/usage/plan         (Socio Titular) o que ja foi usado dos itens do plano: {projects_open, projects_total,
+//                                  clients_total, client_guests, builder_guests}; cada *_guests = {total, projects,
+//                                  max_in_project} (o limite do plano vale por projeto; o revogado nao conta).
 
 interface
 
@@ -30,6 +33,10 @@ type
     [MVCPath('/storage')]
     [MVCHTTPMethod([httpGET])]
     procedure Storage;
+
+    [MVCPath('/plan')]
+    [MVCHTTPMethod([httpGET])]
+    procedure PlanUsage;
   end;
 
 implementation
@@ -38,6 +45,8 @@ uses
   System.SysUtils,
   System.JSON,
   TramoUsageU,
+  TramoPermissionsU,
+  TramoQueryU,
   TramoUtilU;
 
 // 36 posicoes, hexadecimal com os quatro hifens no lugar (vai para uma lista JSON sem escape).
@@ -133,6 +142,38 @@ begin
     end;
   finally
     LBody.Free;
+  end;
+end;
+
+const
+  MY_OFFICE = 'public.get_my_office_id()';
+
+// Os convidados de um tipo, contados por projeto como a trava do banco conta (status diferente de revogado).
+// O filtro pelo escritorio e explicito: o Titular tambem pode ser convidado de um projeto de outro escritorio.
+function GuestUseSql(const ALevel: string): string;
+begin
+  Result := '(SELECT jsonb_build_object(''total'', coalesce(sum(g.n), 0), ''projects'', count(*), ' +
+    '''max_in_project'', coalesce(max(g.n), 0)) FROM (SELECT pg.project_id, count(*) AS n FROM public.project_guests pg ' +
+    'WHERE pg.office_id = ' + MY_OFFICE + ' AND pg.access_level = ''' + ALevel + ''' AND pg.status <> ''revoked'' ' +
+    'GROUP BY pg.project_id) g)';
+end;
+
+procedure TUsageController.PlanUsage;
+var
+  LCaller: TTramoCaller;
+begin
+  try
+    LCaller := Authenticate;
+    RenderOk(JsonAsUser(LCaller.UserId, rlOfficeOwner, SqlOne('SELECT ' +
+      '(SELECT count(*) FROM public.projects p WHERE p.office_id = ' + MY_OFFICE +
+      ' AND NOT coalesce(p.archived, false) AND NOT coalesce(p.lost, false)) AS projects_open, ' +
+      '(SELECT count(*) FROM public.projects p WHERE p.office_id = ' + MY_OFFICE + ') AS projects_total, ' +
+      '(SELECT count(*) FROM public.clients c WHERE c.office_id = ' + MY_OFFICE + ') AS clients_total, ' +
+      GuestUseSql('client') + ' AS client_guests, ' +
+      GuestUseSql('builder') + ' AS builder_guests'), []));
+  except
+    on E: Exception do
+      RenderException(E);
   end;
 end;
 

@@ -1,6 +1,6 @@
 import LoadErrorBanner from '../components/ui/LoadErrorBanner.tsx';
 import React, { useState, useEffect, useRef } from 'react';
-import { Building, Save, Upload, Loader, CreditCard, Palette, Check, Pipette, Crown, Lock, Users, Sparkles } from 'lucide-react';
+import { Building, Save, Upload, Loader, CreditCard, Palette, Check, Pipette, Crown, Lock, Users, Sparkles, Gauge } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { teamService } from '../services/teamService';
 import { usePlan } from '../contexts/PlanContext.tsx';
@@ -17,6 +17,9 @@ import LogoCropperModal from '../components/ui/LogoCropperModal.tsx';
 import { formatLimit } from '../config/plans.ts';
 import { isValidCpfCnpj, maskCpfCnpj } from '../utils/documentMask.ts';
 import SubscribeButton from '../components/plans/SubscribeButton.tsx';
+import PlanUsageTab from '../components/plans/PlanUsageTab.tsx';
+import { getPlanUsage, getStorageState, type PlanUsage, type StorageState } from '../services/usageService.ts';
+import { formatBytes } from '../utils/formatBytes.ts';
 
 // Cor padrão original do sistema
 const SYSTEM_DEFAULT_COLOR = { name: 'Padrão do Sistema', value: '#2C8EA9' };
@@ -40,7 +43,10 @@ const PRESET_COLORS = [
   { name: 'Roxo Profundo', value: '#8B5CF6' },
 ];
 
-type Tab = 'office' | 'subscription' | 'appearance';
+type Tab = 'office' | 'subscription' | 'usage' | 'appearance';
+
+// as abas que só o Sócio Titular vê
+const OWNER_TABS: Tab[] = ['subscription', 'usage'];
 
 const Settings: React.FC = () => {
   const { user } = useAuth();
@@ -48,7 +54,7 @@ const Settings: React.FC = () => {
   const isOwner = user?.role === 'owner';
   // Item 276.3: tema e logo do escritório são Premium — fora do plano, a aba Aparência e a logo ficam com cadeado
   // (cor e logo gravadas ficam guardadas e não são aplicadas — 276.4)
-  const { has: planHas, info: planInfo, planLabel, isLoading: planLoading } = usePlan();
+  const { has: planHas, info: planInfo, planLabel, isLoading: planLoading, catalog } = usePlan();
   const whiteLabelEnabled = planHas('white_label');
   const navigate = useNavigate();
   // Item 277: teste grátis com os dias que faltam, carência com a data e somente leitura com o motivo (nada é apagado)
@@ -80,17 +86,27 @@ const Settings: React.FC = () => {
   const [searchParams] = useSearchParams();
   // Item 304 (R6-3): a aba Assinatura é só do Sócio Titular — pelo endereço (?tab=subscription), quem não pode vê-la
   // abre em Dados da Empresa (antes via a aba vazia); o efeito cobre o papel que muda com a página aberta
-  const [activeTab, setActiveTab] = useState<Tab>(() => (searchParams.get('tab') === 'subscription' && isOwner ? 'subscription' : 'office'));
+  const [activeTab, setActiveTab] = useState<Tab>(() => OWNER_TABS.find((tab) => isOwner && tab === searchParams.get('tab')) ?? 'office');
   useEffect(() => {
-    if (activeTab === 'subscription' && !isOwner) setActiveTab('office');
+    if (OWNER_TABS.includes(activeTab) && !isOwner) setActiveTab('office');
   }, [activeTab, isOwner]);
   const [subscriptionUsers, setSubscriptionUsers] = useState<number | null>(null);
+  // o espaço que vale de verdade (no teste grátis é o do teste, e não o do plano) e o que já foi usado dele
+  const [storage, setStorage] = useState<StorageState | null>(null);
+  const [planUsage, setPlanUsage] = useState<PlanUsage | null>(null);
+  const [planUsageFailed, setPlanUsageFailed] = useState(false);
+  const loadPlanUsage = async () => {
+    const data = await getPlanUsage();
+    setPlanUsage(data);
+    setPlanUsageFailed(data === null);
+  };
   useEffect(() => {
-    if (activeTab !== 'subscription' || !isOwner) return;
+    if (!OWNER_TABS.includes(activeTab) || !isOwner) return;
     let cancelled = false;
     teamService.countOfficeUsers().then((res) => { if (!cancelled) setSubscriptionUsers(res.success ? (res.data ?? 0) : null); });
+    getStorageState().then((data) => { if (!cancelled) setStorage(data); });
+    if (activeTab === 'usage') void loadPlanUsage();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, isOwner, planInfo]);
 
   const [loadError, setLoadError] = useState<string | null>(null); // Item 274.11: o que não carregou
@@ -270,7 +286,7 @@ const Settings: React.FC = () => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-8 pb-24">
+    <div className={`max-w-5xl mx-auto p-6 space-y-8 ${activeTab === 'usage' || activeTab === 'subscription' ? 'pb-6' : 'pb-24'}`}>
       {loadError && <LoadErrorBanner what={loadError} onRetry={loadOfficeData} />}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -297,6 +313,11 @@ const Settings: React.FC = () => {
           {isOwner && (
             <button onClick={() => setActiveTab('subscription')} className={`pb-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 whitespace-nowrap ${activeTab === 'subscription' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
               <CreditCard size={18} /> Assinatura
+            </button>
+          )}
+          {isOwner && (
+            <button onClick={() => setActiveTab('usage')} className={`pb-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2 whitespace-nowrap ${activeTab === 'usage' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+              <Gauge size={18} /> Consumo do plano
             </button>
           )}
         </nav>
@@ -569,7 +590,26 @@ const Settings: React.FC = () => {
                     </p>
                     <p className="text-[11px] text-gray-400">ativos e convites pendentes; arquivados não contam</p>
                   </div>
-                  <div><p className="text-gray-400">Armazenamento</p><p className="font-semibold">{formatLimit('storage_gb', planInfo?.storage_gb)}</p></div>
+                  <div>
+                    <p className="text-gray-400">Armazenamento</p>
+                    <p className="font-semibold">
+                      {storage === null
+                        ? formatLimit('storage_gb', planInfo?.storage_gb)
+                        : storage.limit_bytes === null
+                          ? 'sem limite'
+                          : `${formatBytes(storage.limit_bytes)}${planInfo?.status === 'trial' ? ' no teste grátis' : ''}`}
+                    </p>
+                    {storage !== null && (
+                      <p className="text-[11px] text-gray-400">
+                        {storage.limit_bytes === null
+                          ? `${formatBytes(storage.used_bytes)} usados`
+                          : `${formatBytes(Math.max(storage.limit_bytes - storage.used_bytes, 0))} disponíveis · ${formatBytes(storage.used_bytes)} usados`}
+                      </p>
+                    )}
+                    {planInfo?.status === 'trial' && storage !== null && storage.limit_bytes !== null && (planInfo.storage_gb ?? 0) * 1024 ** 3 > storage.limit_bytes && (
+                      <p className="text-[11px] text-gray-400">depois de assinar: {formatLimit('storage_gb', planInfo.storage_gb)}</p>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -587,6 +627,23 @@ const Settings: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* --- ABA CONSUMO DO PLANO --- */}
+        {activeTab === 'usage' && isOwner && (
+          <>
+            {planUsageFailed && <div className="px-6 pt-6"><LoadErrorBanner what="o consumo do plano" onRetry={loadPlanUsage} /></div>}
+            <PlanUsageTab
+              planLabel={planLoading ? '…' : planLabel}
+              info={planInfo}
+              has={planHas}
+              catalog={catalog}
+              users={subscriptionUsers}
+              storage={storage}
+              usage={planUsage}
+              onSeePlans={() => navigate('/planos')}
+            />
+          </>
         )}
       </div>
       {notification && <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />}

@@ -168,7 +168,7 @@ export function clearGestaoSession(): void {
   }
 }
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, token?: string, area = 'gestao'): Promise<Result<T>> {
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, token?: string, area = 'gestao', keepalive = false): Promise<Result<T>> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -177,6 +177,8 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, tok
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      // o aviso que sai junto com a pessoa precisa terminar depois de a tela fechar
+      keepalive,
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success) return { status: res.status, data: json.data as T };
@@ -217,6 +219,9 @@ export function exchangeCode(code: string): Promise<Result<GestaoSession>> {
 }
 
 export const gestao = (token: string) => ({
+  /** Quanto tempo na tela e se escolheu algo (docs/METRICAS.md). Uma falha aqui nunca aparece para a pessoa. */
+  visit: (seconds: number, chose: boolean, open: boolean) =>
+    call<unknown>('POST', '/visita', { seconds, chose, open }, token, 'gestao', true),
   catalog: () => call<Catalog>('GET', '/catalogo', undefined, token),
   subscription: () => call<Subscription | null>('GET', '/assinatura', undefined, token),
   invoices: () => call<Invoice[]>('GET', '/cobrancas', undefined, token),

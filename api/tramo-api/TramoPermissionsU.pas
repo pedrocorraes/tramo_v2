@@ -32,7 +32,8 @@ type
     rlBriefingsManage,// apagar briefing (a lista de Briefings e manager+; o banco deixa o team apagar)
     rlFinance,       // o financeiro inteiro (lancamentos, orcamentos, metas, configuracao, margens): owner e admin, como as policies; sem esta regra o manager receberia lista vazia em vez de 403
     rlOfficeBrand,   // enviar o logo do escritorio (a tela Configuracoes e owner/admin; o bucket nao tinha dono)
-    rlGuestsManage   // convidar, listar (com o link), revogar e reativar convidados do portal: a UI e manager+; o banco deixa qualquer pessoa do escritorio
+    rlGuestsManage,  // convidar, listar (com o link), revogar e reativar convidados do portal: a UI e manager+; o banco deixa qualquer pessoa do escritorio
+    rlOfficeOwner    // o consumo do plano (a aba de Configuracoes, como a de Assinatura, e so do Socio Titular)
   );
 
 { Papeis aceitos pela regra, separados por virgula (vazio = qualquer um). }
@@ -68,7 +69,8 @@ const
     'owner,admin,manager',
     'owner,admin',
     'owner,admin',
-    'owner,admin,manager'
+    'owner,admin,manager',
+    'owner'
   );
 
 function RuleRoles(const ARule: TTramoRule): string;

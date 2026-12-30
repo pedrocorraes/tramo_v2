@@ -4,6 +4,7 @@ import { User, Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle, Loader2, Build
 import { PASSWORD_MIN } from "../lib/backend.ts";
 import { api, apiAuth } from "../lib/apiClient.ts";
 import TramoLogo from "../components/ui/TramoLogo.tsx";
+import PasswordRules from "../components/auth/PasswordRules.tsx";
 
 // ============================================================================
 // TeamInvite — rota pública /team-invite?token=...
@@ -209,6 +210,7 @@ const TeamInvite: React.FC = () => {
                     {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                   </button>
                 </div>
+                <PasswordRules password={password} />
                 {errors.password && <p className="mt-1 text-sm text-red-600">{errors.password}</p>}
               </div>
 

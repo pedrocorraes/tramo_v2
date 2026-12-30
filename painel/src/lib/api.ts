@@ -1193,7 +1193,15 @@ export type MotivoDeSaude = 'no_access' | 'payment_late' | 'cancel_requested' | 
 export type CanalDoContato = 'email' | 'phone' | 'other';
 export type ResultadoDoContato = 'sent' | 'no_answer' | 'answered' | 'interested' | 'not_interested' | 'other';
 
+/** O ponto mais adiantado a que o escritório chegou na assinatura. 'plans': só abriu a tela Planos ou o botão Assinar. */
+export type NivelDaAssinatura = 'unpaid' | 'started' | 'analyzed' | 'glanced' | 'plans' | '';
+
 export interface EscritorioEmUso {
+  checkout: NivelDaAssinatura;
+  /** A visita mais longa à tela da assinatura, em segundos; nulo se nunca abriu essa tela. */
+  checkout_seconds: number | null;
+  checkout_visits: number;
+  checkout_at: string | null;
   office_id: string;
   name: string;
   owner_name: string;
@@ -1245,6 +1253,8 @@ export interface Feriado {
 }
 
 export interface PrazosDeUso {
+  /** Até quantos segundos na tela da assinatura conta como "só olhou". */
+  glance_seconds: number;
   inactive_days: number;
   risk_days: number;
   storage_margin_percent: number;
@@ -1267,15 +1277,30 @@ export interface PaginaDeUso {
   retention: { months: number; base: number; kept: number }[];
   cancellations: { office_id: string; name: string; canceled_at: string; cause: string; reason: string; note: string }[];
   offices: EscritorioEmUso[];
+  /** os contatos do período, do mais novo ao mais antigo */
+  contacts: ContatoNaLista[];
   today: { office_id: string; name: string; next_at: string; result: ResultadoDoContato; note: string; by_user: string }[];
   screens: { screen: string; views: number; offices: number; trial: number; not_converted: number; subscriber: number }[];
   email_real: boolean;
 }
 
+/** O que se soube depois de um contato. */
+export type RespostaDoContato = 'answered' | 'interested' | 'not_interested' | 'no_answer';
+
 export interface ContatoFeito {
   id: number;
+  office_id: string;
   at: string;
   by_user: string;
+  /** o nome de quem registrou (o usuário, se não houver nome) */
+  by_name: string;
+  /** o recado que foi no e-mail ao cliente; note é a observação interna */
+  message: string;
+  reply: RespostaDoContato | '';
+  reply_on: string | null;
+  reply_note: string;
+  reply_at: string | null;
+  reply_by_name: string;
   channel: CanalDoContato;
   subject: string;
   result: ResultadoDoContato;
@@ -1283,6 +1308,8 @@ export interface ContatoFeito {
   next_done: boolean;
   note: string;
 }
+
+export type ContatoNaLista = ContatoFeito & { name: string; phase: FaseDoEscritorio };
 
 export interface DetalheDeUso {
   /** fins de semana e feriados dos últimos 60 dias (holiday null = só fim de semana) */
@@ -1308,7 +1335,9 @@ export const getUso = (periodo: number, signal?: AbortSignal) => api.get<PaginaD
 export const getUsoDoEscritorio = (id: string, signal?: AbortSignal) => api.get<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}`, signal);
 export const anotarContato = (id: string, body: { channel: CanalDoContato; result: ResultadoDoContato; next_at: string; subject: string; note: string }) =>
   api.post<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/contacts`, body);
-export const emailDeContato = (id: string, body: { kind: string; message: string; send: boolean }) =>
+export const registrarResposta = (id: string, contato: number, body: { reply: RespostaDoContato; on: string; note: string; next_at: string }) =>
+  api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/contacts/${contato}/reply`, body);
+export const emailDeContato = (id: string, body: { kind: string; message: string; note: string; send: boolean }) =>
   api.post<{ subject: string; html: string; to: string; sent: boolean }>(`/usage/offices/${encodeURIComponent(id)}/email`, body);
 export const marcarSemContato = (id: string, blocked: boolean) => api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/no-contact`, { blocked });
 export const pararNovidades = (id: string, stopped: boolean) => api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/news`, { stopped });

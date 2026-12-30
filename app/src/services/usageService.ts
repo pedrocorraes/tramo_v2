@@ -58,6 +58,28 @@ export interface StorageState {
   state: 'none' | 'ok' | 'near' | 'over' | 'blocked';
 }
 
+/** Convidados do portal de um tipo: o total, em quantos projetos e o maior número num projeto só (o limite é por projeto). */
+export interface GuestUse {
+  total: number;
+  projects: number;
+  max_in_project: number;
+}
+
+export interface PlanUsage {
+  /** sem os arquivados e os perdidos */
+  projects_open: number;
+  projects_total: number;
+  clients_total: number;
+  client_guests: GuestUse;
+  builder_guests: GuestUse;
+}
+
+/** O que o escritório já usou dos itens do plano (só o Sócio Titular). */
+export async function getPlanUsage(): Promise<PlanUsage | null> {
+  const r = await api.get<PlanUsage>('/api/v1/usage/plan');
+  return r.success && r.data ? r.data : null;
+}
+
 export async function getStorageState(): Promise<StorageState | null> {
   const r = await api.get<StorageState>('/api/v1/usage/storage');
   return r.success && r.data ? r.data : null;

@@ -343,7 +343,7 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
 
   // ================================================================================================================
   section('prazos e margem');
-  const base = { inactive_days: 7, risk_days: 14, storage_margin_percent: 5, trial_storage_gb: 1, offday_weight_percent: 0 };
+  const base = { inactive_days: 7, risk_days: 14, storage_margin_percent: 5, trial_storage_gb: 1, offday_weight_percent: 0, glance_seconds: 5 };
   r = await adm('PUT', '/usage/settings', { ...base, inactive_days: 0 });
   check('prazo invalido: 422 VAL-USAGE', failedWith(r, 422, 'VAL-USAGE'), r.text);
   r = await adm('PUT', '/usage/settings', { ...base, inactive_days: 30, risk_days: 60, storage_margin_percent: 10 });
@@ -473,6 +473,105 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   d = await page();
   check('voltar para a lista', ok(r) && row(d, A).news_stopped === false, r.text.slice(0, 200));
   check('as duas mudancas ficam na auditoria', admQ(`SELECT count(*) FROM admin_audit WHERE action = 'usage.news_stop'`) === '2');
+
+  // ================================================================================================================
+  section('o que o escritorio fez na tela da assinatura');
+  const G = await office('visita');
+  let x = await integ('POST', '/clientes', { tramo_office_id: G.id, office_name: 'Escritorio G', owner_name: 'Maria Teste', owner_email: G.email, document: cnpj(), phone: '11999990000',
+    address: { street: 'Rua A', number: '10', city: 'Sao Paulo', state: 'SP', zip: '01000000' } });
+  if (!ok(x)) throw new Error('cliente G: ' + x.status + ' ' + x.text);
+  x = await integ('POST', '/sessoes-gestao', { tramo_office_id: G.id, user_name: 'Maria Teste', user_email: G.email, active_users: 1, storage_gb_used: 0 });
+  x = await req(ADM, 'POST', V1 + '/gestao/sessao', { body: { code: x.json.data.code } });
+  const gToken = x.json.data.token;
+  const visit = (b) => req(ADM, 'POST', V1 + '/gestao/visita', { body: b, token: gToken });
+  const level = async (o = G) => row(await page(), o);
+  await sync();
+  let g = await level();
+  check('pediu para ver a assinatura e a tela nao avisou: "viu os planos"', g.checkout === 'plans' && g.checkout_seconds === null && g.checkout_visits === 0, g);
+  check('escritorio que nunca chegou perto: sem nivel', (await level(A)).checkout === '', await level(A));
+  r = await req(ADM, 'POST', V1 + '/gestao/visita', { body: { seconds: 1 } });
+  check('aviso sem a sessao da tela: 401', r.status === 401, r.text);
+  for (const [nome, b] of [['sem segundos', {}], ['negativo', { seconds: -1 }], ['texto', { seconds: '5' }], ['grande demais', { seconds: 86401 }], ['quebrado', { seconds: 1.5 }]]) {
+    r = await visit(b);
+    check('aviso ' + nome + ': 422 VAL-VISIT', failedWith(r, 422, 'VAL-VISIT'), r.text);
+  }
+  r = await visit({ seconds: 0, chose: false, open: true });
+  check('abriu a tela: 200', ok(r), r.text);
+  g = await level();
+  check('acabou de abrir: "so olhou"', g.checkout === 'glanced' && g.checkout_visits === 1 && g.checkout_seconds === 0 && !!g.checkout_at, g);
+  await visit({ seconds: 5 });
+  check('ate 5 segundos continua "so olhou"', (await level()).checkout === 'glanced', await level());
+  await visit({ seconds: 6 });
+  await visit({ seconds: 3 });
+  g = await level();
+  check('passou de 5: "analisou", e um aviso menor nao volta atras', g.checkout === 'analyzed' && g.checkout_seconds === 6 && g.checkout_visits === 1, g);
+  r = await adm('PUT', '/usage/settings', { ...base, glance_seconds: 0 });
+  check('limite de "so olhou" invalido: 422', failedWith(r, 422, 'VAL-USAGE'), r.text);
+  r = await adm('PUT', '/usage/settings', { ...base, glance_seconds: 10 });
+  check('limite de "so olhou" muda para 10', ok(r) && (await adm('GET', '/usage/settings')).json.data.glance_seconds === 10, r.text);
+  check('com o limite em 10, os mesmos 6 segundos sao "so olhou"', (await level()).checkout === 'glanced', await level());
+  await adm('PUT', '/usage/settings', base);
+  await visit({ seconds: 2, open: true, office_id: A.id });
+  g = await level();
+  check('abrir de novo soma uma visita e guarda a mais longa', g.checkout_visits === 2 && g.checkout_seconds === 6, g);
+  check('o escritorio vem da sessao, nao do corpo', (await level(A)).checkout_visits === 0, await level(A));
+  await visit({ seconds: 8, chose: true });
+  await visit({ seconds: 9, chose: false });
+  g = await level();
+  check('escolheu algo: "iniciou a compra", e fica marcado', g.checkout === 'started' && g.checkout_seconds === 9, g);
+  x = await req(ADM, 'POST', V1 + '/gestao/contratar', { body: { plan_code: planCode, cycle: 'monthly', payment_method: 'card', accept_terms: true, terms_version: 'termos-2026-12' }, token: gToken });
+  if (x.status !== 201) throw new Error('contratar G: ' + x.status + ' ' + x.text);
+  await sync();
+  g = await level();
+  check('contratou e nao pagou: "falta pagar"', g.checkout === 'unpaid', g);
+  check('quem gerou o pagamento antes, sem aviso da tela, tambem', (await level(F)).checkout === 'unpaid', await level(F));
+  check('assinante nao aparece como falta pagar', (await level(E)).checkout !== 'unpaid', await level(E));
+  g = (await detail(G)).office;
+  check('a ficha do escritorio traz o mesmo', g.checkout === 'unpaid' && g.checkout_visits === 2 && g.checkout_seconds === 9, g);
+
+  // ================================================================================================================
+  section('registro dos contatos e das respostas');
+  const day = (n) => admQ(`SELECT CAST(CAST(now() AT TIME ZONE 'America/Sao_Paulo' AS date) + ${n} AS text)`);
+  const kind = (await detail(G)).templates[0].kind;
+  r = await mail(G, { kind, message: 'Recado ao cliente', note: 'x'.repeat(1001), send: true });
+  check('observacao do e-mail grande demais: 422', failedWith(r, 422, 'VAL-CONTACT'), r.text);
+  r = await mail(G, { kind, message: 'Recado ao cliente', note: 'Ligar na sexta', send: true });
+  check('e-mail enviado: 200', ok(r), r.text);
+  let k = (await detail(G)).contacts[0];
+  check('o contato guarda o recado, a observacao, o usuario e o nome dele', k.message === 'Recado ao cliente' && k.note === 'Ligar na sexta' &&
+    k.by_user === 'demo' && !!k.by_name && k.result === 'sent' && k.reply === '' && k.office_id === G.id, k);
+  const answer = (o, id, b) => adm('PUT', `/usage/offices/${o.id}/contacts/${id}/reply`, b);
+  const good = { reply: 'interested', on: day(0), note: 'Pediu a proposta', next_at: day(3) };
+  r = await req(ADM, 'PUT', V1 + `/usage/offices/${G.id}/contacts/${k.id}/reply`, { body: good });
+  check('registrar resposta sem login: 401', failedWith(r, 401, 'SESSION'), r.text);
+  for (const [nome, b] of [['sem escolher a resposta', { ...good, reply: '' }], ['data que nao existe', { ...good, on: '2026-02-30' }],
+    ['data no futuro', { ...good, on: day(1) }], ['data antes do contato', { ...good, on: day(-1) }],
+    ['observacao grande demais', { ...good, note: 'x'.repeat(1001) }], ['retorno invalido', { ...good, next_at: 'amanha' }]]) {
+    r = await answer(G, k.id, b);
+    check(nome + ': 422 VAL-CONTACT', failedWith(r, 422, 'VAL-CONTACT'), r.text);
+  }
+  r = await answer(A, k.id, good);
+  check('contato de outro escritorio: 404', failedWith(r, 404, 'USAGE-CONTACT-NOT-FOUND'), r.text);
+  r = await answer(G, 'abc', good);
+  check('contato que nao existe: 404', failedWith(r, 404, 'USAGE-CONTACT-NOT-FOUND'), r.text);
+  r = await answer(G, k.id, good);
+  k = ok(r) ? r.json.data.contacts[0] : {};
+  check('resposta registrada, com o usuario, o dia e a observacao', k.reply === 'interested' && k.reply_on === day(0) && k.reply_note === 'Pediu a proposta' &&
+    !!k.reply_by_name && !!k.reply_at && k.next_at === day(3) && k.next_done === false, r.text);
+  check('o contato original continua como foi', k.result === 'sent' && k.note === 'Ligar na sexta' && k.message === 'Recado ao cliente', k);
+  r = await answer(G, k.id, { reply: 'not_interested', on: day(0), note: '', next_at: '' });
+  k = r.json.data.contacts[0];
+  check('corrigir a resposta, sem data nova, mantem o retorno marcado', k.reply === 'not_interested' && k.reply_note === '' && k.next_at === day(3) && k.next_done === false, k);
+  check('as duas gravacoes ficam na auditoria', admQ(`SELECT count(*) FROM admin_audit WHERE action = 'usage.contact_reply'`) === '2', '');
+  await contact(G, { channel: 'phone', result: 'no_answer', next_at: day(0), subject: '', note: 'Caixa postal' });
+  d = await page();
+  const mine = d.contacts.filter((c) => c.office_id === G.id);
+  check('a pagina de uso traz os contatos, com o escritorio e a situacao dele', mine.length === 2 && mine[0].channel === 'phone' && mine[0].note === 'Caixa postal' &&
+    mine[0].name !== undefined && mine[0].phase === 'trial' && mine[1].reply === 'not_interested', mine);
+  r = await answer(G, mine[0].id, { reply: 'answered', on: day(0), note: 'Retornou', next_at: '' });
+  d = await page();
+  check('resposta numa ligacao sem atender: registrada, e o retorno de hoje continua em "Falar hoje"', ok(r) && d.contacts.find((c) => c.id === mine[0].id).reply === 'answered' &&
+    d.today.some((t) => t.office_id === G.id), r.text);
 
   // ================================================================================================================
   section('quem sai do app');

@@ -259,7 +259,9 @@ Só registro: nada foi programado nem autorizado.
 
 Retenção e pós-venda (e não visitas vindas do Google), e consumo por escritório, com o envio de arquivo bloqueado acima do limite mais a margem (5%). O que foi feito e as regras: [METRICAS.md](METRICAS.md). **Faltam:**
 
-- publicar API, painel e app juntos (dias de uso, telas e requisições só contam a partir daí);
+- publicar API, painel e app juntos (dias de uso, telas e requisições só contam a partir daí). A homologação já recebeu a primeira parte; **faltam a medição da tela da assinatura, o registro de respostas, a aba Contatos e o "Como ler"** (30/12, migrations 030 e 031 da tramo-admin);
+- a decidir: o interesse **Quente** vale hoje para quem só abriu a tela de planos; passar a exigir pelo menos "analisou"?;
+- **advogado:** citar na Política de Privacidade o tempo medido na tela da assinatura;
 - conferir o **espaço do teste grátis** (padrão 1 GB) e cadastrar o recesso de fim de ano e os feriados locais, em Configurações → Uso e espaço;
 - os e-mails de contato só saem de verdade com a conta de envio configurada no painel;
 - **advogado:** confirmar o texto das duas caixinhas do cadastro (feitas em 30/12: e-mails sobre o uso, obrigatória; novidades, opcional; se o texto mudar, mudar a versão em `TramoAccountU.pas`); registrar o aceite dos termos no cadastro, que ainda falta;

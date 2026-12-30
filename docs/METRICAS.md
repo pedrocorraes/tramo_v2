@@ -1,6 +1,6 @@
 # Métricas de uso e consumo no painel
 
-Pedido em 29 e 30/12/2026. **Programado e testado em 30/12/2026; ainda não publicado.**
+Pedido em 29 e 30/12/2026. **Programado e testado em 30/12/2026.** Foram acrescentados depois e **ainda não foram publicados**: o que o escritório faz na tela da assinatura (item 1.3, migration 030), o registro de respostas (item 1.6, migration 031), a aba **Contatos** e o botão **Como ler**.
 
 São dois controles, no menu **Clientes** do painel:
 
@@ -31,23 +31,44 @@ Licenças dadas à mão (cortesias) ficam fora das contas.
 | Aba | O que mostra |
 |---|---|
 | **Visão geral** | Indicadores do período, onde as pessoas desistem (do cadastro aberto até a assinatura), permanência depois de 1, 3, 6 e 12 meses, e a lista **Falar hoje** com os retornos marcados |
-| **Em teste** | Dias que faltam, último uso, primeiros passos (projeto, cliente, tarefa, equipe e financeiro) e interesse |
-| **Não converteu** | Onde parou, há quanto tempo o teste venceu e o último contato |
+| **Em teste** | Dias que faltam, último uso, primeiros passos (projeto, cliente, tarefa, equipe e financeiro), interesse e até onde foi na assinatura |
+| **Não converteu** | Onde parou, há quanto tempo o teste venceu, até onde foi na assinatura e o último contato |
 | **Assinantes** | Plano, último uso, uso no mês e saúde, com o motivo |
 | **Cancelamentos** | Data, quem encerrou e o motivo informado pelo cliente |
+| **Contatos** | Todos os contatos do período: situação da resposta, quem registrou e observações; filtros por situação e por pessoa |
 | **Páginas** | Telas mais abertas, separadas por fase |
 
 Clicar no nome do escritório abre a ficha dele: acessos e requisições por dia, telas mais abertas, dados, espaço e o histórico de contatos.
 
 ### 1.3 Regras
 
+O botão **Como ler**, na tela de uso e na ficha do escritório, explica a quem analisa **o que significa cada coluna** de cada aba e as regras de cada situação, com os números configurados. Abre no assunto da aba em que se está. **Coluna ou regra que mudar tem que mudar também em `painel/src/components/ComoLer.tsx`.**
+
 **Interesse** (quem está em teste):
 
 | Interesse | Regra |
 |---|---|
-| **Quente** | Usou em 3 dias ou mais na última semana e tem projeto criado, ou abriu a tela de planos |
+| **Quente** | Usou em 3 dias ou mais na última semana e tem projeto criado, **ou** abriu a tela de planos ou o botão de assinar (uma vez basta) |
 | **Frio** | Nunca usou, ou não usa pelo prazo de inatividade |
 | **Morno** | Os demais |
+
+Dos primeiros passos, só "criar um projeto" pesa no interesse. Os demais aparecem para dar contexto ao contato.
+
+**Assinatura** (até onde o escritório foi; vale o ponto mais adiantado):
+
+| Nível | Quando |
+|---|---|
+| **Falta pagar** | Contratou e o pagamento não foi confirmado |
+| **Iniciou compra** | Na tela da assinatura, escolheu plano, ciclo ou forma de pagar, aplicou cupom ou aceitou os termos |
+| **Analisou** | Ficou mais de 5 segundos na tela, sem escolher nada (sem limite para cima: o tempo aparece ao lado) |
+| **Só olhou** | Ficou até 5 segundos |
+| **Viu planos** | Abriu a tela Planos do app, mas não há registro dele na tela da assinatura |
+| **não abriu** | Nada disso |
+
+- O tempo mostrado é o da **visita mais longa**; a ficha do escritório traz também o número de visitas.
+- Só conta o tempo com a aba à vista. A tela da assinatura é só do Titular.
+- A medição começa na publicação: antes disso, quem abriu aparece como **Viu planos**.
+- Depois de "iniciou compra", o nível não volta atrás.
 
 **Onde parou** (quem não converteu), na ordem em que o painel decide: gerou o pagamento e não pagou; viu os planos; não confirmou o e-mail; nunca usou; não criou projeto; usou e não olhou os planos.
 
@@ -83,6 +104,7 @@ Em **Configurações → Uso e espaço** (ou no botão **Prazos** da tela de uso
 | Peso de fim de semana e feriado | 0% |
 | Espaço no teste grátis | 1 GB (0 = sem limite) |
 | Margem do armazenamento | 5% |
+| "Só olhou" a assinatura: até | 5 segundos |
 
 **Acesso** é uma visita: atividade depois de 30 minutos parado conta outra.
 
@@ -93,6 +115,16 @@ O botão **Falar** tem três partes:
 - **E-mail:** texto pronto conforme a situação, com um recado opcional e prévia antes de enviar.
 - **Anotar:** canal (e-mail, telefone ou outro), resultado, observação e a data para falar de novo.
 - **Histórico:** tudo o que já foi feito com aquele escritório.
+
+Cada contato guarda a data, **quem registrou**, o canal, o assunto, o recado que foi ao cliente e a **observação** interna (o envio de e-mail tem um campo para ela). Em **Registrar resposta** se anota depois o que aconteceu: respondeu, tem interesse, não tem interesse ou não respondeu, com o dia, uma observação, quem registrou e, se for o caso, quando falar de novo. Regravar corrige, e as duas gravações ficam na auditoria.
+
+| Situação | Quando |
+|---|---|
+| **Aguardando resposta** | E-mail enviado, ou contato anotado como Enviado, sem resposta registrada |
+| **Respondeu / Tem interesse / Sem interesse** | Resposta registrada, ou o próprio contato anotado assim |
+| **Sem resposta** | Não atendeu, ou registrado que não respondeu |
+
+O sistema **não lê a caixa de e-mail**: a resposta é registrada por quem a recebeu.
 
 Há oito textos (boas-vindas, primeiro projeto, teste acabando, teste encerrado, pagamento pendente, sem acesso há um tempo, espaço quase cheio e depois do cancelamento). São editáveis na tela **E-mails**, como os da cobrança.
 
@@ -133,6 +165,17 @@ Lista com busca e ordenação: plano, usuários, requisições por dia, registro
 - **No teste grátis** vale o número de Configurações (padrão de 1 GB). Se for 0, vale o limite do plano usado no teste, que hoje não tem nenhum.
 - **Plano sem limite de espaço não bloqueia nem avisa.**
 
+### O que o escritório vê no app
+
+Em Configurações, só o Sócio Titular:
+
+| Onde | O que mostra |
+|---|---|
+| Aba **Assinatura** | O espaço que vale hoje, quanto está disponível e quanto foi usado. No teste grátis, também o espaço do plano depois de assinar |
+| Aba **Consumo do plano** | Usuários, armazenamento, clientes e construtores no portal (o projeto com mais convidados, porque o limite é por projeto), projetos, clientes e as funções incluídas por área |
+
+Exemplo no teste grátis: o plano Premium dá 20 GB, mas o teste dá 1 GB. A tela mostra "1 GB no teste grátis", com o disponível, e "depois de assinar: 20 GB".
+
 ---
 
 ## 3. Como funciona por dentro
@@ -141,13 +184,15 @@ Lista com busca e ordenação: plano, usuários, requisições por dia, registro
 2. **API do app (`tramo-api`, migration 019):** soma o uso por escritório e por dia (grava a cada 60 s), mede o espaço dos arquivos e confere o limite no envio.
 3. **Painel (`tramo-admin`, migration 029):** de hora em hora busca os totais pela mesma assinatura que entrega as licenças (`POST /api/v1/integration/metrics`) e leva a margem. O botão **Atualizar** busca na hora.
 
+4. **Tela da assinatura:** avisa o painel (`POST /admin-api/v1/gestao/visita`, migration 030) quando abre, aos 6, 11, 16, 31 e 61 segundos (e adiante), quando a pessoa escolhe algo e quando sai. Uma falha nesse aviso não aparece para a pessoa nem atrapalha a compra. A visita aparece assim que a tela do painel é recarregada, sem esperar o **Atualizar**.
+
 Os totais por dia ficam guardados por 25 meses e entram no backup dos bancos.
 
 **Histórico:** cadastros, fases, dados e armazenamento aparecem com o que já existe. Dias de uso, telas e requisições só contam **a partir da publicação**.
 
 **Publicar:** API, painel e app juntos. As migrations rodam na subida e não há variável de ambiente nova.
 
-**Testes:** `api/baterias/metricas.cjs` (115 verificações, em bancos descartáveis).
+**Testes:** `api/baterias/metricas.cjs` (159 verificações, em bancos descartáveis).
 
 ### Visitantes do cadastro
 
@@ -161,6 +206,7 @@ Um site **não consegue saber quem está usando o computador** (nem a conta do G
 
 - O painel recebe totais e o contato do Titular. Não recebe nome de projeto, de cliente do escritório nem valores financeiros dele.
 - Não há histórico de pessoa por pessoa.
+- Da tela da assinatura, o painel guarda por escritório o número de visitas, o maior tempo e se algo foi escolhido. **A Política de Privacidade precisa mencionar.**
 - O código do visitante do cadastro é um identificador no navegador: a Política de Privacidade precisa mencioná-lo.
 - Para criar a conta é preciso permitir os e-mails sobre o uso (item 1.6). Como é condição de acesso, a LGPD pede que isso seja dito com destaque e que haja um jeito claro de parar: **o advogado deve confirmar** o texto. Novidades são à parte e opcionais.
 - O aceite dos **Termos** no cadastro continua sem ser registrado, e os links dos termos não abrem. Precisa ser corrigido.
