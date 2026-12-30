@@ -49,6 +49,8 @@ function OpenAdminSession(const AUser: TAdminUser; const AIp: string): string;
 { Limite de tentativas em memoria: conta uma na chave; False se passou (ARetryAfterS = quando libera). }
 function AllowAttempt(const AKey: string; const AMax: Integer; const AWindowMs: Int64; out ARetryAfterS: Integer): Boolean;
 procedure ClearAttempts(const AKey: string);
+{ Tira a ultima tentativa contada na chave: quem acertou nao gasta o limite, e os erros anteriores continuam. }
+procedure ForgiveAttempt(const AKey: string);
 
 { Confere a senha de quem ja esta dentro, no mesmo limite da entrada. 422 WRONG-PASSWORD; 429 THROTTLED. }
 procedure RequireOwnPassword(const AUser: TAdminUser; const APassword, AIp: string);
@@ -165,6 +167,19 @@ begin
   GThrottleLock.Enter;
   try
     GAttempts.Remove(AKey);
+  finally
+    GThrottleLock.Leave;
+  end;
+end;
+
+procedure ForgiveAttempt(const AKey: string);
+var
+  LList: TList<Int64>;
+begin
+  GThrottleLock.Enter;
+  try
+    if GAttempts.TryGetValue(AKey, LList) and (LList.Count > 0) then
+      LList.Delete(LList.Count - 1);
   finally
     GThrottleLock.Leave;
   end;
@@ -311,6 +326,8 @@ begin
       AuditAdd(nil, '-', 'login_failed', 'session', '', AIp, '{"user":"unknown"}');
     Exit(lrInvalid);
   end;
+  { senha certa nao gasta o limite do computador; o do usuario recomeca do zero }
+  ForgiveAttempt('ip:' + AIp);
   ClearAttempts('user:' + LName);
   if AUserRec.TwoFactor then
   begin

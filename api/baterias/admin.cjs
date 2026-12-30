@@ -832,6 +832,14 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   check('o 429 diz em quantos segundos tentar de novo (corpo e cabecalho Retry-After)', last.status === 429 && last.json.code === 'THROTTLED' && Number(last.headers.get('retry-after')) > 0 && Number(last.headers.get('retry-after')) <= 300, { c: last.json && last.json.code, ra: last.headers.get('retry-after') });
   r = await raw('POST', V1 + '/auth/login', { body: { username: USER, password: PASS }, ip: last.status === 429 ? '203.0.113.' + (50 + (ipSeq % 100)) : nextIp() });
   check('o bloqueio do IP vale ate para a senha certa (quem erra muito espera)', r.status === 429, r.status);
+  // entrada certa nao conta no limite do computador (IP); os erros anteriores continuam contando
+  const ipc = '192.0.2.' + (50 + (ipSeq % 100));
+  const errada = async (i) => (await raw('POST', V1 + '/auth/login', { body: { username: 'bt-ip' + i + '-' + RUN, password: 'Errada#Qz9-' + i }, ip: ipc })).status;
+  const erradas = [], certas = [];
+  for (let i = 1; i <= 4; i++) erradas.push(await errada(i));
+  for (let i = 1; i <= 6; i++) certas.push((await raw('POST', V1 + '/auth/login', { body: { username: USER, password: PASS }, ip: ipc })).status);
+  erradas.push(await errada(5), await errada(6));
+  check('6 entradas certas no meio nao contam: o bloqueio so vem depois de 5 senhas erradas', certas.every((s) => s === 200) && erradas.join() === '401,401,401,401,401,429', { erradas, certas });
   const fx2 = 'bt-trava2-' + RUN;
   let got429User = 0;
   for (let i = 1; i <= 7; i++) {

@@ -290,6 +290,7 @@ begin
   { dois pedidos com o mesmo bilhete: so um leva a sessao }
   if GDb.Execute('DELETE FROM admin_login_tickets WHERE token_hash = :h', [PTxt('h', LHash)]) <> 1 then
     Exit(clExpired);
+  ForgiveAttempt('2fa-ip:' + AIp);
   ClearAttempts('2fa:' + AUser.Username);
   if LRecovery then
     AuditAdd(nil, AUser.Username, 'two_factor.recovery_used', 'admin_user', IntToStr(AUser.Id), AIp, '{}');

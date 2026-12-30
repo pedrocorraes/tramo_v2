@@ -34,7 +34,7 @@ A sessão vence após **2 horas sem uso** ou **12 horas** desde o login (`401 SE
 - **Datas**: `AAAA-MM-DD` quando é um dia (simulações) e `AAAA-MM-DDTHH:MM:SSZ` (UTC) quando é um instante.
 - **Corpo**: JSON em UTF-8, até 64 KB. Números inteiros de verdade (`50.5` e `"50"` são recusados onde se espera inteiro). Chave que não existe em `/v1/settings` ou `/v1/company` volta `422` (assim um nome digitado errado não passa em silêncio).
 - **CORS**: só as origens configuradas em `APP_ADMIN__CORS_ORIGINS` (seção "Configuração") podem chamar a API pelo navegador. Se o seu `npm run dev` roda em outra origem, peça para incluí-la (o `painel/` não precisa: o Vite repassa `/admin-api` e o navegador só enxerga a origem dele). O login vai por cabeçalho, não por cookie: não use `credentials: 'include'`.
-- **Limite de tentativas de login**: 5 por IP a cada 5 minutos e 5 por usuário a cada 15. Passou disso, `429 THROTTLED` com o cabeçalho `Retry-After` (segundos). Acertar a senha zera o contador do usuário.
+- **Limite de tentativas de login**: 5 senhas erradas por IP a cada 5 minutos e 5 por usuário a cada 15. Passou disso, `429 THROTTLED` com o cabeçalho `Retry-After` (segundos), inclusive para a senha certa. Entrada certa não conta no limite do IP (os erros anteriores continuam contando) e zera o contador do usuário.
 - **Cache**: todas as respostas vão com `Cache-Control: no-store`.
 
 ### Códigos de erro
@@ -446,7 +446,7 @@ Além da senha, um código de 6 números que aparece no celular (TOTP, RFC 6238:
 | `POST /v1/users/{id}/reset-two-factor` | para quem perdeu o celular: desliga e derruba as sessões. A própria não (`422 USER-SELF`) |
 
 - **Quem ainda não ligou, com a exigência ativa:** `must_setup_two_factor: true` no login e no `/auth/me`; as outras rotas respondem `403 TWO-FACTOR-SETUP-REQUIRED`.
-- **Segurança:** segredo cifrado no banco com a `ADMIN_TOKEN_KEY`, códigos de reserva só em hash com chave, cada código vale uma vez, tolerância de 30 segundos para o relógio do celular, 5 códigos errados por 15 minutos por usuário e 10 por 5 minutos por IP. O QR é desenhado no navegador, sem serviço externo.
+- **Segurança:** segredo cifrado no banco com a `ADMIN_TOKEN_KEY`, códigos de reserva só em hash com chave, cada código vale uma vez, tolerância de 30 segundos para o relógio do celular, 5 códigos errados por 15 minutos por usuário e 10 por 5 minutos por IP (código certo não conta). O QR é desenhado no navegador, sem serviço externo.
 - **Se a `ADMIN_TOKEN_KEY` mudar,** os códigos param de ser conferidos (`503 TWO-FACTOR-KEY`). A saída é a linha de comando abaixo.
 - **Ninguém consegue entrar** (celular e códigos de reserva perdidos, sem outro usuário), no servidor: `docker compose exec -T admin /app/TramoAdmin --reset-two-factor maria`.
 

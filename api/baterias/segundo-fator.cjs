@@ -260,6 +260,15 @@ const errado = (secret) => { const bons = [-2, -1, 0, 1, 2].map((p) => totp(secr
 
   section('tentativas e avisos');
   seg2 = await ligar();
+  // o codigo certo nao gasta o limite do computador (IP)
+  const ip2 = '203.0.113.78';
+  const semBilhete = async () => (await codigo('f'.repeat(64), '123456', ip2)).status;
+  const bom = (await entrar(ana, PA)).json.data.ticket;
+  const antes = [];
+  for (let i = 0; i < 9; i++) antes.push(await semBilhete());
+  const certo = await codigo(bom, totp(seg2, 1), ip2);
+  const depois = [await semBilhete(), await semBilhete()];
+  check('codigo certo nao conta no limite do IP: depois de 9 erros e uma entrada, ainda cabe o 10o', antes.every((s) => s === 401) && ok(certo) && depois.join() === '401,429', { antes, certo: certo.status, depois });
   psql('UPDATE monitor_settings SET last_audit_id = (SELECT max(id) FROM admin_audit)');
   psql("DELETE FROM monitor_alerts WHERE key LIKE 'event.%'");
   bilhete = (await entrar(ana, PA)).json.data.ticket;

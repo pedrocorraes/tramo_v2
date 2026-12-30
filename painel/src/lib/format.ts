@@ -47,8 +47,11 @@ export const paraCampo = (centavos: number): string => (centavos / 100).toFixed(
 const hora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 export const horaDe = (d: Date): string => hora.format(d);
 
-/** Valor mensal equivalente de um plano anual (centavos, arredondado para baixo). */
-export const porMes = (anualCentavos: number): number => Math.floor(anualCentavos / 12);
+/** O anual dividido por mês, arredondado como no app do escritório (PlanCards). */
+export const porMes = (anualCentavos: number): number => Math.round(anualCentavos / 12);
+
+/** Quanto o anual economiza sobre 12 meses, em % inteiro para baixo, como no app (utils/subscriptionFormat). Negativo: sai mais caro. */
+export const economiaAnual = (mensal: number, anual: number): number => Math.floor(((mensal * 12 - anual) * 100) / (mensal * 12));
 
 /** "10 usuários", "2 por projeto", "20 GB". */
 export function valorDoLimite(valor: number | null, unlimited: boolean | null, unidade: string): string {

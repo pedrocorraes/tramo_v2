@@ -17,7 +17,7 @@ import {
   type PublishBody,
   type Version,
 } from '../lib/api';
-import { lerReais, porMes, reais } from '../lib/format';
+import { economiaAnual, lerReais, porMes, reais } from '../lib/format';
 import { PASSOS } from '../lib/passos';
 import { formDoRascunho, montarPedido, validar, type Form } from '../lib/rascunho';
 import { useAsync } from '../lib/useAsync';
@@ -253,7 +253,7 @@ export default function PlanSetup() {
   if (typeof anual === 'number' && anual > 0) {
     ajudaAnual = `${reais(porMes(anual))} por mês`;
     if (typeof mensal === 'number' && mensal > 0) {
-      const economia = Math.round((1 - anual / (mensal * 12)) * 100);
+      const economia = economiaAnual(mensal, anual);
       ajudaAnual += economia > 0 ? `, ${economia}% a menos que pagar mês a mês.` : economia < 0 ? '. Atenção: fica mais caro que 12 meses no mensal.' : '. Igual a 12 meses no mensal.';
     }
   }

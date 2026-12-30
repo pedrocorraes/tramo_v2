@@ -62,6 +62,22 @@ const ACAO: Record<string, string> = {
   'coupon.update': 'Mudou um cupom',
   'email_template.update': 'Editou um modelo de e-mail',
   'email_template.reset': 'Voltou um modelo de e-mail ao de fábrica',
+  'backup.rules': 'Mudou as regras de backup',
+  'backup.destination': 'Salvou um destino de backup',
+  'backup.destination.delete': 'Excluiu um destino de backup',
+  'storage.config': 'Mudou o armazenamento dos arquivos',
+  'storage.check': 'Testou o armazenamento dos arquivos',
+  'storage.transfer': 'Pediu a transferência dos arquivos',
+  'storage.cancel': 'Cancelou uma transferência de arquivos',
+  'monitor.settings': 'Mudou a configuração do monitor',
+  'monitor.ack': 'Marcou um alerta como ciente',
+  'monitor.test': 'Enviou um e-mail de teste do monitor',
+  'usage.settings': 'Mudou os ajustes do uso do sistema',
+  'usage.contact': 'Anotou um contato com um escritório',
+  'usage.contact_email': 'Enviou um e-mail a um escritório',
+  'usage.contact_reply': 'Anotou a resposta de um contato',
+  'usage.contact_block': 'Mudou o "Não quer ser procurado" de um escritório',
+  'usage.news_stop': 'Mudou o envio de novidades a um escritório',
 };
 
 const ALVO: Record<string, string> = {
@@ -75,7 +91,26 @@ const ALVO: Record<string, string> = {
   security: 'segurança',
   email_template: 'e-mail',
   integration: 'integração',
+  resource: 'função',
+  catalog: 'catálogo',
+  coupon: 'cupom',
+  tax_invoice: 'nota',
+  session: 'sessão',
+  backup_items: 'backup',
+  backup_destinations: 'destino',
+  file_storage: 'armazenamento',
+  file_transfers: 'transferência',
+  monitor_settings: 'monitor',
+  monitor_alerts: 'alerta',
+  usage: 'uso do sistema',
+  office: 'escritório',
 };
+
+/** Alvos que só existem uma vez: o número do registro não diz nada a quem lê. */
+const UNICOS = new Set(['company', 'file_storage', 'usage']);
+
+/** O código de um escritório é longo demais para a linha: ficam os 8 primeiros caracteres. */
+const curto = (id: string) => (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id) ? id.slice(0, 8) : id);
 
 /** O detalhe guardado, em uma linha curta (as chaves como vieram; é para conferência, não para leitura corrida). */
 function resumo(detalhe: unknown): string {
@@ -189,10 +224,13 @@ export default function Audit() {
                     <div className="flex min-w-0 flex-col lg:flex-row lg:items-baseline lg:gap-3">
                       <p className="shrink-0 text-paper-100">
                         {ACAO[l.action] ?? l.action}
-                        {l.entity_id ? (
+                        {l.entity_id && !UNICOS.has(l.entity ?? '') ? (
                           <span className="text-paper-500">
                             {' '}
-                            · {ALVO[l.entity ?? ''] ?? l.entity} <span className="num">{l.entity_id}</span>
+                            · {ALVO[l.entity ?? ''] ?? l.entity}{' '}
+                            <span className="num" title={l.entity_id}>
+                              {curto(l.entity_id)}
+                            </span>
                           </span>
                         ) : null}
                       </p>

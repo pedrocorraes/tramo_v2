@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, Minus, Pencil, X } from 'lucide-react';
 import { ApiError, getPlan, getVersion, listVersions, type VersionSummary } from '../lib/api';
-import { data, dataHora, numero, porMes, reais, valorDoLimite } from '../lib/format';
+import { data, dataHora, numero, economiaAnual, porMes, reais, valorDoLimite } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
 import { Chip } from '../components/Chip';
@@ -99,7 +99,7 @@ export default function PlanDetail() {
   const ligadas = funcoes.filter((f) => f.enabled).length;
   const mensal = v?.prices.monthly ?? null;
   const anual = v?.prices.annual ?? null;
-  const economia = mensal && anual ? Math.round((1 - anual / (mensal * 12)) * 100) : 0;
+  const economia = mensal && anual ? economiaAnual(mensal, anual) : 0;
 
   return (
     <>

@@ -1,5 +1,5 @@
 import { Chip } from './Chip';
-import { porMes, reais } from '../lib/format';
+import { economiaAnual, porMes, reais } from '../lib/format';
 import type { Plan } from '../lib/api';
 
 /** Selos de situação do plano, do mais importante ao menos. */
@@ -25,7 +25,7 @@ export function Preco({ mensal, anual, compacto = false }: { mensal: number | nu
   if (mensal === null && anual === null) {
     return <p className={`${espaco} text-paper-500`}>Sem preço definido</p>;
   }
-  const economia = mensal && anual ? Math.round((1 - anual / (mensal * 12)) * 100) : 0;
+  const economia = mensal && anual ? economiaAnual(mensal, anual) : 0;
   return (
     <div className={espaco}>
       {mensal !== null ? (
