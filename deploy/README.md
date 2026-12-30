@@ -11,7 +11,7 @@ Os dois podem ficar na mesma VPS ou em VPS separadas: muda só o `.env` de cada 
 | `TramoDeploy/` | O app Delphi (VCL, Win64) que monta, envia e aplica as versões. Pede a senha da VPS a cada operação e não a grava |
 | `local/montar-pacote.ps1` | Monta o pacote de uma versão no Windows: compila a API, o painel de auditoria e a API administrativa (Linux64), faz o build do front, monta as imagens e as comprime |
 | `imagens/web/` | A imagem do front: o `dist` do Vite num nginx sem root, mais o painel administrativo em `/painel/`, que também repassa `/api/` para a API, `/auditoria/` para o painel e `/admin-api/` para a API administrativa, e entrega a CSP |
-| `servidor/` | O que vai para a VPS: `compose.yml`, `aplicar.sh`, `backup.sh`, `vigia.sh`, `admin-banco.sql`, `configurar-nginx.sh`, `preparar-vps.sh`, o modelo do nginx e o `env.modelo` |
+| `servidor/` | O que vai para a VPS: `compose.yml`, `aplicar.sh`, `backup.sh`, `vigia.sh`, `monitor.sh`, `admin-banco.sql`, `configurar-nginx.sh`, `preparar-vps.sh`, o modelo do nginx e o `env.modelo` |
 
 ## Como fica a VPS
 
@@ -27,6 +27,7 @@ nginx do host:    homolog.<dominio> → 127.0.0.1:8081    app.<dominio> → 127.
 - **E-mail da homologação:** vai para o Mailpit, em `https://<dominio>/mailpit/`, com a senha de `MAILPIT_UI_AUTH`. Nenhum e-mail sai de verdade.
 - **Memória:** cada programa tem um teto (`mem_limit` no `compose.yml`; `MEM_API`, `MEM_ADMIN` etc. no `.env` mudam). Quem passa dele é encerrado e volta sozinho, sem derrubar os outros. O Postgres não tem teto e é o último a ser encerrado se a memória do servidor acabar.
 - **Programa travado:** o `vigia.sh` roda a cada minuto e reinicia quem está no ar sem responder por duas conferências seguidas, no máximo 3 vezes por hora. Não mexe no Postgres nem no Redis, e fica parado durante a troca de versão. O que fez fica em `vigia.log`, na pasta do ambiente.
+- **Monitor com alertas:** o `monitor.sh` roda a cada 3 minutos, só lê, e manda os números para a API do painel, que decide o que é alerta e avisa por e-mail (painel, Sistema, Monitor e alertas). Se ela não responder em duas leituras seguidas, o aviso sai do próprio script, pelo container de e-mail. `./monitor.sh --mostrar` mostra a leitura sem enviar. Um servidor que cai inteiro não avisa: para isso, só um serviço de fora.
 - **Divisão do nginx:**
   - **nginx do host:** TLS, HSTS, o IP real do visitante (`X-Forwarded-For $remote_addr`) e o limite por IP em `/api/v1/auth/` e `/admin-api/v1/auth/`. Ambiente que já existe precisa rodar **Configurar nginx** de novo para ganhar a rota `/admin-api/v1/auth/`;
   - **container `web`:** a CSP, com o hash do `index.html` daquele build. Assim ela nunca fica velha.

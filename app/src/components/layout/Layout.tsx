@@ -5,6 +5,7 @@ import MobileNav from './MobileNav.tsx';
 import DayGuardModals from './DayGuardModals.tsx';
 import TimerNotice from './TimerNotice.tsx';
 import LicenseNotice from '../plans/LicenseNotice.tsx';
+import StorageNotice from '../plans/StorageNotice.tsx';
 import DesktopNotice from '../ui/DesktopNotice.tsx';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDayGuard } from '../../hooks/useDayGuard.ts';
@@ -76,6 +77,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {/* Item 277: teste grátis, carência e somente leitura — uma linha discreta acima da tela */}
           <LicenseNotice />
+          {/* espaco de armazenamento perto do limite ou estourado (docs/METRICAS.md) */}
+          <StorageNotice />
           {/* Item 283.8 / 284.7 / 284.8: no celular, telas de consulta (Financeiro, modelos, Central de Tarefas) */}
           {isMobile && desktopNotice && <DesktopNotice key={desktopNotice.storageKey} storageKey={desktopNotice.storageKey} message={desktopNotice.message} />}
           <main className="flex-1 min-w-0 min-h-0 overflow-y-auto">

@@ -244,6 +244,12 @@ if [ -f vigia.sh ]; then
     echo "AVISO: nao consegui agendar o vigia.sh no cron; um programa que travar nao sera reiniciado sozinho"
   fi
 fi
+if [ -f monitor.sh ]; then
+  chmod 750 monitor.sh
+  if ! ( crontab -l 2>/dev/null | grep -vF "$DIR/monitor.sh" || true; echo "*/3 * * * * sleep 20; $DIR/monitor.sh > /dev/null 2>&1" ) | crontab -; then
+    echo "AVISO: nao consegui agendar o monitor.sh no cron; o painel nao recebera a leitura do servidor"
+  fi
+fi
 if [ "$AMBIENTE" = prd ]; then
   if ! ( crontab -l 2>/dev/null | grep -v "$DIR/backup.sh" || true; echo "30 3 * * * $DIR/backup.sh >> $DIR/backups/cron.log 2>&1" ) | crontab -; then
     echo "AVISO: nao consegui agendar o backup diario no cron; agende $DIR/backup.sh a mao"

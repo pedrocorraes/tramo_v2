@@ -25,6 +25,7 @@ export class ApiError extends Error {
 
 let token: string | null = null;
 let aoPerderSessao: (() => void) | null = null;
+let aoExigirDuasEtapas: (() => void) | null = null;
 
 export function setToken(valor: string | null): void {
   token = valor;
@@ -33,6 +34,11 @@ export function setToken(valor: string | null): void {
 /** Chamado uma vez quando a API diz que a sessão acabou (401 SESSION) com alguém logado. */
 export function setSessionLostHandler(fn: (() => void) | null): void {
   aoPerderSessao = fn;
+}
+
+/** Chamado quando a API recusa porque o painel passou a exigir a confirmação em duas etapas e a pessoa ainda não ligou. */
+export function setTwoFactorRequiredHandler(fn: (() => void) | null): void {
+  aoExigirDuasEtapas = fn;
 }
 
 interface Envelope<T> {
@@ -83,6 +89,7 @@ async function request<T>(method: string, path: string, opts: { body?: unknown; 
       Number.isFinite(retry) && retry > 0 ? retry : undefined,
     );
     if (res.status === 401 && err.code === 'SESSION' && token) aoPerderSessao?.();
+    if (err.code === 'TWO-FACTOR-SETUP-REQUIRED' && token) aoExigirDuasEtapas?.();
     throw err;
   }
   return json.data as T;
@@ -106,7 +113,14 @@ export interface LoginResult {
   expires_at: string;
   idle_timeout_minutes: number;
   /** must_change_password: entrou com senha temporária; até trocar, só a troca de senha funciona (403 PASSWORD-CHANGE-REQUIRED). */
-  user: { id: number; username: string; display_name: string; must_change_password: boolean };
+  /** must_setup_two_factor: o painel exige a confirmação em duas etapas; até ligar, só as rotas de ligar funcionam. */
+  user: { id: number; username: string; display_name: string; must_change_password: boolean; must_setup_two_factor?: boolean };
+}
+
+/** Senha certa, falta o código do celular: o bilhete vale 5 minutos e só serve para `loginCode`. */
+export interface LoginComCodigo {
+  two_factor_required: true;
+  ticket: string;
 }
 
 export interface Prices {
@@ -913,9 +927,43 @@ export const blingDesconectar = () => api.delete<BlingEstado>('/integracoes/blin
 export const syncCatalog = () => api.post<SyncResult>('/catalog/sync');
 
 export const login = (username: string, password: string, signal?: AbortSignal) =>
-  api.post<LoginResult>('/auth/login', { username, password }, signal);
+  api.post<LoginResult | LoginComCodigo>('/auth/login', { username, password }, signal);
+export const loginCode = (ticket: string, code: string) => api.post<LoginResult>('/auth/login/code', { ticket, code });
 export const logout = () => api.post<{ logged_out: boolean }>('/auth/logout');
 export const changePassword = (current_password: string, new_password: string) => api.post<unknown>('/auth/password', { current_password, new_password });
+
+/* ---- confirmação em duas etapas (README da tramo-admin, "Confirmação em duas etapas") ---- */
+
+export interface SituacaoDuasEtapas {
+  enabled: boolean;
+  enabled_at: string | null;
+  recovery_left: number;
+  /** O painel exige de todos: a pessoa não pode desligar a própria. */
+  required: boolean;
+}
+export interface SegredoDuasEtapas {
+  secret: string;
+  /** O conteúdo do código QR. */
+  uri: string;
+}
+interface CodigosDeReserva {
+  recovery_codes: string[];
+}
+export const getTwoFactor = (signal?: AbortSignal) => api.get<SituacaoDuasEtapas>('/auth/two-factor', signal);
+export const setupTwoFactor = (password: string) => api.post<SegredoDuasEtapas>('/auth/two-factor/setup', { password });
+export const confirmTwoFactor = (code: string) => api.post<CodigosDeReserva>('/auth/two-factor/confirm', { code });
+export const newRecoveryCodes = (code: string) => api.post<CodigosDeReserva>('/auth/two-factor/recovery-codes', { code });
+export const disableTwoFactor = (password: string, code: string) => api.post<SituacaoDuasEtapas>('/auth/two-factor/disable', { password, code });
+
+export interface RegraDuasEtapas {
+  required: boolean;
+  updated_at: string | null;
+  updated_by: string;
+  /** Usuários ativos que ainda não ligaram. */
+  users_without: number;
+}
+export const getTwoFactorPolicy = (signal?: AbortSignal) => api.get<RegraDuasEtapas>('/users/two-factor-policy', signal);
+export const setTwoFactorPolicy = (required: boolean) => api.put<RegraDuasEtapas>('/users/two-factor-policy', { required });
 
 /* ---- usuários do painel (README da tramo-admin, "Usuários") ---- */
 
@@ -926,6 +974,8 @@ export interface UsuarioDoPainel {
   active: boolean;
   /** Ainda com a senha temporária (não entrou para trocar). */
   must_change_password: boolean;
+  /** Usa a confirmação em duas etapas. */
+  two_factor: boolean;
   created_by: string;
   created_at: string;
   last_login_at: string | null;
@@ -942,6 +992,8 @@ export const listUsers = (signal?: AbortSignal) => api.get<UsuarioDoPainel[]>('/
 export const createUser = (username: string, display_name: string) => api.post<UsuarioComSenha>('/users', { username, display_name });
 export const updateUser = (id: number, body: { display_name?: string; active?: boolean }) => api.patch<UsuarioDoPainel>(`/users/${id}`, body);
 export const resetUserPassword = (id: number) => api.post<UsuarioComSenha>(`/users/${id}/reset-password`);
+/** Para quem perdeu o celular: desliga a confirmação em duas etapas da pessoa. */
+export const resetUserTwoFactor = (id: number) => api.post<UsuarioDoPainel>(`/users/${id}/reset-two-factor`);
 /** Um item do catálogo. `fixed` = está em todos os planos: nenhum plano liga ou desliga, só o texto se edita. */
 export interface Recurso {
   key: string;
@@ -1068,3 +1120,198 @@ export interface Cobrancas {
 }
 export const listCobrancas = (f: { group: string; q: string; month: string }, signal?: AbortSignal) =>
   request<Cobrancas>('GET', `/invoices?${new URLSearchParams(f)}`, { signal });
+
+/* ------------------------------------------------------------------ monitor e alertas */
+
+export type Gravidade = 'warning' | 'critical';
+export type AreaDoMonitor = 'services' | 'server' | 'access' | 'billing';
+
+export interface ItemConferido {
+  key: string;
+  area: AreaDoMonitor;
+  title: string;
+  /** unknown = o servidor não deixou conferir, ou não se aplica aqui. */
+  status: 'ok' | Gravidade | 'unknown';
+  value: string;
+  message: string;
+  since: string;
+  checked_at: string;
+}
+
+export interface AlertaDoMonitor {
+  id: number;
+  key: string;
+  /** Um acontecimento (usuário criado, credencial exibida): avisado uma vez, nunca fica aberto. */
+  event: boolean;
+  severity: Gravidade;
+  title: string;
+  detail: string;
+  opened_at: string;
+  closed_at: string | null;
+  notified_at: string | null;
+  ack_at: string | null;
+  ack_by: string | null;
+}
+
+export interface RegrasDoMonitor {
+  enabled: boolean;
+  alert_email: string;
+  min_severity: Gravidade;
+  repeat_hours: number;
+  notify_actions: boolean;
+  disk_percent: number;
+  cert_days: number;
+  login_failures: number;
+}
+
+export interface PaginaDoMonitor {
+  settings: RegrasDoMonitor & { last_report_at: string | null; last_run_at: string | null; last_sent_at: string | null; last_error: string };
+  checks: ItemConferido[];
+  open: AlertaDoMonitor[];
+  history: AlertaDoMonitor[];
+  email_real: boolean;
+  environment: 'dev' | 'hml' | 'prd';
+}
+
+export const getMonitor = (signal?: AbortSignal) => api.get<PaginaDoMonitor>('/monitor', signal);
+export const getMonitorSummary = (signal?: AbortSignal) => api.get<{ open: number; critical: number }>('/monitor/summary', signal);
+export const putMonitorSettings = (body: RegrasDoMonitor) => api.put<PaginaDoMonitor>('/monitor', body);
+export const runMonitor = () => api.post<PaginaDoMonitor>('/monitor/run');
+export const testMonitorEmail = () => api.post<{ sent: boolean }>('/monitor/test');
+export const ackMonitorAlert = (id: number) => api.post<PaginaDoMonitor>(`/monitor/alerts/${id}/ack`);
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* Uso do sistema, consumo por escritório e contatos (docs/METRICAS.md)                                               */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+export type FaseDoEscritorio = 'trial' | 'not_converted' | 'subscriber' | 'canceled' | 'courtesy';
+export type AtividadeDoEscritorio = 'never' | 'active' | 'inactive';
+export type Interesse = 'hot' | 'warm' | 'cold' | '';
+export type ParouEm = 'payment_generated' | 'saw_plans' | 'email_unconfirmed' | 'never_used' | 'no_project' | 'no_plans_view' | '';
+export type Saude = 'risk' | 'attention' | 'healthy' | '';
+export type MotivoDeSaude = 'no_access' | 'payment_late' | 'cancel_requested' | 'usage_drop' | 'storage' | 'users' | 'renewal_unpaid';
+export type CanalDoContato = 'email' | 'phone' | 'other';
+export type ResultadoDoContato = 'sent' | 'no_answer' | 'answered' | 'interested' | 'not_interested' | 'other';
+
+export interface EscritorioEmUso {
+  office_id: string;
+  name: string;
+  owner_name: string;
+  owner_email: string;
+  owner_phone: string;
+  created_at: string;
+  email_confirmed: boolean;
+  phase: FaseDoEscritorio;
+  activity: AtividadeDoEscritorio;
+  last_seen_at: string | null;
+  trial_end: string | null;
+  days_left: number;
+  days_since_end: number;
+  use_days: number;
+  steps: number;
+  projects: number;
+  interest: Interesse;
+  stopped_at: ParouEm;
+  health: Saude;
+  reasons: MotivoDeSaude[];
+  plan: string | null;
+  subscription_status: string;
+  monthly_cents: number;
+  visits_30: number;
+  /** variação da média de acessos por dia útil, em %, contra os 30 dias anteriores; null = sem base */
+  usage_change: number | null;
+  /** as caixinhas do cadastro: e-mails sobre o uso (obrigatória) e novidades (opcional); null = a tela não perguntou */
+  contact_consent: boolean | null;
+  contact_consent_at: string | null;
+  news_consent: boolean | null;
+  /** pediu para parar só as novidades (marcado aqui no painel) */
+  news_stopped: boolean;
+  users_total: number;
+  users_max: number | null;
+  users_used_7d: number;
+  requests_per_day: number;
+  records: number;
+  storage_bytes: number;
+  storage_limit_bytes: number | null;
+  last_contact_at: string | null;
+  no_contact: boolean;
+}
+
+/** Um feriado ou recesso cadastrado; datas aaaa-mm-dd. */
+export interface Feriado {
+  name: string;
+  first_day: string;
+  last_day: string;
+}
+
+export interface PrazosDeUso {
+  inactive_days: number;
+  risk_days: number;
+  storage_margin_percent: number;
+  /** espaço de quem está no teste grátis, em GB; 0 = sem limite */
+  trial_storage_gb: number;
+  /** quanto vale um fim de semana ou feriado nas contas de uso; 0 = não conta */
+  offday_weight_percent: number;
+  holidays?: Feriado[];
+}
+
+export interface PaginaDeUso {
+  period: number;
+  settings: PrazosDeUso & { synced_at: string | null; sync_error: string };
+  funnel: Record<'signup_opened' | 'created' | 'confirmed' | 'used' | 'first_project' | 'invited' | 'saw_plans' | 'subscribed', number>;
+  overview: Record<
+    | 'trial' | 'trial_ending' | 'not_converted' | 'subscribers' | 'subscribers_active' | 'canceled' | 'courtesy' | 'inactive' | 'risk'
+    | 'revenue_at_risk_cents' | 'trials_ended' | 'trials_converted' | 'accesses' | 'contacted' | 'contacted_returned',
+    number
+  >;
+  retention: { months: number; base: number; kept: number }[];
+  cancellations: { office_id: string; name: string; canceled_at: string; cause: string; reason: string; note: string }[];
+  offices: EscritorioEmUso[];
+  today: { office_id: string; name: string; next_at: string; result: ResultadoDoContato; note: string; by_user: string }[];
+  screens: { screen: string; views: number; offices: number; trial: number; not_converted: number; subscriber: number }[];
+  email_real: boolean;
+}
+
+export interface ContatoFeito {
+  id: number;
+  at: string;
+  by_user: string;
+  channel: CanalDoContato;
+  subject: string;
+  result: ResultadoDoContato;
+  next_at: string | null;
+  next_done: boolean;
+  note: string;
+}
+
+export interface DetalheDeUso {
+  /** fins de semana e feriados dos últimos 60 dias (holiday null = só fim de semana) */
+  off_days: { day: string; holiday: string | null }[];
+  office: EscritorioEmUso & {
+    storage: Record<string, number>;
+    files: number;
+    clients: number;
+    tasks: number;
+    transactions: number;
+    team_size: number;
+    errors_30: number;
+    requests_30: number;
+  };
+  days: { day: string; requests: number; errors: number; visits: number; actions: number }[];
+  screens: { screen: string; views: number }[];
+  contacts: ContatoFeito[];
+  templates: { kind: string; label: string }[];
+  email_real: boolean;
+}
+
+export const getUso = (periodo: number, signal?: AbortSignal) => api.get<PaginaDeUso>(`/usage?period=${periodo}`, signal);
+export const getUsoDoEscritorio = (id: string, signal?: AbortSignal) => api.get<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}`, signal);
+export const anotarContato = (id: string, body: { channel: CanalDoContato; result: ResultadoDoContato; next_at: string; subject: string; note: string }) =>
+  api.post<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/contacts`, body);
+export const emailDeContato = (id: string, body: { kind: string; message: string; send: boolean }) =>
+  api.post<{ subject: string; html: string; to: string; sent: boolean }>(`/usage/offices/${encodeURIComponent(id)}/email`, body);
+export const marcarSemContato = (id: string, blocked: boolean) => api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/no-contact`, { blocked });
+export const pararNovidades = (id: string, stopped: boolean) => api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/news`, { stopped });
+export const getPrazosDeUso = (signal?: AbortSignal) => api.get<PrazosDeUso>('/usage/settings', signal);
+export const gravarPrazosDeUso = (body: PrazosDeUso) => api.put<{ synced: boolean }>('/usage/settings', body);
+export const atualizarUso = () => api.post<{ synced: boolean }>('/usage/sync');

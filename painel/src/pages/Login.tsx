@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTitulo } from '../lib/titulo';
@@ -58,9 +58,18 @@ function EscadaDePlanos() {
   );
 }
 
+function ErroDeEntrada({ texto }: { texto: string }) {
+  return (
+    <p id="erro-login" role="alert" className="flex gap-2.5 rounded-lg border border-bad/40 bg-bad/10 px-3.5 py-3 text-[14px] text-bad">
+      <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+      {texto}
+    </p>
+  );
+}
+
 export default function Login() {
   useTitulo('Entrar');
-  const { usuario, expirou, entrar } = useAuth();
+  const { usuario, expirou, entrar, entrarComCodigo } = useAuth();
   const navegar = useNavigate();
   const local = useLocation();
   const de = (local.state as { de?: string } | null)?.de || '/planos';
@@ -71,6 +80,11 @@ export default function Login() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const campoSenha = useRef<HTMLInputElement>(null);
+  // senha certa e confirmação em duas etapas ligada: falta o código do celular
+  const [bilhete, setBilhete] = useState<string | null>(null);
+  const [codigo, setCodigo] = useState('');
+  const [comReserva, setComReserva] = useState(false);
+  const campoCodigo = useRef<HTMLInputElement>(null);
 
   if (usuario) return <Navigate to={de} replace />;
 
@@ -80,13 +94,45 @@ export default function Login() {
     setErro(null);
     setEnviando(true);
     try {
-      await entrar(user, senha);
+      const b = await entrar(user, senha);
+      if (b) {
+        setSenha('');
+        setCodigo('');
+        setComReserva(false);
+        setBilhete(b);
+        setEnviando(false);
+        return;
+      }
       navegar(de, { replace: true });
     } catch (ex) {
       setSenha('');
       setErro(ex instanceof ApiError ? ex.message : 'Não foi possível entrar. Tente de novo.');
       setEnviando(false);
       campoSenha.current?.focus();
+    }
+  }
+
+  function voltarParaSenha(aviso: string | null) {
+    setBilhete(null);
+    setCodigo('');
+    setErro(aviso);
+    setEnviando(false);
+  }
+
+  async function enviarCodigo(e: FormEvent) {
+    e.preventDefault();
+    if (enviando || !bilhete) return;
+    setErro(null);
+    setEnviando(true);
+    try {
+      await entrarComCodigo(bilhete, codigo);
+      navegar(de, { replace: true });
+    } catch (ex) {
+      if (ex instanceof ApiError && ex.code === 'TICKET-EXPIRED') return voltarParaSenha(ex.message);
+      setCodigo('');
+      setErro(ex instanceof ApiError ? ex.message : 'Não foi possível entrar. Tente de novo.');
+      setEnviando(false);
+      campoCodigo.current?.focus();
     }
   }
 
@@ -113,8 +159,14 @@ export default function Login() {
             <p className="rotulo mt-4">Painel administrativo</p>
           </div>
 
-          <h2 className="text-[28px] leading-tight">Entrar</h2>
-          <p className="mt-1.5 text-paper-300">Use o usuário e a senha do painel.</p>
+          <h2 className="text-[28px] leading-tight">{bilhete ? 'Confirme que é você' : 'Entrar'}</h2>
+          <p className="mt-1.5 text-paper-300">
+            {!bilhete
+              ? 'Use o usuário e a senha do painel.'
+              : comReserva
+                ? 'Digite um dos códigos de reserva que você guardou. Cada um vale uma vez.'
+                : 'Abra o aplicativo autenticador no celular e digite os 6 números que aparecem para o Tramo Painel.'}
+          </p>
 
           {expirou && !erro && (
             <p role="status" className="mt-6 flex gap-2.5 rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-3 text-[14px] text-warn">
@@ -123,7 +175,60 @@ export default function Login() {
             </p>
           )}
 
-          <form onSubmit={enviar} className="mt-8 space-y-5" noValidate>
+          {bilhete && (
+            <form onSubmit={(e) => void enviarCodigo(e)} className="mt-8 space-y-5" noValidate>
+              <div>
+                <label htmlFor="codigo" className="mb-1.5 block font-medium text-paper-100">
+                  {comReserva ? 'Código de reserva' : 'Código'}
+                </label>
+                <input
+                  key={comReserva ? 'reserva' : 'aplicativo'}
+                  id="codigo"
+                  ref={campoCodigo}
+                  name="codigo"
+                  type="text"
+                  inputMode={comReserva ? 'text' : 'numeric'}
+                  autoComplete="one-time-code"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  autoFocus
+                  required
+                  maxLength={comReserva ? 12 : 7}
+                  placeholder={comReserva ? 'XXXXX-XXXXX' : '000 000'}
+                  value={codigo}
+                  onChange={(e) => setCodigo(e.target.value)}
+                  aria-invalid={erro ? true : undefined}
+                  aria-describedby={erro ? 'erro-login' : undefined}
+                  className="campo num text-lg tracking-[0.2em]"
+                />
+              </div>
+              {erro && <ErroDeEntrada texto={erro} />}
+              <button type="submit" disabled={enviando || codigo.replace(/[\s-]/g, '').length < (comReserva ? 10 : 6)} className="botao-primario w-full">
+                {enviando ? 'Conferindo…' : 'Confirmar'}
+              </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                <button type="button" onClick={() => voltarParaSenha(null)} className="inline-flex items-center gap-1.5 text-paper-500 hover:text-paper-50">
+                  <ArrowLeft aria-hidden className="h-4 w-4" /> Voltar para a senha
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComReserva((v) => !v);
+                    setCodigo('');
+                    setErro(null);
+                  }}
+                  className="text-paper-300 underline underline-offset-4 hover:text-paper-50"
+                >
+                  {comReserva ? 'Usar o aplicativo' : 'Estou sem o celular'}
+                </button>
+              </div>
+              {comReserva && (
+                <p className="text-sm text-paper-500">Não tem os códigos? Peça a outra pessoa da equipe que use “Perdeu o celular” na tela Usuários.</p>
+              )}
+            </form>
+          )}
+
+          <form onSubmit={enviar} className={bilhete ? 'hidden' : 'mt-8 space-y-5'} noValidate>
             <div>
               <label htmlFor="usuario" className="mb-1.5 block font-medium text-paper-100">
                 Usuário
@@ -174,12 +279,7 @@ export default function Login() {
               </div>
             </div>
 
-            {erro && (
-              <p id="erro-login" role="alert" className="flex gap-2.5 rounded-lg border border-bad/40 bg-bad/10 px-3.5 py-3 text-[14px] text-bad">
-                <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
-                {erro}
-              </p>
-            )}
+            {erro && !bilhete && <ErroDeEntrada texto={erro} />}
 
             <button type="submit" disabled={enviando || !user.trim() || !senha} className="botao-primario w-full">
               {enviando ? (

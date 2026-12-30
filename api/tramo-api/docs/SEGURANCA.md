@@ -16,7 +16,7 @@
 | S8 | Em tarefa, quem é de outro escritório recebe **403** (nas demais rotas, 404): confirma que aquele id existe | Baixa | Aberto |
 | S9 | Cabeçalhos `Server: DelphiMVCFramework` e `X-Powered-By: DMVCFramework 3.5.0-silicon-rc4` revelam a versão | Baixa | **Corrigido em 31/10** na API (`ExposeServerSignature`/`ExposeXPoweredBy` = false) |
 | S10 | `STORAGE_SECRET` vazio: a chave das URLs assinadas deriva do segredo do JWT (com separação de domínio, então é aceitável) | Info | Em produção, definir uma chave própria. A API agora **não sobe** em `production` sem `PUBLIC_URL` (o host da URL assinada não vem mais do pedido) |
-| S11 | Containers: API sem `cap_drop` nem raiz só-leitura; Postgres e Redis com o usuário padrão das imagens oficiais; `tramo_v2` sem `.gitignore` na raiz cobrindo `.env` | Info | `.gitignore` na raiz e em `tramo-api` cobrindo `.env` e `backups/`: **corrigido em 31/10**. O resto é da Fase 5 |
+| S11 | Containers: API sem `cap_drop` nem raiz só-leitura; Postgres e Redis com o usuário padrão das imagens oficiais; `tramo_v2` sem `.gitignore` na raiz cobrindo `.env` | Info | `.gitignore` na raiz e em `tramo-api` cobrindo `.env` e `backups/`: **corrigido em 31/10**. API e `web` sem capabilities e com `no-new-privileges`: **29/12** (vale na próxima publicação). Falta a raiz só-leitura da API |
 
 | S12 | O **refresh token** (7 dias) era aceito como Bearer: o `ValidateToken` do Framework não confere o claim `typ`. E o logout derrubava só o access token, então o refresh seguia renovando a sessão por até 7 dias | **Alta** | **Corrigido em 31/10**: `Authenticate` só aceita `typ=access`; `POST /auth/logout` recebe `refresh_token` no corpo e o revoga (o front já manda) |
 | S13 | **Tomada de convite**: quem cadastrasse antes o e-mail de um convidado ficava com a vaga quando o convidado clicasse no link de confirmação (o gatilho adota o convite no cadastro) | **Média** | **Corrigido em 31/10**: `verify-email` exige a senha do cadastro; uma conta ainda não confirmada pode ser cadastrada de novo (troca a senha e invalida o link anterior) |
@@ -136,3 +136,29 @@ Superfície nova: `https://<domínio>/auditoria/` (container `audit`, código em
 - **Catálogo:** `POST /api/v1/integration/catalog` é a segunda rota pública, com a mesma assinatura, a mesma janela e o mesmo 401 único da licença (a mesma verificação, o mesmo par de chaves). Escreve só pela função `app.apply_catalog_event` (`SECURITY DEFINER`, valida o evento inteiro antes de gravar, tudo ou nada). Um evento assinado pode mudar o que cada plano inclui (para o teste grátis e as licenças manuais), mas nunca mexe em licença de escritório. `GET /api/v1/plans` exige login e devolve só dados que o próprio app mostra. A tabela `plan_catalog` tem RLS sem policy e nenhum acesso para `anon` e `authenticated`: só as funções do schema `app` leem e escrevem.
 - **Link de gestão:** `POST /api/v1/subscription/management-link` é só do Titular (o Sócio e os demais recebem 403); o navegador recebe apenas `{url, expires_at}` (uso único); a chave e o segredo da `tramo-admin` ficam só no servidor. O CNPJ ou CPF que vem no corpo é gravado por `app.set_office_document` (SECURITY DEFINER, migration 018), que confere no banco se quem pede é o Titular daquele escritório; é a única escrita liberada com o teste vencido por esse caminho, para que ele possa contratar.
 - Verificado em 16/12/2026: `baterias/tramo-licenca.cjs` (85 verificações) e a varredura `security-sweep/seguranca.cjs --rapido` (60 OK, 0 falha, os mesmos 7 de atenção de 14/12).
+
+## Revisão geral de 29/12/2026
+
+**O que foi conferido, no código:** as 484 rotas das três APIs (quem exige login), segredos no repositório, conferência de certificado nas chamadas para fora, comparação das assinaturas, HTML escrito direto na tela, dependências dos três projetos Node e os containers. **O que não foi:** nenhum teste contra o servidor real.
+
+**Sem problema:** nenhuma rota aberta por engano; nenhum segredo no repositório; nenhum certificado ignorado; assinaturas comparadas em tempo constante; o único HTML escrito direto é o dos artigos internos de ajuda.
+
+**Corrigido** (vale na próxima publicação):
+
+| Achado | Correção |
+|---|---|
+| `app/`: 11 dependências de execução com falha conhecida, entre elas `react-router`, `dompurify` e `lodash`. A única crítica era o `jspdf`, que está na lista mas o app não usa | Atualizadas sem trocar de versão principal. Restam 2 moderadas (`react-quill`/`quill`, sem correção publicada) |
+| `/api/v1/integration/` (licença e catálogo) alcançável de fora, protegida só pela assinatura | O nginx do `web` responde 404; a `tramo-admin` usa a rede interna |
+| `api` e `web` com as capabilities padrão do Docker | `cap_drop: ALL` e `no-new-privileges` |
+| Entrada no painel administrativo só com senha | Confirmação em duas etapas, opcional por pessoa ou exigida de todos (migration 028 da `tramo-admin`) |
+| Ninguém era avisado de ataque, queda, disco cheio ou certificado vencendo; só de falha no backup | Monitor com alertas (README da `tramo-admin`) |
+
+**Em aberto, por ordem de importância:**
+
+1. **Exigir a confirmação em duas etapas de todos.** Pronta, mas nasce opcional: depois de publicar, cada pessoa liga a sua e alguém marca "Exigir de todos" em Usuários.
+2. **Todos os usuários do painel têm o mesmo poder.** Recomendado: ao menos separar quem administra usuários e credenciais de quem só cuida de planos e clientes. O Ralph deixou para outra fase (29/12/2026).
+3. **Vigia de fora:** se o servidor inteiro cair, nada nele consegue avisar. Um programa em outro servidor que consulte `/api/health` resolve. O Ralph prefere usar a estrutura da digitall; falta escolher onde.
+4. S3 e S5 (documentos em texto puro e `invite_token`), refresh token no `localStorage` e antivírus nos envios: seguem como estavam.
+5. Homologação e produção na mesma VPS: separadas por containers, mas dividem disco, memória e o risco de queda.
+6. `api/sendmail`: 3 avisos altos no `html-to-text`, sem versão corrigida compatível. Risco baixo: só recebe os nossos modelos, com chave, pela rede interna.
+7. `vite` 5: falha crítica que só alcança o servidor de desenvolvimento. Não abrir a porta dele na rede; atualizar para a 8 em tarefa própria.

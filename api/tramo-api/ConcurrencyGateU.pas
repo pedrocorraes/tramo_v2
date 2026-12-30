@@ -41,7 +41,8 @@ implementation
 uses
   System.JSON,
   TramoGlobalsU,
-  TramoRequestCtxU;
+  TramoRequestCtxU,
+  TramoUsageU;
 
 { IP de quem chamou: o primeiro do X-Forwarded-For (o nginx do host o escreve) ou o da conexao. So para diagnostico. }
 function ClientIpOf(const ARequestInfo: TIdHTTPRequestInfo): string;
@@ -157,8 +158,9 @@ begin
       LStatus := AResponseInfo.ResponseNo;
     try
       LogAccess(LCtx, LStatus);
+      NoteRequest(LCtx.UserId, LCtx.Method, LCtx.Path, LStatus);
     except
-      { o log nunca derruba a resposta }
+      { o log e a contagem nunca derrubam a resposta }
     end;
     EndRequest(LCtx);
   end;

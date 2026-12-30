@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { CancelPreview, OpenInvoice, Subscription } from '../../services/subscriptionApi.ts';
 import { CYCLE_LABELS, METHOD_LABELS, SUBSCRIPTION_STATUS, day, money } from '../../utils/subscriptionFormat.ts';
 
@@ -11,7 +11,7 @@ interface Props {
   onPay: (invoice: OpenInvoice) => void;
   onAskCancel: () => void;
   onDismissCancel: () => void;
-  onConfirmCancel: () => void;
+  onConfirmCancel: (why: { reason: string; note: string }) => void;
 }
 
 const cancelText = (p: CancelPreview): string => {
@@ -23,6 +23,17 @@ const cancelText = (p: CancelPreview): string => {
   return `O acesso continua até ${day(p.access_until)} e não há novas cobranças.${refund}`;
 };
 
+// o que se pergunta a quem esta cancelando (opcional); as chaves sao as que o painel conhece
+const REASONS: Array<[string, string]> = [
+  ['price', 'O preço'],
+  ['not_using', 'Não estamos usando'],
+  ['missing_feature', 'Faltou uma função'],
+  ['difficult', 'Difícil de usar'],
+  ['competitor', 'Vamos usar outro sistema'],
+  ['closing', 'O escritório está encerrando'],
+  ['other', 'Outro motivo'],
+];
+
 const Item: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div>
     <dt className="text-xs text-gray-500">{label}</dt>
@@ -33,6 +44,8 @@ const Item: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
 const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, onPay, onAskCancel, onDismissCancel, onConfirmCancel }) => {
   const status = SUBSCRIPTION_STATUS[s.status] ?? { text: s.status, className: 'bg-gray-100 text-gray-600' };
   const open = s.open_invoice;
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
 
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-5 space-y-4" aria-label="Assinatura atual">
@@ -74,8 +87,25 @@ const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, 
         preview ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-4 space-y-3">
             <p className="text-sm text-red-900">{cancelText(preview)}</p>
+            {preview.kind !== 'pending' && (
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+                <label className="text-xs font-medium text-red-900">
+                  Por que está cancelando? (opcional)
+                  <select value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 block w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-gray-900">
+                    <option value="">Prefiro não dizer</option>
+                    {REASONS.map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-red-900">
+                  Quer contar mais? (opcional)
+                  <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className="mt-1 block w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-gray-900" />
+                </label>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={onConfirmCancel} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => onConfirmCancel({ reason, note: note.trim() })} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
                 Confirmar cancelamento
               </button>
               <button type="button" onClick={onDismissCancel} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700">

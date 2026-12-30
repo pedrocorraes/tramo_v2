@@ -316,9 +316,9 @@ export const apiAuth = {
   },
 
   /** Cadastro. Com confirmacao de e-mail exigida a API responde session:null (a pessoa so entra depois de confirmar). */
-  async register(name: string, email: string, password: string): Promise<ApiResult<{ user: { id: string; email: string }; session: ApiSession | null; email_confirmation_required: boolean }>> {
+  async register(name: string, email: string, password: string, consent?: { contact: boolean; news: boolean }): Promise<ApiResult<{ user: { id: string; email: string }; session: ApiSession | null; email_confirmation_required: boolean }>> {
     const res = await request<{ user: { id: string; email: string }; session: ApiSession | null; email_confirmation_required: boolean }>(
-      'POST', '/api/v1/auth/register', { body: { name, email, password }, auth: false });
+      'POST', '/api/v1/auth/register', { body: { name, email, password, contact_consent: consent?.contact, news_consent: consent?.news }, auth: false });
     if (res.success && res.data?.session) setTokens(res.data.session, 'SIGNED_IN');
     return res;
   },

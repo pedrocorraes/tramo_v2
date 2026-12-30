@@ -41,6 +41,8 @@ interface AuthContextType {
     name: string,
     email: string,
     password: string,
+    /** as caixinhas do cadastro (e-mails sobre o uso e novidades); fica de fora quando a tela não pergunta (convite) */
+    consent?: { contact: boolean; news: boolean },
   ) => Promise<{ success: boolean; error?: string; info?: string; code?: string }>;
   logout: () => Promise<void>;
   resetPassword: (
@@ -334,8 +336,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     name: string,
     email: string,
     password: string,
+    consent?: { contact: boolean; news: boolean },
   ): Promise<{ success: boolean; error?: string; info?: string; code?: string }> => {
-    const res = await apiAuth.register(name, email, password);
+    const res = await apiAuth.register(name, email, password, consent);
     if (!res.success) return { success: false, error: apiErrorMessage(res, true), code: res.code };
     if (res.data?.email_confirmation_required) {
       // a conta existe, mas so entra depois de abrir o link que a API mandou por e-mail

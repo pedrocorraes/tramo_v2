@@ -36,6 +36,12 @@ type
     [MVCHTTPMethod([httpPOST])]
     procedure ReceiveCatalog;
 
+    // POST {since: "aaaa-mm-dd", storage_margin_percent, trial_storage_gb} -> 200 o retrato de uso de todos os escritorios (app.metrics_export,
+    // migration 019). SEM login: so a tramo-admin, assinada do mesmo jeito das outras.
+    [MVCPath('/integration/metrics')]
+    [MVCHTTPMethod([httpPOST])]
+    procedure ExportMetrics;
+
     // GET -> {trial_plan, plans: [{plan, name, sort, on_sale, version, monthly_cents, annual_cents, published_at, features, limits}]}
     [MVCPath('/plans')]
     [MVCHTTPMethod([httpGET])]
@@ -61,6 +67,7 @@ uses
   TramoGlobalsU,
   TramoDbU,
   TramoBillingU,
+  TramoUsageU,
   TramoUtilU;
 
 function OnlyDigits(const AText: string): string;
@@ -118,6 +125,70 @@ end;
 procedure TBillingController.ReceiveCatalog;
 begin
   ReceiveEvent('apply_catalog_event');
+end;
+
+procedure TBillingController.ExportMetrics;
+var
+  LBody, LSince, LResultText: string;
+  LJson, LOut: TJSONValue;
+  LMargin, LTrialGb: Integer;
+begin
+  LOut := nil;
+  try
+    LBody := Context.Request.Body;
+    VerifyLicenseWebhook(Trim(Context.Request.Headers['X-App-Key']), Trim(Context.Request.Headers['X-Timestamp']),
+      LowerCase(Trim(Context.Request.Headers['X-Signature'])), LBody);
+    LSince := '';
+    LMargin := -1;
+    LTrialGb := -1;
+    LJson := TJSONObject.ParseJSONValue(LBody);
+    try
+      if LJson is TJSONObject then
+      begin
+        LSince := JsonStr(TJSONObject(LJson), 'since');
+        LMargin := TJSONObject(LJson).GetValue<Integer>('storage_margin_percent', -1);
+        LTrialGb := TJSONObject(LJson).GetValue<Integer>('trial_storage_gb', -1);
+      end;
+    finally
+      LJson.Free;
+    end;
+    if (Length(LSince) <> 10) or (LSince[5] <> '-') or (LSince[8] <> '-') then
+      raise ETramoHttp.Create(400, 'VAL-BODY', Pt('Informe since no formato aaaa-mm-dd.'));
+    { o que esta na memoria entra no retrato }
+    FlushUsage;
+    LResultText := '';
+    RunAsAdmin(GDb,
+      procedure(const ATx: IFwkTransaction)
+      var
+        LRow: TFwkRow;
+      begin
+        { o que o painel nao mandou (ou veio fora da faixa) vai vazio e mantem o que ha }
+        if (LMargin > 100) then
+          LMargin := -1;
+        if (LTrialGb > 1000) then
+          LTrialGb := -1;
+        if GDb.QueryOne('SELECT CAST(app.set_storage_rules(CAST(NULLIF(:m, ''-1'') AS integer), ' +
+          'CAST(NULLIF(:t, ''-1'') AS integer)) AS text) AS r',
+          [TFwkParam.Create('m', IntToStr(LMargin)), TFwkParam.Create('t', IntToStr(LTrialGb))], LRow, ATx) then
+          LRow.Free;
+        if GDb.QueryOne('SELECT CAST(app.metrics_export(CAST(:s AS date)) AS text) AS r',
+          [TFwkParam.Create('s', LSince)], LRow, ATx) then
+          try
+            LResultText := VarText(LRow['r']);
+          finally
+            LRow.Free;
+          end;
+      end);
+    LOut := TJSONObject.ParseJSONValue(LResultText);
+    RenderOk(LOut);
+    LOut := nil;
+  except
+    on E: Exception do
+    begin
+      LOut.Free;
+      RenderException(E);
+    end;
+  end;
 end;
 
 procedure TBillingController.ListPlans;
@@ -349,7 +420,7 @@ begin
     LLink.AddPair('user_name', LName);
     LLink.AddPair('user_email', LEmail);
     LLink.AddPair('active_users', TJSONNumber.Create(LActiveUsers));
-    LLink.AddPair('storage_gb_used', TJSONNumber.Create(0));   // o armazenamento ainda nao e medido (Etapa 7)
+    LLink.AddPair('storage_gb_used', TJSONNumber.Create(StorageGbUsed(LCaller.UserId)));
     LReply := AdminPost('/sessoes-gestao', LLink.ToJSON);
     if (LReply.Status <> 200) and (LReply.Status <> 201) then
       RaiseAdminFailure(LReply, 'sessoes-gestao ' + IntToStr(LReply.Status));

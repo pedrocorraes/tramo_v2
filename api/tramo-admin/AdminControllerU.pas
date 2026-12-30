@@ -327,6 +327,10 @@ begin
   if Result.MustChangePassword and not (LPath.EndsWith('/v1/auth/me') or LPath.EndsWith('/v1/auth/password') or
     LPath.EndsWith('/v1/auth/logout')) then
     raise EAdminHttp.Create(403, 'PASSWORD-CHANGE-REQUIRED', Pt('Troque a senha tempor'#$00E1'ria antes de continuar.'));
+  { o painel exige a confirmacao em duas etapas de todos: ate ligar, so as rotas de ligar }
+  if Result.MustSetupTwoFactor and not (LPath.EndsWith('/v1/auth/me') or LPath.EndsWith('/v1/auth/password') or
+    LPath.EndsWith('/v1/auth/logout') or LPath.Contains('/v1/auth/two-factor')) then
+    raise EAdminHttp.Create(403, 'TWO-FACTOR-SETUP-REQUIRED', Pt('Ligue a confirma'#$00E7#$00E3'o em duas etapas antes de continuar.'));
 end;
 
 function TAdminBaseController.ClientIp: string;

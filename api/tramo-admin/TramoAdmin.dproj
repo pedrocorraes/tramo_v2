@@ -111,6 +111,8 @@
         <DCCReference Include="AdminManageControllerU.pas"/>
         <DCCReference Include="AdminSubsControllerU.pas"/>
         <DCCReference Include="AdminWebhookControllerU.pas"/>
+        <DCCReference Include="AdminUsageU.pas"/>
+        <DCCReference Include="AdminUsageControllerU.pas"/>
         <DCCReference Include="WebModuleU.pas">
             <Form>WebModule1</Form>
             <FormType>dfm</FormType>

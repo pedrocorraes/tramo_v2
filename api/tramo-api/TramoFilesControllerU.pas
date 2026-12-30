@@ -239,6 +239,7 @@ uses
   TramoPermissionsU,
   TramoQueryU,
   TramoFinanceCoreU,
+  TramoUsageU,
   TramoUtilU;
 
 const
@@ -827,6 +828,7 @@ begin
     LName := UploadName;
     LBytes := ReadUpload('project-files', LBucket, LMime);
     LPath := LProject + '/' + LFolder + '/' + UploadStamp + '_' + SafeFileName(LName);
+    RequireStorageSpace(LCaller.UserId, LProject, Length(LBytes));
 
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)
@@ -1124,6 +1126,7 @@ begin
     LBytes := ReadUpload('project-files', LBucket, LMime);
     if not LMime.StartsWith('image/') then
       raise ETramoHttp.Create(415, 'FILE-TYPE', Pt('Esse tipo de arquivo n\u00e3o \u00e9 aceito.'));
+    RequireStorageSpace(LCaller.UserId, '', Length(LBytes));
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)
       var
@@ -1359,6 +1362,7 @@ begin
     LBytes := ReadUpload('project-files', LBucket, LMime);
     if not LMime.StartsWith('image/') then
       raise ETramoHttp.Create(415, 'FILE-TYPE', Pt('Esse tipo de arquivo n\u00e3o \u00e9 aceito.'));
+    RequireStorageSpace(LCaller.UserId, '', Length(LBytes));
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)
       var
@@ -1472,6 +1476,7 @@ begin
     LName := UploadName;
     LBytes := ReadUpload('project-files', LBucket, LMime);
     LPath := LProject + '/referencias/' + UploadStamp + '_' + SafeFileName(LName);
+    RequireStorageSpace(LCaller.UserId, LProject, Length(LBytes));
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)
       begin
@@ -1568,6 +1573,7 @@ begin
     LBytes := ReadUpload('lancamento-anexos', LBucket, LMime);
     // {usuario}/{lancamento}/{hora}_{nome}: o mesmo caminho do front de hoje
     LPath := LCaller.UserId + '/' + LLancamento + '/' + UploadStamp + '_' + LSafe;
+    RequireStorageSpace(LCaller.UserId, '', Length(LBytes));
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)
       begin

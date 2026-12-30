@@ -41,7 +41,10 @@ procedure ValidatePassword(const APassword: string);
 
 { Cadastro. Valida e-mail/senha; recusa e-mail ja cadastrado (409). Com confirmacao exigida, cria o token e manda o
   e-mail em segundo plano; sem ela, a conta ja nasce confirmada. }
-function RegisterAccount(const AEmail, APassword, AName: string): TTramoRegistration;
+{ As duas caixinhas do cadastro, cada uma 'true', 'false' ou '' (a tela nao perguntou: convite, versao antiga do app).
+  AContactConsent (e-mails sobre o uso da conta) e obrigatoria: 'false' recusa o cadastro. ANewsConsent (novidades) e
+  opcional. Ficam na conta, com a data e a versao do texto mostrado (LGPD: provar o que foi aceito e quando). }
+function RegisterAccount(const AEmail, APassword, AName, AContactConsent, ANewsConsent: string): TTramoRegistration;
 
 { Login por e-mail e senha. Conta arquivada ou bloqueada falha com a mesma mensagem de senha errada. Conta ainda nao
   confirmada falha com 403 AUTH-EMAIL-NOT-CONFIRMED, mas so DEPOIS de a senha estar certa (nao revela a conta). }
@@ -386,7 +389,7 @@ begin
     Result := GuardedLogin(LEmail, APassword, LockoutKey, LAccount, False);
 end;
 
-function RegisterAccount(const AEmail, APassword, AName: string): TTramoRegistration;
+function RegisterAccount(const AEmail, APassword, AName, AContactConsent, ANewsConsent: string): TTramoRegistration;
 var
   LId, LHash, LMeta, LConfirm, LEmail, LToken: string;
   LMetaObj: TJSONObject;
@@ -396,6 +399,8 @@ begin
   if not IsEmail(LEmail) then
     raise ETramoHttp.Create(400, 'VAL-EMAIL', Pt('E-mail inv\u00e1lido'));
   ValidatePassword(APassword);
+  if AContactConsent = 'false' then
+    raise ETramoHttp.Create(422, 'VAL-CONSENT', Pt('Para criar a conta, \u00e9 preciso permitir os e-mails sobre o uso do Tramo'));
 
   LRequire := RequireEmailConfirmation;
   { Adotar convite de pessoa que so digitou o e-mail so e seguro se a conta nao entra antes de provar a caixa de e-mail. }
@@ -406,6 +411,16 @@ begin
   LMetaObj := TJSONObject.Create;
   try
     LMetaObj.AddPair('name', Trim(AName));
+    if AContactConsent <> '' then
+      LMetaObj.AddPair('contact_consent', TJSONBool.Create(AContactConsent = 'true'));
+    if ANewsConsent <> '' then
+      LMetaObj.AddPair('news_consent', TJSONBool.Create(ANewsConsent = 'true'));
+    if (AContactConsent <> '') or (ANewsConsent <> '') then
+    begin
+      LMetaObj.AddPair('contact_consent_at', DateToISO8601(Now, False));
+      { mudar junto com o texto das caixinhas em app/src/pages/Register.tsx }
+      LMetaObj.AddPair('contact_consent_version', 'contato-2026-12');
+    end;
     LMeta := LMetaObj.ToJSON;
   finally
     LMetaObj.Free;

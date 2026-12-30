@@ -124,6 +124,8 @@
         <DCCReference Include="TramoConstructionControllerU.pas"/>
         <DCCReference Include="TramoBillingU.pas"/>
         <DCCReference Include="TramoBillingControllerU.pas"/>
+        <DCCReference Include="TramoUsageU.pas"/>
+        <DCCReference Include="TramoUsageControllerU.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

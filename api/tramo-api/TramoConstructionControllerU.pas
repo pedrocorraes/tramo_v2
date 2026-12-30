@@ -118,6 +118,7 @@ uses
   TramoPermissionsU,
   TramoQueryU,
   TramoStorageU,
+  TramoUsageU,
   TramoUtilU;
 
 const
@@ -966,6 +967,7 @@ begin
     LProject := QueryUuid('project_id');
     LName := UploadName;
     LBytes := ReadUpload('construction_media', LBucket, LMime);
+    RequireStorageSpace(LCaller.UserId, LProject, Length(LBytes));
     LGuest := False;
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)

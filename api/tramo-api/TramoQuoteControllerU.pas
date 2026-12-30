@@ -138,6 +138,7 @@ uses
   TramoPermissionsU,
   TramoQueryU,
   TramoStorageU,
+  TramoUsageU,
   TramoUtilU;
 
 const
@@ -582,6 +583,7 @@ begin
     if (LKind = '') or (LKind = 'outro') then
       LKind := '';
     LBytes := ReadUpload(QUOTE_BUCKET, LBucket, LMime);
+    RequireStorageSpace(LCaller.UserId, '', Length(LBytes));
     LOld := '';
     RunAsUser(GDb, LCaller.UserId,
       procedure(const ATx: IFwkTransaction)

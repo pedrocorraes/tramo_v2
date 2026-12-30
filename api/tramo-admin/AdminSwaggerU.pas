@@ -38,6 +38,36 @@ type
     property Password: string read FPassword write FPassword;
   end;
 
+  TLoginCodeBody = class
+  private
+    FTicket: string;
+    FCode: string;
+  public
+    [MVCSwagJSONSchemaField(stString, 'ticket', 'O bilhete que POST /auth/login devolveu (vale 5 minutos).', True)]
+    property Ticket: string read FTicket write FTicket;
+    [MVCSwagJSONSchemaField(stString, 'code', 'Os 6 n'#$00FA'meros do aplicativo ou um c'#$00F3'digo de reserva.', True)]
+    property Code: string read FCode write FCode;
+  end;
+
+  TTwoFactorBody = class
+  private
+    FPassword: string;
+    FCode: string;
+  public
+    [MVCSwagJSONSchemaField(stString, 'password', 'A senha de quem est'#$00E1' entrado (para come'#$00E7'ar a ligar e para desligar).', False)]
+    property Password: string read FPassword write FPassword;
+    [MVCSwagJSONSchemaField(stString, 'code', 'O c'#$00F3'digo do aplicativo (para confirmar, desligar e gerar c'#$00F3'digos de reserva).', False)]
+    property Code: string read FCode write FCode;
+  end;
+
+  TTwoFactorPolicyBody = class
+  private
+    FRequired: Boolean;
+  public
+    [MVCSwagJSONSchemaField(stBoolean, 'required', 'true exige a confirma'#$00E7#$00E3'o em duas etapas de todos os usu'#$00E1'rios do painel.', True)]
+    property Required: Boolean read FRequired write FRequired;
+  end;
+
   TChangePasswordBody = class
   private
     FCurrent: string;

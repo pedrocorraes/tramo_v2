@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import TramoLogo from '../ui/TramoLogo.tsx';
+import TrustSeals from './TrustSeals.tsx';
 import { paymentPage, readGestaoSession, type CheckoutResult, type PaymentMethod, type PaymentPage } from '../../services/subscriptionApi.ts';
 import { CYCLE_LABELS, METHOD_LABELS, day, money } from '../../utils/subscriptionFormat.ts';
 
@@ -195,6 +196,8 @@ const PayInvoice: React.FC<{ invoiceId: string }> = ({ invoiceId }) => {
             {!method && <p className="text-xs text-gray-500">Escolha uma forma de pagamento para continuar.</p>}
           </section>
         )}
+
+        {invoice?.open && <TrustSeals />}
       </main>
     </div>
   );

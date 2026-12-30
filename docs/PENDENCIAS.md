@@ -58,6 +58,11 @@ Ao resolver um item, risque-o com a data. Quando todos de uma seção estiverem 
 
 ## 3. Segurança
 
+- **Revisão geral de 29/12/2026** (fim de `api/tramo-api/docs/SEGURANCA.md`). Decisões do Ralph em 29/12/2026:
+  - **Confirmação em duas etapas no painel:** aprovada e pronta (migration 028 da `tramo-admin`), sem publicar. Depois de publicar: cada pessoa liga a sua (menu, rodapé, "Senha e duas etapas"), guarda os códigos de reserva e, com todos prontos, marcar "Exigir de todos" em Usuários. Falta conferir com um celular de verdade.
+  - **Papéis no painel (Administrador e Operador):** outra fase.
+  - **Vigia de fora,** que avise se o servidor inteiro cair: programa próprio, em vez de serviço de terceiros. Falta escolher o lugar (recomendado: VPS da digitall).
+- **Monitor com alertas** (29/12/2026, migration 027 da `tramo-admin` e `deploy/servidor/monitor.sh`): pronto, sem publicar. Depois de publicar: gravar o e-mail de aviso em Sistema, Monitor e alertas, enviar o teste e conferir no servidor se algum item fica como "Não conferido". Testado com um servidor de mentira, nunca na VPS real.
 - **Framework, `Migrate`: mostrar o erro original.** Quando um comando da migration falha, o log mostra só "current transaction is aborted" (o erro do comando seguinte). Foi assim no deploy da 014 na homologação em 14/12/2026: a causa (a conferência do Bloco 56) só apareceu restaurando o backup aqui.
 - **Framework:** commitar e mesclar o branch `fix-runscriptfile-macro-escape-2026-10` (S15, correção do Migrate) e a correção do contador de login (S19). Até lá, o build só funciona nesta máquina. Ao implantar, apagar do Redis as chaves `auth:loginfail:*` e `auth:lockouttier:*`.
 - **S3 e S5:** cifrar CPF, RG, CNPJ, telefone e nascimento na API (AES-GCM, com hash para busca) e guardar só o hash do `invite_token`. Precisa de decisão do Ralph.
@@ -69,7 +74,7 @@ Ao resolver um item, risque-o com a data. Quando todos de uma seção estiverem 
   - lista de senhas fracas (`Fwk.Auth.Crypto` já tem);
   - destravar o lockout por e-mail (captcha ou e-mail+IP);
   - quota de avatares;
-  - `npm audit`;
+  - ~~`npm audit`~~ — 29/12/2026: app atualizado; sobram `react-quill` (sem correção), `html-to-text` no `sendmail` e o `vite` 5 (só desenvolvimento);
   - limite de tentativas na troca de senha atual.
 - **LGPD:** definir o procedimento para quando uma pessoa pede para ver ou apagar os próprios dados.
 
@@ -207,8 +212,9 @@ Documentos: [regras](cobranca/REGRAS-DE-NEGOCIO.md), [plano técnico](cobranca/P
   - **Primeiro teste de verdade (21/12/2026, conta de teste):** pagamento aprovado (Visa de teste, 1x R$ 89), mas a **order ficou em `created`, sem transações**; o dinheiro entrou como pagamento comum (`/v1/payments`) ligado a uma merchant order da preference que o Mercado Pago cria por trás (o `pref_id` vem no `checkout_url`). Corrigido: order sem pagamento = o Tramo procura o pagamento comum pela preference do link, e o estorno vai em `/v1/payments/{id}/refunds`. O cartão de teste Mastercard `5031 4332 1540 6351` não é reconhecido nessa conta ("não aceita este meio de pagamento"); o Visa `4235 6477 2802 5682` funciona, mas o Mercado Pago só oferece 1x para ele (consulta `/v1/payment_methods/installments`); para testar parcelado, o Amex `3753 651535 56885` (código 1234) tem de 1x a 18x com juros do comprador (12x = +22,11%). A order leva `max_installments` certo (conferido: 12). **Confirmado (21/12): o valor pago inclui os juros** (Amex de teste, anual R$ 801 em 12x: pago R$ 978,10, `financing_cents` 17710, nota simulada de R$ 978,10). Os juros são do Mercado Pago, por cartão: o Tramo só mostra o preço dividido ("+ juros") antes do pagamento. **Para o Pedro:** hoje o comprador paga os juros; parcelar sem juros (a Tramo absorve) é configuração da conta do Mercado Pago. Ainda a conferir: (2) tópico do aviso, (3) assinatura, (4) Pix e boleto.
 - **Cupons de desconto (21/12/2026, pedido do Ralph):** feitos na API (migration 014, `/v1/coupons`, `POST /v1/gestao/cupom`, `coupon_code` em `contratar`) e no painel (`/cupons`, campo na assinatura de teste, cupom no detalhe da assinatura). Baterias: `cupons.cjs` 71, `mercadopago.cjs` 76 (pago a menos vira "valor diferente"). **Falta:** o campo de cupom na tela de contratar do app do Tramo, **confirmado pelo Ralph (21/12): entra junto com a tela de Assinar** (Etapa 4: conferir com `POST /gestao/cupom` e mandar `coupon_code`); ~~o e-mail de renovação não diz que o desconto acabou~~ **feito em 21/12** (migration 015: com desconto, o e-mail diz o cupom e o valor do plano; na primeira renovação sem desconto, avisa que o valor volta ao preço do plano). **Decidido (Ralph, 21/12):** a desistência em 7 dias devolve o dinheiro, não o uso do cupom.
 - **Credenciais de teste** do Mercado Pago e do Bling em `.env` (nunca pelo chat). Confirmar com o Bling se há ambiente de teste de NFS-e. Passo a passo de homologação e produção em [cobranca/CONFIGURACAO-MP-BLING.md](cobranca/CONFIGURACAO-MP-BLING.md) (14/12/2026).
-- **Numeração:** a 014 já é a versão de 13/12 do v1; a mudança da cobrança na `tramo-api` ficou com a 015 (16/12/2026); a 016 é do catálogo (16/12/2026); a 017 é dos textos das funções e a 018, do documento ao assinar (29/12/2026); o próximo bloco do Pedro será a **019**.
+- **Numeração:** a 014 já é a versão de 13/12 do v1; a mudança da cobrança na `tramo-api` ficou com a 015 (16/12/2026); a 016 é do catálogo (16/12/2026); a 017 é dos textos das funções e a 018, do documento ao assinar (29/12/2026); a **019** é das métricas de uso (30/12/2026); o próximo bloco do Pedro será a **020**.
 - **Renovação no cartão (29/12/2026, resolvido):** a cobrança automática só existia no simulador. Decisão do Ralph: toda renovação é por link, e o cliente escolhe a forma antes de o link ser gerado (tramo-admin migration 026, `/v1/pagamento`). **Falta:** testar uma renovação com o Mercado Pago de verdade na homologação; conferir se os Termos falam em cobrança automática no cartão.
+- **Selos na assinatura (29/12/2026):** `TrustSeals.tsx`, com o logo oficial do Mercado Pago, cartão protegido, garantia da primeira compra e mensal sem multa. O prazo da garantia vem do painel (`first_purchase_refund_days`, no `refund_days` do catálogo); some para quem já foi assinante, com cupom de 100% e na renovação. **Conferir com o advogado** junto com os Termos (7.1 e 7.2), que ainda são minuta. **À espera do Pedro:** se a garantia de 7 dias continua em destaque, já que há 30 dias de teste. Até lá, não zerar o prazo no painel: o direito de desistência da compra pela internet (CDC, art. 49) não some por causa do teste.
 - **CNPJ alfanumérico:** só o numérico é aceito ao assinar.
 - **Cadastro:** os links dos termos em `Register.tsx` e `TeamInvite.tsx` não abrem nada e o aceite não é registrado.
 
@@ -239,7 +245,7 @@ Só registro: nada foi programado nem autorizado.
 
 **O que fazer:**
 1. **Copiar cada backup para fora do servidor** (o mesmo B2 ou R2 serve, em outro espaço e com outra credencial), **cifrado antes de sair**.
-2. **Guardar as chaves do `.env` em lugar separado e seguro.** O `backup.sh` não as inclui. Sem a `BLING_TOKEN_KEY` (no ambiente local, `ADMIN_TOKEN_KEY`), as credenciais cifradas das integrações (Mercado Pago, Bling) não abrem depois de restaurar.
+2. **Guardar as chaves do `.env` em lugar separado e seguro.** O `backup.sh` não as inclui. Sem a `BLING_TOKEN_KEY` (no ambiente local, `ADMIN_TOKEN_KEY`), as credenciais cifradas das integrações (Mercado Pago, Bling) não abrem depois de restaurar, e a confirmação em duas etapas do painel precisa ser religada.
 3. **Proteger contra apagamento:** credencial do servidor sem permissão de apagar os backups externos, com a retenção feita no provedor.
 4. **Avisar quando falhar:** hoje o resultado só vai para `backups/cron.log`. Mandar e-mail se o backup do dia não saiu ou saiu vazio.
 5. **Testar a restauração** numa pilha descartável, de tempos em tempos (também na seção 1).
@@ -248,6 +254,17 @@ Só registro: nada foi programado nem autorizado.
 **Para o Ralph decidir:** por quanto tempo guardar (por exemplo, diários, semanais e mensais) e quanto dado se aceita perder. Com um backup por dia, até 24 horas; para menos, é preciso o arquivamento contínuo do Postgres (WAL).
 
 **Ordem sugerida:** a cópia externa do backup (8.2, itens 1 e 2) antes de haver cliente real em produção; os arquivos externos (8.1) podem vir depois.
+
+### 8.3 Métricas de uso e consumo no painel (pedido em 29 e 30/12/2026): programado em 30/12, falta publicar
+
+Retenção e pós-venda (e não visitas vindas do Google), e consumo por escritório, com o envio de arquivo bloqueado acima do limite mais a margem (5%). O que foi feito e as regras: [METRICAS.md](METRICAS.md). **Faltam:**
+
+- publicar API, painel e app juntos (dias de uso, telas e requisições só contam a partir daí);
+- conferir o **espaço do teste grátis** (padrão 1 GB) e cadastrar o recesso de fim de ano e os feriados locais, em Configurações → Uso e espaço;
+- os e-mails de contato só saem de verdade com a conta de envio configurada no painel;
+- **advogado:** confirmar o texto das duas caixinhas do cadastro (feitas em 30/12: e-mails sobre o uso, obrigatória; novidades, opcional; se o texto mudar, mudar a versão em `TramoAccountU.pas`); registrar o aceite dos termos no cadastro, que ainda falta;
+- para outra versão: envio de novidades pelo painel, com link para sair (a lista já existe na aba Novidades);
+- para outra versão: WhatsApp, telefone no cadastro e envio automático de e-mails de relacionamento.
 
 ## 9. Respostas do documento de decisões (24/12/2026)
 

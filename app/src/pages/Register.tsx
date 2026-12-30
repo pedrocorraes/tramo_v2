@@ -1,5 +1,5 @@
 import { PASSWORD_MIN } from "../lib/backend.ts";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   User,
   Mail,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from "../contexts/AuthContext";
 import TramoLogo from "../components/ui/TramoLogo.tsx";
 import { getPasswordStrength } from "../utils/passwordStrength.ts";
+import { reportSignupView } from "../services/usageService.ts";
 
 interface RegisterProps {
   onNavigateToLogin: () => void;
@@ -29,6 +30,9 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
+  // as duas nascem desmarcadas (LGPD). Mudou o texto de uma delas, mude a versao em TramoAccountU.pas
+  const [acceptContact, setAcceptContact] = useState(false);
+  const [acceptNews, setAcceptNews] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [registerError, setRegisterError] = useState("");
   // Item 271.10 (BUG-22): estado próprio do envio (o isLoading global não é mais ligado pelo cadastro) e aviso informativo
@@ -38,6 +42,9 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
   const [sentTo, setSentTo] = useState("");
   const [resendInfo, setResendInfo] = useState("");
   const [resending, setResending] = useState(false);
+
+  // so conta quantas vezes o cadastro foi aberto, para saber quantos desistem antes de criar a conta
+  useEffect(() => reportSignupView(), []);
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({
@@ -87,6 +94,9 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
     if (!acceptTerms) {
       newErrors.terms = "Você deve aceitar os termos de uso";
     }
+    if (!acceptContact) {
+      newErrors.contact = "Para criar a conta, marque a permissão de e-mails";
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -103,6 +113,7 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
         formData.name,
         formData.email.trim().toLowerCase(),
         formData.password,
+        { contact: acceptContact, news: acceptNews },
       );
       setSubmitting(false);
 
@@ -172,13 +183,13 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
     <div className="min-h-screen bg-gradient-to-br from-primary-50 to-secondary-50 flex items-center justify-center p-4">
       <div className="max-w-md w-full">
         {/* Logo and Header */}
-        <div className="text-center mb-8">
-          <TramoLogo className="mx-auto mb-6 h-18 w-72 ml-14 object-cover" />
+        <div className="text-center mb-4">
+          <TramoLogo className="mx-auto mb-3 h-18 w-72 ml-14 object-cover" />
           <p className="text-gray-400">Crie sua conta</p>
         </div>
 
         {/* Register Form */}
-        <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-8">
+        <div className="bg-white rounded-2xl shadow-xl border border-gray-200 px-8 py-6">
           {registerError && (
             <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center space-x-3">
               <AlertCircle size={20} className="text-red-600 flex-shrink-0" />
@@ -192,7 +203,7 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label
                 htmlFor="name"
@@ -382,7 +393,7 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
                 id="terms"
                 checked={acceptTerms}
                 onChange={(e) => setAcceptTerms(e.target.checked)}
-                className="w-4 h-4 text-primary-500 border-gray-300 rounded focus:ring-primary-500 mt-1"
+                className="w-4 h-4 shrink-0 text-primary-500 border-gray-300 rounded focus:ring-primary-500 mt-1"
                 disabled={isLoading || submitting}
               />
               <label htmlFor="terms" className="text-sm text-gray-600">
@@ -405,6 +416,37 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
             {errors.terms && (
               <p className="text-sm text-red-600">{errors.terms}</p>
             )}
+
+            <div className="!mt-2 flex items-start space-x-2">
+              <input
+                type="checkbox"
+                id="contact"
+                checked={acceptContact}
+                onChange={(e) => setAcceptContact(e.target.checked)}
+                className="w-4 h-4 shrink-0 text-primary-500 border-gray-300 rounded focus:ring-primary-500 mt-1"
+                disabled={isLoading || submitting}
+              />
+              <label htmlFor="contact" className="text-sm text-gray-600">
+                Permito que o Tramo me envie e-mails sobre o uso da conta: ajuda, prazo do teste e avisos
+              </label>
+            </div>
+            {errors.contact && (
+              <p className="!mt-1 text-sm text-red-600">{errors.contact}</p>
+            )}
+
+            <div className="!mt-2 flex items-start space-x-2">
+              <input
+                type="checkbox"
+                id="news"
+                checked={acceptNews}
+                onChange={(e) => setAcceptNews(e.target.checked)}
+                className="w-4 h-4 shrink-0 text-primary-500 border-gray-300 rounded focus:ring-primary-500 mt-1"
+                disabled={isLoading || submitting}
+              />
+              <label htmlFor="news" className="text-sm text-gray-600">
+                Quero receber novidades do Tramo por e-mail <span className="text-gray-400">(opcional)</span>
+              </label>
+            </div>
 
             <button
               type="submit"

@@ -67,7 +67,9 @@ uses
   TramoGuestControllerU in 'TramoGuestControllerU.pas',
   TramoConstructionControllerU in 'TramoConstructionControllerU.pas',
   TramoBillingU in 'TramoBillingU.pas',
-  TramoBillingControllerU in 'TramoBillingControllerU.pas';
+  TramoBillingControllerU in 'TramoBillingControllerU.pas',
+  TramoUsageU in 'TramoUsageU.pas',
+  TramoUsageControllerU in 'TramoUsageControllerU.pas';
 
 function IsDaemonMode: Boolean;
 begin
@@ -140,9 +142,12 @@ begin
     try
       { onde os arquivos ficam (disco ou externo), conforme o painel }
       StartStorageSync;
+      { contagem de uso e medida do espaco por escritorio }
+      StartUsage;
       try
         RunServer(Round(GCfg.GetNumber('server.port', 9100)), LDaemon);
       finally
+        StopUsage;
         StopStorageSync;
       end;
     finally

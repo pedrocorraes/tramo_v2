@@ -52,6 +52,27 @@ type
     [MVCSwagResponses(200, 'data: user, temporary_password')]
     [MVCSwagResponses(404, 'N'#$00E3'o existe (USER-NOT-FOUND)', TAdminErrorResponse)]
     procedure ResetPassword;
+
+    [MVCPath('/($id)/reset-two-factor')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Usu'#$00E1'rios', 'Para quem perdeu o celular: desliga a confirma'#$00E7#$00E3'o em duas etapas da pessoa e derruba as sess'#$00F5'es. A pr'#$00F3'pria n'#$00E3'o (422 USER-SELF).', 'resetUserTwoFactor')]
+    [MVCSwagParam(plPath, 'id', 'Identificador do usu'#$00E1'rio', ptInteger, True)]
+    [MVCSwagResponses(200, 'O usu'#$00E1'rio')]
+    [MVCSwagResponses(409, 'J'#$00E1' estava desligada (TWO-FACTOR-OFF)', TAdminErrorResponse)]
+    procedure ResetTwoFactor;
+
+    [MVCPath('/two-factor-policy')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Usu'#$00E1'rios', 'Exigir a confirma'#$00E7#$00E3'o em duas etapas de todos: required, updated_at, updated_by e users_without (ativos que ainda n'#$00E3'o ligaram).', 'twoFactorPolicy')]
+    [MVCSwagResponses(200, 'A regra')]
+    procedure GetPolicy;
+
+    [MVCPath('/two-factor-policy')]
+    [MVCHTTPMethod([httpPUT])]
+    [MVCSwagSummary('Usu'#$00E1'rios', 'Liga ou desliga a exig'#$00EA'ncia. S'#$00F3' exige quem j'#$00E1' usa (422 TWO-FACTOR-FIRST). Quem n'#$00E3'o ligou passa a ver s'#$00F3' a tela de ligar.', 'setTwoFactorPolicy')]
+    [MVCSwagParam(plBody, 'body', 'required', TTwoFactorPolicyBody, ptNotDefined, True)]
+    [MVCSwagResponses(200, 'A regra')]
+    procedure PutPolicy;
   end;
 
 implementation
@@ -60,6 +81,7 @@ uses
   System.SysUtils,
   System.JSON,
   AdminAuthU,
+  AdminTwoFactorU,
   AdminUtilU;
 
 function WithTemp(const AUserJson, ATemp: string): TJSONObject;
@@ -148,6 +170,53 @@ begin
     on E: Exception do
       RenderException(E);
   end;
+end;
+
+procedure TAdminUsersController.ResetTwoFactor;
+var
+  LMe: TAdminUser;
+  LId: Int64;
+begin
+  try
+    LMe := Authenticate;
+    LId := PathId('id');
+    ResetPanelUserTwoFactor(LId, LMe, ClientIp);
+    RenderDataText(200, PanelUserJson(LId, LMe.Id));
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminUsersController.GetPolicy;
+begin
+  try
+    Authenticate;
+    RenderDataText(200, TwoFactorPolicyJson);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminUsersController.PutPolicy;
+var
+  LMe: TAdminUser;
+  LBody: TJSONObject;
+begin
+  LBody := nil;
+  try
+    LMe := Authenticate;
+    LBody := ReadBody;
+    if not (JVal(LBody, 'required') is TJSONBool) then
+      raise EAdminHttp.Create(422, 'VAL-USER', Pt('required precisa ser true ou false.'));
+    SetTwoFactorPolicy(TJSONBool(JVal(LBody, 'required')).AsBoolean, LMe, ClientIp);
+    RenderDataText(200, TwoFactorPolicyJson);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+  LBody.Free;
 end;
 
 end.

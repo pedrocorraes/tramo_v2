@@ -85,6 +85,7 @@ TramoControllerU.pas     base dos controllers: respostas, corpo JSON, Bearer, id
 Tramo{System,Auth,Me,Team,Office,Notification,Client,Project,Task,Time,Activity,Calendar,Recurrence,Template,Briefing,Finance,Lancamento,Budget,FinanceDashboard,Files,Guest,Construction}ControllerU.pas   rotas
 TramoBillingU.pas        cobrança: assinatura HMAC dos dois sentidos com a `tramo-admin` (receber a licença; chamar o cadastro e o link de gestão)
 TramoBillingControllerU.pas  `POST /integration/license` (assinada, sem login) e `POST /subscription/management-link` (só o Titular)
+TramoUsageU / TramoUsageControllerU  uso e consumo por escritório (migration 019): soma na memória e grava a cada `tramo.usage_flush_s`, mede o espaço e recusa o envio acima do limite do plano mais a margem (`409 STORAGE-FULL`); `/usage/screen`, `/usage/signup-view` e `/usage/storage`. Ver [../../docs/METRICAS.md](../../docs/METRICAS.md)
 TramoStorageU.pas        armazenamento em disco (5 buckets), tipo/tamanho/conteúdo, URL assinada HMAC (a única unidade a trocar se um dia for S3/MinIO)
 TramoFinanceCoreU.pas    financeiro: blocos de embed (categoria/cliente/fornecedor/projeto), referências do escritório, "hoje" no fuso, chave de nomes, trava por chave
 TramoTaskSqlU.pas        SQL de tarefa compartilhado: JSON de projeto/fase/colaboradores e o cálculo da estimativa de horas

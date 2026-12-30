@@ -4,11 +4,13 @@ import {
   ApiError,
   getCompany,
   getInstallmentRules,
+  getPrazosDeUso,
   listSettings,
   patchSettings,
   type Configuracao,
   type Empresa,
   type Parcelamento,
+  type PrazosDeUso,
 } from '../lib/api';
 import { dataHora, lerReais, paraCampo, reais } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
@@ -18,6 +20,7 @@ import { EmpresaBloco } from '../components/EmpresaBloco';
 import { Interruptor } from '../components/Interruptor';
 import { ErroTela, Esqueleto } from '../components/Estados';
 import { ParcelamentoBloco } from '../components/ParcelamentoBloco';
+import { FormularioDePrazos } from '../components/PrazosDeUso';
 
 const mensagem = (e: unknown, padrao: string) => {
   const base = e instanceof Error ? e.message : padrao;
@@ -28,6 +31,7 @@ const ABAS = [
   { id: 'parcelamento', nome: 'Condições de pagamento', texto: 'Como o cliente pode pagar. Parcelamento: quantas vezes o anual pode ser dividido no cartão. O número oferecido é o menor entre o máximo e o total dividido pela parcela mínima. Uma regra nova não muda quem já contratou.' },
   { id: 'regras', nome: 'Regras de cobrança', texto: 'Multa, juros, prazos e avisos. Grave uma de cada vez; o valor entra em vigor na hora.' },
   { id: 'empresa', nome: 'Dados da empresa', texto: 'Quem cobra: aparece nos e-mails e nos documentos enviados ao cliente.' },
+  { id: 'uso', nome: 'Uso e espaço', texto: 'Como o uso dos escritórios é avaliado e quanto espaço há no teste grátis.' },
 ];
 
 /* ------------------------------------------------------------------ regras de cobrança */
@@ -212,8 +216,8 @@ function LinhaDeConfiguracao({ c, aoMudar }: { c: Configuracao; aoMudar: (lista:
 export default function Settings() {
   useTitulo('Configurações');
   const base = useAsync(async (signal) => {
-    const [parcelamento, configuracoes, empresa] = await Promise.all([getInstallmentRules(signal), listSettings(signal), getCompany(signal)]);
-    return { parcelamento, configuracoes, empresa };
+    const [parcelamento, configuracoes, empresa, uso] = await Promise.all([getInstallmentRules(signal), listSettings(signal), getCompany(signal), getPrazosDeUso(signal)]);
+    return { parcelamento, configuracoes, empresa, uso };
   }, 'configuracoes');
   const [parcelamento, setParcelamento] = useState<Parcelamento | null>(null);
   const [configuracoes, setConfiguracoes] = useState<Configuracao[] | null>(null);
@@ -221,6 +225,9 @@ export default function Settings() {
   const p = parcelamento ?? base.data?.parcelamento;
   const cs = configuracoes ?? base.data?.configuracoes;
   const emp = empresa ?? base.data?.empresa;
+  // relido depois de gravar, para a aba não voltar com os valores de antes
+  const [uso, setUso] = useState<PrazosDeUso | null>(null);
+  const u = uso ?? base.data?.uso;
   // a aba vai no endereço: /configuracoes#parcelamento abre direto nela
   const [aba, setAba] = useAbas(ABAS.map((a) => a.id));
 
@@ -229,7 +236,7 @@ export default function Settings() {
       <header>
         <p className="rotulo">Sistema</p>
         <h1 className="mt-2 text-[26px] leading-tight">Configurações</h1>
-        <p className="mt-1 max-w-3xl text-paper-300">As regras da cobrança que se ajustam sem programar. Cada mudança fica registrada na auditoria.</p>
+        <p className="mt-1 max-w-3xl text-paper-300">As regras da cobrança e do acompanhamento de uso que se ajustam sem programar. Cada mudança fica registrada na auditoria.</p>
       </header>
 
       <Abas rotulo="Assuntos" className="mt-3" itens={ABAS} atual={aba} aoEscolher={setAba} />
@@ -239,7 +246,7 @@ export default function Settings() {
         <div className="mt-5">
           <ErroTela erro={base.error} aoTentar={base.recarregar} />
         </div>
-      ) : !p || !cs || !emp ? (
+      ) : !p || !cs || !emp || !u ? (
         <div aria-busy="true" aria-label="Carregando as configurações" className="mt-5 space-y-4">
           <Esqueleto className="h-40 w-full" />
           <Esqueleto className="h-64 w-full" />
@@ -261,6 +268,9 @@ export default function Settings() {
           </Aba>
           <Aba ativa={aba === 'empresa'}>
             <EmpresaBloco e={emp} aoMudar={setEmpresa} />
+          </Aba>
+          <Aba ativa={aba === 'uso'}>
+            <FormularioDePrazos atual={u} comFeriados aoGravar={() => void getPrazosDeUso().then(setUso)} />
           </Aba>
         </div>
       )}

@@ -12,8 +12,11 @@ program TramoAdmin;
     TramoAdmin --create-user nome [--display "Nome Completo"]
                                             cria um usuario do painel; a senha e lida da ENTRADA PADRAO (uma linha)
     TramoAdmin --reset-password nome        troca a senha de um usuario (lida da entrada padrao) e derruba as sessoes dele
+    TramoAdmin --reset-two-factor nome      desliga a confirmacao em duas etapas de quem perdeu o celular e derruba as sessoes
     TramoAdmin --backup-config              (so para o backup.sh, no servidor) destino dos backups, COM o segredo
     TramoAdmin --backup-report              (so para o backup.sh) registra o resultado lido da entrada padrao
+    TramoAdmin --monitor-report             (so para o monitor.sh) registra a leitura do servidor, lida da entrada padrao, e
+                                            devolve a conta de e-mail dos alertas, COM o segredo
   A senha nunca vai por argumento, variavel de ambiente nem arquivo.
 }
 
@@ -30,6 +33,7 @@ uses
   AdminCalcU in 'AdminCalcU.pas',
   AdminSettingsU in 'AdminSettingsU.pas',
   AdminAuthU in 'AdminAuthU.pas',
+  AdminTwoFactorU in 'AdminTwoFactorU.pas',
   AdminCatalogU in 'AdminCatalogU.pas',
   AdminClockU in 'AdminClockU.pas',
   AdminProviderU in 'AdminProviderU.pas',
@@ -48,6 +52,10 @@ uses
   AdminUsersControllerU in 'AdminUsersControllerU.pas',
   AdminBackupU in 'AdminBackupU.pas',
   AdminBackupControllerU in 'AdminBackupControllerU.pas',
+  AdminMonitorU in 'AdminMonitorU.pas',
+  AdminMonitorControllerU in 'AdminMonitorControllerU.pas',
+  AdminUsageU in 'AdminUsageU.pas',
+  AdminUsageControllerU in 'AdminUsageControllerU.pas',
   AdminStorageU in 'AdminStorageU.pas',
   AdminStorageControllerU in 'AdminStorageControllerU.pas',
   AdminNotifyU in 'AdminNotifyU.pas',
@@ -140,6 +148,25 @@ begin
   Writeln('Senha trocada: ', LowerCase(Trim(AUsername)));
 end;
 
+procedure ResetTwoFactorMode(const AUsername: string);
+var
+  LProblem: string;
+begin
+  if AUsername = '' then
+  begin
+    Writeln(ErrOutput, 'Uso: TramoAdmin --reset-two-factor nome');
+    ExitCode := 2;
+    Exit;
+  end;
+  if not ResetTwoFactorCli(AUsername, LProblem) then
+  begin
+    Writeln(ErrOutput, 'Nada mudou: ', LProblem);
+    ExitCode := 1;
+    Exit;
+  end;
+  Writeln('Confirmacao em duas etapas desligada: ', LowerCase(Trim(AUsername)));
+end;
+
 procedure BackupConfigMode;
 var
   LLine: string;
@@ -149,19 +176,26 @@ begin
     Writeln(LLine);
 end;
 
-procedure BackupReportMode;
+function ReadInputLines: TArray<string>;
 var
-  LLines: TArray<string>;
   LLine: string;
 begin
-  LLines := nil;
+  Result := nil;
   SetTextCodePage(Input, CP_UTF8);
   while not Eof(Input) do
   begin
     Readln(LLine);
-    LLines := LLines + [LLine];
+    Result := Result + [LLine];
   end;
-  RegisterBackupRun(LLines);
+end;
+
+procedure MonitorReportMode;
+var
+  LLine: string;
+begin
+  SetTextCodePage(Output, CP_UTF8);
+  for LLine in RegisterServerReport(ReadInputLines) do
+    Writeln(LLine);
 end;
 
 procedure RunServer(const APort: Integer; const ADaemon: Boolean);
@@ -176,6 +210,8 @@ begin
     LServer.Active := True;
     Writeln(Format('tramo-admin no ar na porta %d (/admin-api/)', [APort]));
     StartSchedulerThread;
+    StartMonitorThread;
+    StartUsageSyncThread;
     if ADaemon then
       WaitForShutdown
     else
@@ -185,6 +221,8 @@ begin
     end;
     Writeln('Encerrando...');
   finally
+    StopUsageSyncThread;
+    StopMonitorThread;
     StopSchedulerThread;
     LServer.Free;
   end;
@@ -221,6 +259,12 @@ begin
         ResetPasswordMode(ArgValue(LIdx));
         Exit;
       end;
+      LIdx := ArgIndex('reset-two-factor');
+      if LIdx > 0 then
+      begin
+        ResetTwoFactorMode(ArgValue(LIdx));
+        Exit;
+      end;
       if ArgIndex('backup-config') > 0 then
       begin
         BackupConfigMode;
@@ -228,7 +272,12 @@ begin
       end;
       if ArgIndex('backup-report') > 0 then
       begin
-        BackupReportMode;
+        RegisterBackupRun(ReadInputLines);
+        Exit;
+      end;
+      if ArgIndex('monitor-report') > 0 then
+      begin
+        MonitorReportMode;
         Exit;
       end;
       if AdminUserCount = 0 then

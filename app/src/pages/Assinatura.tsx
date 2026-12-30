@@ -167,11 +167,11 @@ const ManageSubscription: React.FC = () => {
     setBusy(false);
   };
 
-  const confirmCancel = async () => {
+  const confirmCancel = async (why: { reason: string; note: string }) => {
     if (!token) return;
     setBusy(true);
     setError(null);
-    const r = await gestao(token).cancel();
+    const r = await gestao(token).cancel(why);
     if (accept(r)) setPreview(null);
     await load();
     setBusy(false);

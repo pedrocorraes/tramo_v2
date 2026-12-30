@@ -12,6 +12,9 @@ unit AdminAuthU;
 //
 // Tentativas de login: 5 por 5 min por IP e 5 por 15 min por usuario (em memoria). Usuario inexistente confere contra
 // um hash falso, para o tempo de resposta nao revelar quem existe.
+//
+// Quem ligou a confirmacao em duas etapas (migration 028) nao recebe a sessao aqui: recebe um bilhete de 5 minutos, que
+// AdminTwoFactorU troca pela sessao com o codigo do celular.
 
 interface
 
@@ -26,14 +29,29 @@ type
     DisplayName: string;
     { senha temporaria (dada pelo painel): ate trocar, so as rotas de trocar a senha, de quem sou eu e de sair }
     MustChangePassword: Boolean;
+    { usa a confirmacao em duas etapas }
+    TwoFactor: Boolean;
+    { o painel exige a confirmacao de todos e esta pessoa ainda nao ligou: so as rotas de ligar }
+    MustSetupTwoFactor: Boolean;
   end;
 
-  TLoginResult = (lrOk, lrInvalid, lrThrottled);
+  TLoginResult = (lrOk, lrInvalid, lrThrottled, lrCode);
   TChangeResult = (crOk, crWrongCurrent, crWeak, crThrottled);
 
-{ Confere usuario e senha (com o limite de tentativas). Em lrOk, AToken e o token novo. }
+{ Confere usuario e senha (com o limite de tentativas). Em lrOk, AToken e o token novo; em lrCode (falta o codigo do
+  celular), e o bilhete para AdminTwoFactorU.LoginWithCode. }
 function AdminLogin(const AUser, APassword, AIp: string; out AToken: string; out AUserRec: TAdminUser;
   out ARetryAfterS: Integer): TLoginResult;
+
+{ Abre a sessao de quem ja provou quem e e devolve o token. }
+function OpenAdminSession(const AUser: TAdminUser; const AIp: string): string;
+
+{ Limite de tentativas em memoria: conta uma na chave; False se passou (ARetryAfterS = quando libera). }
+function AllowAttempt(const AKey: string; const AMax: Integer; const AWindowMs: Int64; out ARetryAfterS: Integer): Boolean;
+procedure ClearAttempts(const AKey: string);
+
+{ Confere a senha de quem ja esta dentro, no mesmo limite da entrada. 422 WRONG-PASSWORD; 429 THROTTLED. }
+procedure RequireOwnPassword(const AUser: TAdminUser; const APassword, AIp: string);
 
 { Usuario da sessao do token (False se invalida, vencida ou de usuario desativado). Renova o "visto por ultimo". }
 function AdminSessionUser(const AToken: string; out AUser: TAdminUser): Boolean;
@@ -56,7 +74,7 @@ function AdminUserCount: Integer;
 { ---- usuarios pelo painel (migration 016) ---- }
 
 { Lista: id, username, display_name, active, must_change_password, last_login_at, created_at, created_by, deactivated_at,
-  password_changed_at e is_me. Texto JSON. }
+  password_changed_at, two_factor e is_me. Texto JSON. }
 function PanelUsersJson(const AMeId: Int64): string;
 function PanelUserJson(const AId, AMeId: Int64): string;
 { Cria com senha temporaria (devolvida uma vez em ATempPassword). 422 VAL-USER; 409 DUP-USER. }
@@ -93,6 +111,12 @@ var
   GThrottleLock: TCriticalSection;
   GAttempts: TObjectDictionary<string, TList<Int64>>;
 
+{ A senha mudou: entrada pela metade (senha certa, falta o codigo) nao continua. }
+procedure DropTickets(const AUserId: Int64);
+begin
+  GDb.Execute('DELETE FROM admin_login_tickets WHERE user_id = CAST(:id AS bigint)', [PNum('id', AUserId)]);
+end;
+
 function DummyHash: string;
 begin
   GThrottleLock.Enter;
@@ -105,8 +129,7 @@ begin
   end;
 end;
 
-{ Conta a tentativa na chave; True se ainda esta dentro do limite. ARetryAfterS = quando libera. }
-function Allow(const AKey: string; const AMax: Integer; const AWindowMs: Int64; out ARetryAfterS: Integer): Boolean;
+function AllowAttempt(const AKey: string; const AMax: Integer; const AWindowMs: Int64; out ARetryAfterS: Integer): Boolean;
 var
   LList: TList<Int64>;
   LNow: Int64;
@@ -213,6 +236,27 @@ begin
   Result := '';
 end;
 
+const
+  { sessao de quem ainda precisa ligar a confirmacao exigida de todos }
+  SQL_MUST_SETUP = '(u.totp_enabled_at IS NULL AND COALESCE((SELECT two_factor_required FROM admin_security WHERE id = 1), false))';
+
+function OpenAdminSession(const AUser: TAdminUser; const AIp: string): string;
+begin
+  Result := SecureRandomHex(TOKEN_BYTES);
+  GDb.Execute('INSERT INTO admin_sessions (token_hash, user_id, expires_at, ip) ' +
+    'VALUES (:h, CAST(:uid AS bigint), now() + (CAST(:hours AS integer) * interval ''1 hour''), :ip)',
+    [TFwkParam.Create('h', Sha256Hex(Result)), TFwkParam.Create('uid', IntToStr(AUser.Id)),
+     TFwkParam.Create('hours', IntToStr(GSessionMaxHours)), TFwkParam.Create('ip', Copy(AIp, 1, 64))]);
+  GDb.Execute('UPDATE admin_users SET last_login_at = now() WHERE id = CAST(:uid AS bigint)',
+    [TFwkParam.Create('uid', IntToStr(AUser.Id))]);
+  { Limpeza das sessoes e dos bilhetes vencidos (aproveita o login; e raro e barato). }
+  GDb.Execute('DELETE FROM admin_sessions WHERE expires_at < now() ' +
+    'OR last_seen < now() - (CAST(:idle AS integer) * interval ''1 minute'')',
+    [TFwkParam.Create('idle', IntToStr(GSessionIdleMin))]);
+  GDb.Execute('DELETE FROM admin_login_tickets WHERE expires_at < now()', nil);
+  AuditAdd(nil, AUser.Username, 'login', 'session', '', AIp, '{}');
+end;
+
 function AdminLogin(const AUser, APassword, AIp: string; out AToken: string; out AUserRec: TAdminUser;
   out ARetryAfterS: Integer): TLoginResult;
 var
@@ -223,17 +267,14 @@ var
 begin
   AToken := '';
   ARetryAfterS := 0;
-  AUserRec.Id := 0;
-  AUserRec.Username := '';
-  AUserRec.DisplayName := '';
-  AUserRec.MustChangePassword := False;
+  AUserRec := Default(TAdminUser);
   LName := LowerCase(Trim(Copy(AUser, 1, 60)));
-  if not Allow('ip:' + AIp, IP_MAX, IP_WINDOW_MS, ARetryAfterS) then
+  if not AllowAttempt('ip:' + AIp, IP_MAX, IP_WINDOW_MS, ARetryAfterS) then
   begin
     AuditAdd(nil, '-', 'login_throttled', 'session', '', AIp, '{"by":"ip"}');
     Exit(lrThrottled);
   end;
-  if not Allow('user:' + LName, USER_MAX, USER_WINDOW_MS, LRetryUser) then
+  if not AllowAttempt('user:' + LName, USER_MAX, USER_WINDOW_MS, LRetryUser) then
   begin
     ARetryAfterS := LRetryUser;
     AuditAdd(nil, '-', 'login_throttled', 'session', '', AIp, '{"by":"user"}');
@@ -241,7 +282,8 @@ begin
   end;
   LKnown := False;
   LHash := DummyHash;
-  if GDb.QueryOne('SELECT id, username, display_name, password_hash, must_change_password FROM admin_users WHERE username = :u AND active',
+  if GDb.QueryOne('SELECT u.id, u.username, u.display_name, u.password_hash, u.must_change_password, u.totp_enabled_at IS NOT NULL AS two_factor, ' +
+    SQL_MUST_SETUP + ' AS must_setup FROM admin_users u WHERE u.username = :u AND u.active',
     [TFwkParam.Create('u', LName)], LRow) then
     try
       LKnown := True;
@@ -249,6 +291,8 @@ begin
       AUserRec.Username := VarText(LRow['username']);
       AUserRec.DisplayName := VarText(LRow['display_name']);
       AUserRec.MustChangePassword := Boolean(LRow['must_change_password']);
+      AUserRec.TwoFactor := Boolean(LRow['two_factor']);
+      AUserRec.MustSetupTwoFactor := Boolean(LRow['must_setup']);
       LHash := VarText(LRow['password_hash']);
     finally
       LRow.Free;
@@ -268,18 +312,15 @@ begin
     Exit(lrInvalid);
   end;
   ClearAttempts('user:' + LName);
-  AToken := SecureRandomHex(TOKEN_BYTES);
-  GDb.Execute('INSERT INTO admin_sessions (token_hash, user_id, expires_at, ip) ' +
-    'VALUES (:h, CAST(:uid AS bigint), now() + (CAST(:hours AS integer) * interval ''1 hour''), :ip)',
-    [TFwkParam.Create('h', Sha256Hex(AToken)), TFwkParam.Create('uid', IntToStr(AUserRec.Id)),
-     TFwkParam.Create('hours', IntToStr(GSessionMaxHours)), TFwkParam.Create('ip', Copy(AIp, 1, 64))]);
-  GDb.Execute('UPDATE admin_users SET last_login_at = now() WHERE id = CAST(:uid AS bigint)',
-    [TFwkParam.Create('uid', IntToStr(AUserRec.Id))]);
-  { Limpeza das sessoes vencidas (aproveita o login; e raro e barato). }
-  GDb.Execute('DELETE FROM admin_sessions WHERE expires_at < now() ' +
-    'OR last_seen < now() - (CAST(:idle AS integer) * interval ''1 minute'')',
-    [TFwkParam.Create('idle', IntToStr(GSessionIdleMin))]);
-  AuditAdd(nil, LName, 'login', 'session', '', AIp, '{}');
+  if AUserRec.TwoFactor then
+  begin
+    AToken := SecureRandomHex(TOKEN_BYTES);
+    GDb.Execute('INSERT INTO admin_login_tickets (token_hash, user_id, expires_at, ip) ' +
+      'VALUES (:h, CAST(:uid AS bigint), now() + interval ''5 minutes'', :ip)',
+      [PTxt('h', Sha256Hex(AToken)), PNum('uid', AUserRec.Id), PTxt('ip', Copy(AIp, 1, 64))]);
+    Exit(lrCode);
+  end;
+  AToken := OpenAdminSession(AUserRec, AIp);
   Result := lrOk;
 end;
 
@@ -289,15 +330,13 @@ var
   LHash: string;
 begin
   Result := False;
-  AUser.Id := 0;
-  AUser.Username := '';
-  AUser.DisplayName := '';
-  AUser.MustChangePassword := False;
+  AUser := Default(TAdminUser);
   if Length(AToken) <> TOKEN_BYTES * 2 then
     Exit;
   LHash := Sha256Hex(AToken);
   if not GDb.QueryOne(
-    'SELECT u.id, u.username, u.display_name, u.must_change_password FROM admin_sessions s JOIN admin_users u ON u.id = s.user_id ' +
+    'SELECT u.id, u.username, u.display_name, u.must_change_password, u.totp_enabled_at IS NOT NULL AS two_factor, ' +
+    SQL_MUST_SETUP + ' AS must_setup FROM admin_sessions s JOIN admin_users u ON u.id = s.user_id ' +
     'WHERE s.token_hash = :h AND u.active AND s.expires_at > now() ' +
     'AND s.last_seen > now() - (CAST(:idle AS integer) * interval ''1 minute'')',
     [TFwkParam.Create('h', LHash), TFwkParam.Create('idle', IntToStr(GSessionIdleMin))], LRow) then
@@ -307,6 +346,8 @@ begin
     AUser.Username := VarText(LRow['username']);
     AUser.DisplayName := VarText(LRow['display_name']);
     AUser.MustChangePassword := Boolean(LRow['must_change_password']);
+    AUser.TwoFactor := Boolean(LRow['two_factor']);
+    AUser.MustSetupTwoFactor := Boolean(LRow['must_setup']);
   finally
     LRow.Free;
   end;
@@ -322,17 +363,14 @@ begin
     GDb.Execute('DELETE FROM admin_sessions WHERE token_hash = :h', [TFwkParam.Create('h', Sha256Hex(AToken))]);
 end;
 
-function AdminChangePassword(const AUser: TAdminUser; const ACurrent, ANew, AIp, AKeepToken: string;
-  out AReason: string; out ARetryAfterS: Integer): TChangeResult;
+{ crOk, crWrongCurrent ou crThrottled. Conta no mesmo limite do login (por usuario). }
+function CheckOwnPassword(const AUser: TAdminUser; const ACurrent, AIp: string; out ARetryAfterS: Integer): TChangeResult;
 var
   LHash: string;
   LOk: Boolean;
   LRow: TFwkRow;
 begin
-  AReason := '';
-  ARetryAfterS := 0;
-  { a conferencia da senha atual conta no mesmo limite do login (por usuario) }
-  if not Allow('user:' + AUser.Username, USER_MAX, USER_WINDOW_MS, ARetryAfterS) then
+  if not AllowAttempt('user:' + AUser.Username, USER_MAX, USER_WINDOW_MS, ARetryAfterS) then
   begin
     AuditAdd(nil, AUser.Username, 'password_throttled', 'admin_user', IntToStr(AUser.Id), AIp, '{}');
     Exit(crThrottled);
@@ -356,6 +394,28 @@ begin
     Exit(crWrongCurrent);
   end;
   ClearAttempts('user:' + AUser.Username);
+  Result := crOk;
+end;
+
+procedure RequireOwnPassword(const AUser: TAdminUser; const APassword, AIp: string);
+var
+  LRetry: Integer;
+begin
+  case CheckOwnPassword(AUser, APassword, AIp, LRetry) of
+    crWrongCurrent:
+      raise EAdminHttp.Create(422, 'WRONG-PASSWORD', Pt('A senha n'#$00E3'o confere.'));
+    crThrottled:
+      raise EAdminHttp.Create(429, 'THROTTLED', Format(Pt('Tentativas demais. Tente de novo em %d segundos.'), [LRetry]));
+  end;
+end;
+
+function AdminChangePassword(const AUser: TAdminUser; const ACurrent, ANew, AIp, AKeepToken: string;
+  out AReason: string; out ARetryAfterS: Integer): TChangeResult;
+begin
+  AReason := '';
+  Result := CheckOwnPassword(AUser, ACurrent, AIp, ARetryAfterS);
+  if Result <> crOk then
+    Exit;
   AReason := PasswordProblem(AUser.Username, ANew);
   if (AReason = '') and (ANew = ACurrent) then
     AReason := Pt('A senha nova precisa ser diferente da atual.');
@@ -367,6 +427,7 @@ begin
   { Quem estava logado com a senha antiga (outro computador) sai; esta sessao continua. }
   GDb.Execute('DELETE FROM admin_sessions WHERE user_id = CAST(:id AS bigint) AND token_hash <> :keep',
     [TFwkParam.Create('id', IntToStr(AUser.Id)), TFwkParam.Create('keep', Sha256Hex(AKeepToken))]);
+  DropTickets(AUser.Id);
   AuditAdd(nil, AUser.Username, 'password_changed', 'admin_user', IntToStr(AUser.Id), AIp, '{}');
   Result := crOk;
 end;
@@ -432,6 +493,8 @@ begin
     Exit;
   end;
   { Senha redefinida: todas as sessoes dele caem. }
+  GDb.Execute('DELETE FROM admin_login_tickets WHERE user_id IN (SELECT id FROM admin_users WHERE username = :u)',
+    [TFwkParam.Create('u', LName)]);
   GDb.Execute('DELETE FROM admin_sessions WHERE user_id IN (SELECT id FROM admin_users WHERE username = :u)',
     [TFwkParam.Create('u', LName)]);
   AuditAdd(nil, '-', 'password_reset', 'admin_user', LName, 'cli', '{}');
@@ -448,7 +511,7 @@ const
   TEMP_SYMBOL = '!@#%*-_+=?';
   USER_COLS =
     '''id'', u.id, ''username'', u.username, ''display_name'', u.display_name, ''active'', u.active, ' +
-    '''must_change_password'', u.must_change_password, ''created_by'', u.created_by, ';
+    '''must_change_password'', u.must_change_password, ''two_factor'', u.totp_enabled_at IS NOT NULL, ''created_by'', u.created_by, ';
 
 { 16 caracteres com maiuscula, minuscula, numero e simbolo, sorteados com o gerador seguro; passa na regra de senha forte. }
 function TempPassword(const AUser: string): string;
@@ -536,6 +599,7 @@ begin
   GDb.Execute('UPDATE admin_users SET password_hash = :h, must_change_password = true WHERE id = CAST(:id AS bigint)',
     [PTxt('h', TFwkAuthCrypto.HashPassword(Result, 12)), PNum('id', AId)]);
   GDb.Execute('DELETE FROM admin_sessions WHERE user_id = CAST(:id AS bigint)', [PNum('id', AId)]);
+  DropTickets(AId);
   ClearAttempts('user:' + LName);
   AuditAdd(nil, AActor.Username, 'user.reset_password', 'admin_user', IntToStr(AId), AIp, '{"username":' + JsonQuote(LName) + '}');
 end;

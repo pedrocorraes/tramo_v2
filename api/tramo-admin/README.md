@@ -164,6 +164,8 @@ Todas exigem `Authorization: Bearer` (exceto o login e `/admin-api/health`). Cor
 | `GET /v1/company` · `PUT /v1/company` | dados da empresa (abaixo) |
 | `GET /v1/backup` · `PUT /v1/backup` | regras de backup por tipo e as últimas execuções (abaixo) |
 | `POST/PUT/DELETE /v1/backup/destinations[/{id}]` | destinos dos backups |
+| `GET/PUT /v1/monitor`, `GET /v1/monitor/summary`, `POST /v1/monitor/run`, `/test` e `/alerts/{id}/ack` | monitor com alertas (abaixo) |
+| `GET /v1/usage`, `GET /v1/usage/offices/{id}`, `POST .../contacts` e `.../email`, `PUT .../no-contact`, `PUT .../news` (sair da lista de novidades), `GET/PUT /v1/usage/settings` (prazos, peso de fim de semana e feriado, espaço do teste, margem e feriados), `POST /v1/usage/sync` | uso do sistema, consumo por escritório e contatos (abaixo) |
 | `GET/PUT /v1/storage`, `POST /v1/storage/check`, `POST /v1/storage/transfers[/{id}/cancel]` | onde ficam os arquivos dos clientes (abaixo) |
 | `GET /v1/audit` | trilha de auditoria (`?username=`, `?action=`, `?entity=`, `?entity_id=`, `?limit=` até 200, `?before_id=` para paginar) |
 | `POST /v1/simulacoes/...` | as contas, sem gravar nada (abaixo) |
@@ -246,7 +248,7 @@ Quem usa: o **Tramo** (servidor a servidor, assinado), o **Sócio do escritório
 
 | Rota | O que faz |
 |---|---|
-| `GET catalogo` | planos à venda com preço, parcelas do anual e se a equipe atual cabe (`fits_team`); `payment_methods` (as formas ligadas no painel) e `features` (nome e "o que é" de cada função) |
+| `GET catalogo` | planos à venda com preço, parcelas do anual e se a equipe atual cabe (`fits_team`); `payment_methods` (as formas ligadas no painel) e `features` (nome e "o que é" de cada função); `refund_days` (dias da garantia da primeira compra, de `first_purchase_refund_days`; 0 para quem já foi assinante) |
 | `POST cupom` | `{code, plan_code, cycle}` → confere o cupom **sem gravar nada**: `price_cents`, `discount_cents`, `first_charge_cents`, a regra (`kind`, `percent` ou `amount_cents`, `duration`, `duration_charges`) e, no anual, `installments` sobre o valor com desconto |
 | `POST contratar` | `{plan_code, cycle: monthly\|annual, payment_method: card\|pix\|boleto, installments?, accept_terms: true, terms_version, coupon_code?}` → assinatura `pending`, primeira fatura (já com o desconto do cupom) e o link de pagamento. Forma desligada no painel: `422 METHOD-UNAVAILABLE`. Cupom que zera o valor: a assinatura já nasce `active` e `checkout` vem `null` (ver "Cobrança de valor zero") |
 | `GET assinatura` | a assinatura de hoje: situação, ciclo, período, próxima cobrança, `cancel_at_period_end`, mudança de plano agendada (`scheduled_change`) e fatura em aberto |
@@ -336,7 +338,7 @@ Erros desta área: `404 EXCEPTION-NOT-FOUND` (não existe; no `resolve`, também
 | `POST /v1/integrations/{provider}/test` | confere o ambiente em uso falando com o provedor (Mercado Pago: a conta do token; e-mail: servidor, usuário e senha, pelo `/v1/verify` do serviço, sem enviar; Bling: a conexão). Não cobra nem envia nada |
 | `POST /v1/integrations/{provider}/values/{env}/{key}/reveal` | mostra um segredo que **pode** ser lido: só as senhas dos usuários de teste do Mercado Pago (`revealable`, só em homologação; migration 010). Grava `integration.reveal` na auditoria (só o nome do campo). Tokens e chaves: `403 FIELD-NOT-REVEALABLE` |
 | `GET /v1/integrations/nfse/preview` | o corpo que seria enviado ao Bling para a nota mais recente (ou um exemplo), **sem enviar**; diz se a nota passaria do máximo do ambiente |
-| `GET /v1/email-templates`, `GET /v1/email-templates/{kind}` | os modelos dos 11 e-mails da cobrança (mais o de falha no backup): nome, quando sai, assunto, `is_default` (false = alguém editou), `variables` (as que valem em cada tipo) e, no de um tipo, o `html` e os dados de exemplo |
+| `GET /v1/email-templates`, `GET /v1/email-templates/{kind}` | os modelos dos 11 e-mails da cobrança (mais o de falha no backup, o alerta do monitor e os 8 de contato): nome, quando sai, assunto, `is_default` (false = alguém editou), `variables` (as que valem em cada tipo) e, no de um tipo, o `html` e os dados de exemplo |
 | `PUT /v1/email-templates/{kind}` | grava `{subject, html}`. Marcadores `{{nome}}` e blocos `{{#if nome}}…{{/if}}` (sem um dentro do outro); só valem as variáveis daquele tipo. `422 VAL-EMAIL` recusa: assunto vazio, longo ou com quebra de linha, corpo vazio ou com mais de 100.000 caracteres, variável que não existe, bloco aberto, e o que executa (script, iframe, object, embed, link, form, base, meta http-equiv, eventos como onclick, links javascript:) |
 | `POST /v1/email-templates/{kind}/reset` | volta ao modelo de fábrica |
 | `POST /v1/email-templates/{kind}/preview` | monta o e-mail com os dados de exemplo, pelo mesmo código do envio; `{subject?, html?}` mostra o que ainda se edita (sem gravar). Devolve `subject`, `html` e `warning` (o motivo, se o modelo tem problema) |
@@ -426,6 +428,29 @@ curl -s -X POST $H/plans/teste/draft/publish -H "$AUTH" -H "$JSON" -d '{"notice_
 
 **Senha temporária:** quem entra com ela recebe `must_change_password: true` no login e em `GET /v1/auth/me`; até trocar (`POST /v1/auth/password`), as outras rotas respondem `403 PASSWORD-CHANGE-REQUIRED`. O painel mostra só a tela de troca e, depois, segue para onde a pessoa ia.
 
+## Confirmação em duas etapas (migration 028)
+
+Além da senha, um código de 6 números que aparece no celular (TOTP, RFC 6238: Google Authenticator, Microsoft Authenticator, Authy). Cada pessoa liga a sua em "Senha e duas etapas", no rodapé do menu. **Publicar não muda a entrada de ninguém.** Em Usuários, "Exigir de todos" obriga quem falta a ligar no próximo acesso; só consegue exigir quem já usa.
+
+| Rota | O que faz |
+|---|---|
+| `POST /v1/auth/login` | para quem usa, responde `{two_factor_required: true, ticket}` no lugar da sessão. O bilhete vale 5 minutos e uma vez |
+| `POST /v1/auth/login/code` | `{ticket, code}` → a mesma resposta do login. `401 CODE-INVALID`, `401 TICKET-EXPIRED` (volte à senha), `429 THROTTLED` |
+| `GET /v1/auth/two-factor` | `enabled`, `enabled_at`, `recovery_left`, `required` |
+| `POST /v1/auth/two-factor/setup` | `{password}` → `{secret, uri}` (`uri` é o conteúdo do QR). Vale 15 minutos |
+| `POST /v1/auth/two-factor/confirm` | `{code}` → liga, devolve 8 `recovery_codes` (só nesta resposta) e encerra as outras sessões da pessoa |
+| `POST /v1/auth/two-factor/recovery-codes` | `{code}` → 8 códigos novos; os antigos deixam de valer |
+| `POST /v1/auth/two-factor/disable` | `{password, code}`. `422 TWO-FACTOR-POLICY` se o painel exige de todos |
+| `GET/PUT /v1/users/two-factor-policy` | `{required}`. `422 TWO-FACTOR-FIRST` para quem ainda não usa |
+| `POST /v1/users/{id}/reset-two-factor` | para quem perdeu o celular: desliga e derruba as sessões. A própria não (`422 USER-SELF`) |
+
+- **Quem ainda não ligou, com a exigência ativa:** `must_setup_two_factor: true` no login e no `/auth/me`; as outras rotas respondem `403 TWO-FACTOR-SETUP-REQUIRED`.
+- **Segurança:** segredo cifrado no banco com a `ADMIN_TOKEN_KEY`, códigos de reserva só em hash com chave, cada código vale uma vez, tolerância de 30 segundos para o relógio do celular, 5 códigos errados por 15 minutos por usuário e 10 por 5 minutos por IP. O QR é desenhado no navegador, sem serviço externo.
+- **Se a `ADMIN_TOKEN_KEY` mudar,** os códigos param de ser conferidos (`503 TWO-FACTOR-KEY`). A saída é a linha de comando abaixo.
+- **Ninguém consegue entrar** (celular e códigos de reserva perdidos, sem outro usuário), no servidor: `docker compose exec -T admin /app/TramoAdmin --reset-two-factor maria`.
+
+Bateria: `api/baterias/segundo-fator.cjs`.
+
 ## Levar os planos da homologação para a produção (migration 024)
 
 1. No painel da **produção**, `POST /v1/catalog/receive-code` gera um código de uso único (30 minutos; só o hash fica no banco).
@@ -444,6 +469,27 @@ O `deploy/servidor/backup.sh` usa dois modos de linha de comando, só de dentro 
 - `TramoAdmin --backup-report`: lê o resultado de um tipo da entrada padrão e grava em `backup_runs`. Com destino escolhido, cópia que não saiu do servidor conta como falha. A falha manda o e-mail `backup_failed` na hora (sem passar pela fila, porque o agendador não roda com a cobrança desligada).
 
 A senha do zip continua sendo definida no TramoServices (arquivo `.backup-senha` no servidor). Sem ela nada é enviado para fora.
+
+## Monitor e alertas (`/v1/monitor`, migration 027)
+
+Confere a saúde e a segurança do ambiente e avisa por e-mail. Não depende da cobrança: em produção, com ela desligada, o monitor vale do mesmo jeito.
+
+| Quem confere | Quando | O quê |
+|---|---|---|
+| Servidor (`deploy/servidor/monitor.sh`, por `TramoAdmin --monitor-report`) | a cada 3 minutos | programas, reinícios do `vigia.sh`, endereço público, disco, memória, certificado, reinício pendente, firewall, fail2ban, atualizações, senha no SSH, portas abertas, erros, senhas erradas e pedidos barrados na API do Tramo |
+| Painel (um fio próprio desta API) | a cada minuto | senhas erradas no painel, avisos falsos do Mercado Pago, e-mails e planos que não saíram, rotina da cobrança, backup, servidor que parou de informar e a auditoria |
+
+- **Leitura e alerta:** cada item é uma linha em `monitor_checks`. O que sai do normal abre **um** alerta em `monitor_alerts`, que fecha sozinho quando o item volta. Os itens que oscilam (programas, memória, portas) só alertam na segunda leitura ruim seguida. O que o servidor não deixa conferir fica como `unknown`, sem alerta.
+- **E-mail** (modelo `monitor_alert`): na abertura, quando piora para crítico, a cada `repeat_hours` enquanto um crítico continuar aberto e na volta ao normal. "Estou ciente" (`/ack`) para os lembretes. Se o envio falha, tenta de novo em 10 minutos; o motivo aparece no painel.
+- **Código do celular errado várias vezes:** alerta crítico, porque quem chegou até ali acertou a senha. No máximo um por hora.
+- **Ações sensíveis:** usuário criado, reativado ou com a senha redefinida, confirmação em duas etapas desligada ou com a regra alterada, código de reserva usado, credencial exibida ou alterada, destino de backup ou armazenamento trocado, e entrada depois de 5 ou mais senhas erradas. Vão para o histórico e são avisadas uma vez.
+- **`--monitor-report`** devolve linhas `MAIL chave=valor` com a conta de envio, **com a senha**. O `monitor.sh` a guarda em `.monitor/conta` (só o dono lê) para avisar quando esta API estiver fora do ar.
+- `[monitor]` no `default.ini`: `enabled`, `interval_seconds` e `grace_minutes` (depois de subir, quanto esperar antes de dizer que algo parou).
+- Históricos com mais de 180 dias são apagados.
+
+## Uso do sistema e contatos (`/v1/usage`, migration 029)
+
+A cada `usage.sync_minutes` (60) o painel busca na API do app o retrato de cada escritório (`POST /api/v1/integration/metrics`, assinado com o par da licença; o endereço é o de `license_webhook.url` com `/metrics`, ou `usage.metrics_url`) e leva a margem do armazenamento e o espaço do teste grátis. A vista `office_overview` é a única regra de fase, onde parou, interesse e saúde. Não depende da cobrança. Regras e telas: [docs/METRICAS.md](../../docs/METRICAS.md). Bateria: `api/baterias/metricas.cjs`.
 
 ## Arquivos dos clientes (`/v1/storage`, migration 020)
 
@@ -546,4 +592,4 @@ Rodando a coleção inteira, ela conta o roteiro todo (plano, pacote, cliente, l
 
 ## Arquivos
 
-`TramoAdmin.dpr` (modos: servidor, `--create-user`, `--reset-password`) · `WebModuleU.pas` (rotas, CORS, Swagger) · `Admin*ControllerU.pas` (as rotas) · `AdminCatalogU.pas` (comparação rascunho × publicada, o impacto) · `AdminCalcU.pas` (as contas, puras) · `AdminBillingU.pas` (clientes, link de gestão, contratação, link de pagamento) · `AdminPaymentU.pas` (aviso do Mercado Pago, pagamento, cancelamento, estorno, exceções) · `AdminPlanChangeU.pas` (mudança de plano para quem já assina) · `AdminSchedulerU.pas` (o agendador) · `AdminLicenseU.pas` (a licença e a fila de entrega) · `AdminNotifyU.pas` (fila de e-mails e o envio) · `AdminEmailU.pas` e `AdminEmailControllerU.pas` (os modelos dos e-mails: montagem, validação e as rotas) · `AdminCouponU.pas` e `AdminCouponControllerU.pas` (cupons: a regra, o cadastro e as rotas) · `AdminUsersControllerU.pas` (usuários do painel; a regra fica em `AdminAuthU.pas`) · `AdminIntegrationsU.pas` e `AdminIntegrationsControllerU.pas` (as integrações configuradas pelo painel, por ambiente) · `AdminProviderU.pas` (Mercado Pago, Bling e e-mail: interfaces e simulados) · `AdminBlingU.pas` e `AdminBlingControllerU.pas` (a conexão e a consulta de SKU no Bling de verdade, só leitura) · `AdminMercadoPagoU.pas` (o Mercado Pago de verdade: link, consulta, busca e estorno) · `AdminClockU.pas` (o relógio simulado) · `AdminSettingsU.pas` · `AdminAuthU.pas` · `migrations/` (001 esquema e gatilhos, 002 carga inicial: 30 recursos, Basic/Pro/Premium e os dois pacotes de usuários, tudo em **rascunho e sem preço**; 003 clientes, assinaturas, faturas, filas e as tabelas do simulador; 004 evento do catálogo; 005 `bling_sku` no plano; 006 SKUs por ciclo em `plan_bling_skus` e `invoices.financing_cents`; 007 `provider_tokens` e `provider_oauth_states`, a conexão com o Bling; 008 `email_templates` e o assunto e o HTML guardados em cada e-mail enviado; 009 `integration_*`, as integrações por ambiente; 010 usuários de teste do Mercado Pago; 011 e 012 só textos de ajuda: token conferido e API de Orders; 013 `invoice_checkouts.issuer`, a credencial que criou cada link; 014 cupons: `coupons`, `coupon_plans`, `coupon_redemptions`, o cupom na assinatura e o desconto na cobrança; 015 os e-mails de renovação falam do cupom; 016 usuários pelo painel: senha temporária e troca no primeiro acesso) · `www/` (Swagger UI) · `postman/` (a coleção e o ambiente do Postman, e o `iniciar-local` que sobe a API local) · `docker/Dockerfile`.
+`TramoAdmin.dpr` (modos: servidor, `--create-user`, `--reset-password`, `--reset-two-factor`) · `WebModuleU.pas` (rotas, CORS, Swagger) · `Admin*ControllerU.pas` (as rotas) · `AdminCatalogU.pas` (comparação rascunho × publicada, o impacto) · `AdminCalcU.pas` (as contas, puras) · `AdminBillingU.pas` (clientes, link de gestão, contratação, link de pagamento) · `AdminPaymentU.pas` (aviso do Mercado Pago, pagamento, cancelamento, estorno, exceções) · `AdminPlanChangeU.pas` (mudança de plano para quem já assina) · `AdminSchedulerU.pas` (o agendador) · `AdminLicenseU.pas` (a licença e a fila de entrega) · `AdminNotifyU.pas` (fila de e-mails e o envio) · `AdminEmailU.pas` e `AdminEmailControllerU.pas` (os modelos dos e-mails: montagem, validação e as rotas) · `AdminCouponU.pas` e `AdminCouponControllerU.pas` (cupons: a regra, o cadastro e as rotas) · `AdminUsersControllerU.pas` (usuários do painel; a regra fica em `AdminAuthU.pas`) · `AdminIntegrationsU.pas` e `AdminIntegrationsControllerU.pas` (as integrações configuradas pelo painel, por ambiente) · `AdminProviderU.pas` (Mercado Pago, Bling e e-mail: interfaces e simulados) · `AdminBlingU.pas` e `AdminBlingControllerU.pas` (a conexão e a consulta de SKU no Bling de verdade, só leitura) · `AdminMercadoPagoU.pas` (o Mercado Pago de verdade: link, consulta, busca e estorno) · `AdminClockU.pas` (o relógio simulado) · `AdminSettingsU.pas` · `AdminAuthU.pas` · `migrations/` (001 esquema e gatilhos, 002 carga inicial: 30 recursos, Basic/Pro/Premium e os dois pacotes de usuários, tudo em **rascunho e sem preço**; 003 clientes, assinaturas, faturas, filas e as tabelas do simulador; 004 evento do catálogo; 005 `bling_sku` no plano; 006 SKUs por ciclo em `plan_bling_skus` e `invoices.financing_cents`; 007 `provider_tokens` e `provider_oauth_states`, a conexão com o Bling; 008 `email_templates` e o assunto e o HTML guardados em cada e-mail enviado; 009 `integration_*`, as integrações por ambiente; 010 usuários de teste do Mercado Pago; 011 e 012 só textos de ajuda: token conferido e API de Orders; 013 `invoice_checkouts.issuer`, a credencial que criou cada link; 014 cupons: `coupons`, `coupon_plans`, `coupon_redemptions`, o cupom na assinatura e o desconto na cobrança; 015 os e-mails de renovação falam do cupom; 016 usuários pelo painel: senha temporária e troca no primeiro acesso) · `www/` (Swagger UI) · `postman/` (a coleção e o ambiente do Postman, e o `iniciar-local` que sobe a API local) · `docker/Dockerfile`.

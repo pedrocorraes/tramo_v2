@@ -36,6 +36,8 @@ export interface Catalog {
   plans: CatalogPlan[];
   /** as formas de pagamento ligadas no painel administrativo */
   payment_methods?: PaymentMethod[];
+  /** dias para desistir da primeira compra com o dinheiro de volta (0 = este escritorio nao tem esse direito) */
+  refund_days?: number;
   /** os nomes das funcoes como estao no painel administrativo */
   features?: Array<{ key: string; label: string; description: string }>;
 }
@@ -233,7 +235,8 @@ export const gestao = (token: string) => ({
   }) => call<{ checkout: CheckoutResult | null; invoice: { period_end: string | null } }>('POST', '/contratar', body, token),
   pay: (invoiceId: string) => call<CheckoutResult>('POST', `/cobrancas/${invoiceId}/pagar`, {}, token),
   cancelPreview: () => call<CancelPreview>('GET', '/cancelamento', undefined, token),
-  cancel: () => call<CancelPreview>('POST', '/cancelar', {}, token),
+  /** O motivo e opcional e nunca impede o cancelamento. */
+  cancel: (why?: { reason: string; note: string }) => call<CancelPreview>('POST', '/cancelar', why ?? {}, token),
 });
 
 /**

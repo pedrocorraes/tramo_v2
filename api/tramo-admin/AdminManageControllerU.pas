@@ -125,6 +125,8 @@ uses
   System.SysUtils,
   System.JSON,
   AdminClockU,
+  AdminDbU,
+  AdminGlobalsU,
   AdminPaymentU,
   AdminProviderU,
   AdminUtilU;
@@ -321,16 +323,57 @@ begin
   end;
 end;
 
+// O motivo e opcional e nunca impede o cancelamento: {reason, note}.
+procedure SaveCancelReason(const ACustomerId: Int64; const ABody: TJSONObject);
+const
+  REASONS: array[0..6] of string = ('price', 'not_using', 'missing_feature', 'difficult', 'competitor', 'closing', 'other');
+var
+  LReason, LNote, LItem: string;
+  LKnown: Boolean;
+begin
+  LReason := JStr(ABody, 'reason');
+  LNote := Copy(Trim(JStr(ABody, 'note')), 1, 500);
+  LKnown := False;
+  for LItem in REASONS do
+    if LItem = LReason then
+      LKnown := True;
+  if not LKnown then
+    LReason := '';
+  if (LReason = '') and (LNote = '') then
+    Exit;
+  GDb.Execute('UPDATE subscriptions SET customer_reason = :r, customer_reason_note = :n WHERE id = (SELECT id FROM subscriptions ' +
+    'WHERE customer_id = CAST(:c AS bigint) AND (cancel_at_period_end OR status = ''canceled'') ' +
+    'ORDER BY cancel_requested_at DESC NULLS LAST, id DESC LIMIT 1)',
+    [PTxt('r', LReason), PTxt('n', LNote), PNum('c', ACustomerId)]);
+end;
+
 procedure TAdminManageController.Cancel;
 var
   LSession: TMgmtSession;
+  LBody: TJSONObject;
+  LResult: TJSONObject;
 begin
+  LBody := nil;
   try
-    LSession := Session;
-    RenderOk(CancelSubscription(LSession.CustomerId, ActorOf(LSession), BillingNowUtc));
-  except
-    on E: Exception do
-      RenderException(E);
+    try
+      LSession := Session;
+      LBody := ReadBodyOptional;
+      LResult := CancelSubscription(LSession.CustomerId, ActorOf(LSession), BillingNowUtc);
+      try
+        SaveCancelReason(LSession.CustomerId, LBody);
+      except
+        { o cancelamento ja foi feito: o motivo perdido nao vira erro para quem cancelou }
+        on E: Exception do
+          if GLog <> nil then
+            GLog.Warn('motivo do cancelamento nao foi gravado: ' + E.Message);
+      end;
+      RenderOk(LResult);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
   end;
 end;
 

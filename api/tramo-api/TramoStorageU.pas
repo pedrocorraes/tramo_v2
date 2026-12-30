@@ -81,6 +81,12 @@ procedure StorageScanDisk(const AInto: TDictionary<string, Int64>);
 procedure StorageDiskWrite(const AKey: string; const AStream: TStream);
 function StorageDiskFile(const AKey: string): string;
 
+{ Ganchos para a medida do espaco por escritorio (TramoUsageU): arquivo gravado (chave "balde/caminho", bytes) e
+  arquivo ou pasta (APrefix) apagado. nil = ninguem mede (linha de comando). }
+var
+  OnStoragePut: TProc<string, Int64>;
+  OnStorageRemoved: TProc<string, Boolean>;
+
 { Grava sem sobrescrever (EStorageExists se ja existe). }
 procedure StoragePut(const ABucket, APath: string; const ABytes: TBytes);
 { Abre para leitura; nil se nao existe. Quem chama libera. }
@@ -577,16 +583,18 @@ begin
     raise EStorageExists.Create('o arquivo ja existe');
   StorageCurrent(LExternal, LRemote);
   if LExternal then
+    S3Put(LRemote, ABucket + '/' + APath, ABytes)
+  else
   begin
-    S3Put(LRemote, ABucket + '/' + APath, ABytes);
-    Exit;
+    LSource := TBytesStream.Create(ABytes);
+    try
+      WriteDisk(LFile, LSource, False);
+    finally
+      LSource.Free;
+    end;
   end;
-  LSource := TBytesStream.Create(ABytes);
-  try
-    WriteDisk(LFile, LSource, False);
-  finally
-    LSource.Free;
-  end;
+  if Assigned(OnStoragePut) then
+    OnStoragePut(ABucket + '/' + APath, Length(ABytes));
 end;
 
 function OpenDisk(const AFile: string): TStream;
@@ -664,6 +672,8 @@ begin
     StorageCurrent(LExternal, LRemote);
     if LRemote.Valid then
       S3Delete(LRemote, ABucket + '/' + APath);
+    if Assigned(OnStorageRemoved) then
+      OnStorageRemoved(ABucket + '/' + APath, False);
   except
     { arquivo orfao e melhor que a operacao pela metade }
   end;
@@ -726,6 +736,9 @@ begin
       Exit;
     if TDirectory.Exists(LDir) then
       TDirectory.Delete(LDir, True);
+    { antes do externo: se ele falhar, a conferencia diaria traz de volta o que sobrou }
+    if Assigned(OnStorageRemoved) then
+      OnStorageRemoved(ABucket + '/' + AFolder + '/', True);
     StorageCurrent(LExternal, LRemote);
     if not LRemote.Valid then
       Exit;

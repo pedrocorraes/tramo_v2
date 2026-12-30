@@ -427,6 +427,7 @@ scenario('catalogo e contratacao', async () => {
     pro.resources.limits.max_users === 5 && pro.resources.features.time_tracking === true && pro.resources.features.finance_dre === false, r.json);
   check('catalogo: parcelas do anual pela regra de hoje (o calculo e do servidor)', !!pro && pro.annual_installments.max === offered(100000) && pro.annual_installments.options.length === offered(100000), pro && pro.annual_installments);
   check('catalogo: diz se a equipe de hoje (3) cabe em cada plano', !!pro && pro.fits_team === true && !!mini && mini.fits_team === false, [pro && pro.fits_team, mini && mini.fits_team]);
+  check('catalogo: quem nunca assinou ve a garantia da primeira compra (prazo do painel)', cat.refund_days === 7, cat.refund_days);
   check('catalogo: sem assinatura, current_plan e null e a equipe vem da sessao', cat.current_plan === null && cat.team.active_users === 3 && cat.team.storage_gb_used === 1.5, cat);
 
   const body = (o = {}) => ({ plan_code: PLAN.pro, cycle: 'monthly', payment_method: 'card', accept_terms: true, terms_version: 't-1', ...o });
@@ -622,7 +623,7 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
 scenario('modelos de e-mail: o que sai ao cliente vem do modelo, editavel e validado', async () => {
   let r = await call('GET', '/email-templates');
   const kinds = ['payment_confirmed', 'payment_failed', 'cancel_confirmed', 'refund_done', 'plan_change_notice', 'plan_change_reminder', 'renewal_invoice', 'due_reminder', 'overdue_notice', 'rescission_notice', 'free_period'];
-  check('um modelo para cada um dos 11 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.filter((m) => m.kind !== 'backup_failed').length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
+  check('um modelo para cada um dos 11 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.filter((m) => !['backup_failed', 'monitor_alert'].includes(m.kind) && !m.kind.startsWith('contact_')).length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
   const emUso = qn(`SELECT count(DISTINCT kind) FROM email_outbox`);
   check('nenhum tipo na fila fica sem modelo', qn(`SELECT count(*) FROM email_outbox o WHERE NOT EXISTS (SELECT 1 FROM email_templates t WHERE t.kind = o.kind)`) === 0, emUso);
   r = await raw('GET', V1 + '/email-templates');
@@ -1205,6 +1206,8 @@ scenario('cancelamento: pendente, arrependimento de 7 dias, 8o dia e segunda con
   check('o Tramo recebe license.canceled na hora', eventsOf(offA.office, 'license.canceled').length === 1 && lastEvent(offA.office).license.status === 'canceled', eventsOf(offA.office).map((e) => e.event_type));
   check('e-mails: cancelamento confirmado e estorno concluido', emailsOf(offA.office, 'cancel_confirmed').length === 1 && emailsOf(offA.office, 'refund_done').length === 1);
   // ---- contratar de novo: so a primeira compra tem arrependimento ----
+  r = await offA.m('GET', '/catalogo');
+  check('catalogo: quem ja foi assinante nao ve a garantia da primeira compra', ok(r) && r.json.data.refund_days === 0, r.json && r.json.data && r.json.data.refund_days);
   r = await contract(offA, { plan: PLAN.pro, method: 'pix' });
   check('o mesmo escritorio pode contratar de novo depois de encerrar', r.status === 201, r.json);
   await pay(r.json.data.invoice.id);

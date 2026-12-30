@@ -29,6 +29,10 @@ const Assistant = lazy(() => import('./pages/Assistant'));
 const Audit = lazy(() => import('./pages/Audit'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Backups = lazy(() => import('./pages/Backups'));
+const Monitor = lazy(() => import('./pages/Monitor'));
+const Uso = lazy(() => import('./pages/Uso'));
+const Consumo = lazy(() => import('./pages/Consumo'));
+const Escritorio = lazy(() => import('./pages/Escritorio'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 function Carregando() {
@@ -63,6 +67,9 @@ const roteador = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/planos" replace /> },
           { path: '/assistente', element: <Assistant /> },
+          { path: '/uso', element: <Uso /> },
+          { path: '/consumo', element: <Consumo /> },
+          { path: '/escritorios/:id', element: <Escritorio /> },
           { path: '/planos', element: <Plans /> },
           { path: '/planos/novo', element: <PlanNew /> },
           { path: '/planos/:code', element: <PlanDetail /> },
@@ -86,6 +93,7 @@ const roteador = createBrowserRouter([
           { path: '/emails/:kind', element: <EmailTemplateEdit /> },
           { path: '/auditoria', element: <Audit /> },
           { path: '/armazenamento', element: <Backups /> },
+          { path: '/monitor', element: <Monitor /> },
           { path: '/configuracoes', element: <Settings /> },
           { path: '*', element: <NotFound /> },
         ],

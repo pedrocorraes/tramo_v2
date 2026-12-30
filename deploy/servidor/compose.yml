@@ -76,6 +76,10 @@ services:
     image: tramo-api:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
     mem_limit: ${MEM_API:-1536m}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
@@ -218,6 +222,10 @@ services:
     image: tramo-web:${VERSAO:?defina VERSAO no .env}
     restart: unless-stopped
     mem_limit: ${MEM_WEB:-512m}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - default
       - audit

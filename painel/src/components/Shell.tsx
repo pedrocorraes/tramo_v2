@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Banknote, FileText, HardDrive, KeyRound, Layers, ListChecks, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Banknote, ChartColumn, FileText, Gauge, HardDrive, KeyRound, Layers, ListChecks, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, ShieldCheck, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
+import { getMonitorSummary } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Dialogo } from './Dialogo';
+import { DuasEtapas } from './DuasEtapas';
 import { Logo, Simbolo } from './Logo';
 import { TrocaDeSenha } from './TrocaDeSenha';
 import { Versao } from './Versao';
@@ -19,6 +21,13 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
   { grupo: 'Começar', itens: [{ nome: 'Assistente de configuração', icone: ListChecks, para: '/assistente' }] },
   { grupo: 'Catálogo', itens: [{ nome: 'Planos e pacotes', icone: Layers, para: '/planos' }] },
   {
+    grupo: 'Clientes',
+    itens: [
+      { nome: 'Uso do sistema', icone: ChartColumn, para: '/uso' },
+      { nome: 'Consumo por escritório', icone: Gauge, para: '/consumo' },
+    ],
+  },
+  {
     grupo: 'Cobrança',
     itens: [
       { nome: 'Assinaturas', icone: Receipt, para: '/assinaturas' },
@@ -31,6 +40,7 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
   {
     grupo: 'Sistema',
     itens: [
+      { nome: 'Monitor e alertas', icone: Activity, para: '/monitor' },
       { nome: 'Usuários', icone: Users, para: '/usuarios' },
       { nome: 'Integrações', icone: Plug, para: '/integracoes' },
       { nome: 'E-mails', icone: Mail, para: '/emails' },
@@ -42,9 +52,9 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
 ];
 
 /** Um item do menu. No trilho fechado só o ícone aparece; o nome continua lá para o leitor de tela. */
-function Linha({ i, trilho, soIcone, aoEscolher }: { i: Item; trilho?: boolean; soIcone?: boolean; aoEscolher?: () => void }) {
+function Linha({ i, trilho, soIcone, aoEscolher, alertas = 0 }: { i: Item; trilho?: boolean; soIcone?: boolean; aoEscolher?: () => void; alertas?: number }) {
   const Icone = i.icone;
-  const altura = trilho ? 'h-[38px] text-[14px]' : 'py-2.5';
+  const altura = trilho ? 'h-[30px] text-[14px]' : 'py-2.5';
   const nome = <span className={soIcone ? 'sr-only' : 'font-medium'}>{i.nome}</span>;
   if (!i.para) {
     return (
@@ -71,8 +81,17 @@ function Linha({ i, trilho, soIcone, aoEscolher }: { i: Item; trilho?: boolean; 
     >
       {({ isActive }) => (
         <>
-          <Icone aria-hidden className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-tramo-400' : 'text-paper-500 group-hover:text-paper-300'}`} />
+          <span className="relative shrink-0">
+            <Icone aria-hidden className={`h-[18px] w-[18px] ${isActive ? 'text-tramo-400' : 'text-paper-500 group-hover:text-paper-300'}`} />
+            {soIcone && alertas > 0 && <span aria-hidden className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-warn" />}
+          </span>
           {nome}
+          {alertas > 0 && (
+            <span className={soIcone ? 'sr-only' : 'num ml-auto rounded-full bg-warn/15 px-1.5 text-xs text-warn'}>
+              {alertas}
+              <span className="sr-only"> {alertas === 1 ? 'alerta aberto' : 'alertas abertos'}</span>
+            </span>
+          )}
         </>
       )}
     </NavLink>
@@ -80,7 +99,7 @@ function Linha({ i, trilho, soIcone, aoEscolher }: { i: Item; trilho?: boolean; 
 }
 
 /** O menu do celular: a lista inteira, com o nome de cada grupo. */
-function Menu_({ aoEscolher }: { aoEscolher?: () => void }) {
+function Menu_({ aoEscolher, alertas }: { aoEscolher?: () => void; alertas: number }) {
   return (
     <nav aria-label="Seções do painel" className="space-y-7">
       {GRUPOS.map((g) => (
@@ -89,7 +108,7 @@ function Menu_({ aoEscolher }: { aoEscolher?: () => void }) {
           <ul className="mt-2.5 space-y-0.5">
             {g.itens.map((i) => (
               <li key={i.nome}>
-                <Linha i={i} aoEscolher={aoEscolher} />
+                <Linha i={i} aoEscolher={aoEscolher} alertas={i.para === '/monitor' ? alertas : 0} />
               </li>
             ))}
           </ul>
@@ -104,6 +123,8 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
   const { usuario, sair } = useAuth();
   const [trocar, setTrocar] = useState(false);
   const [trocou, setTrocou] = useState(false);
+  const [duasEtapas, setDuasEtapas] = useState(false);
+  const [escolher, setEscolher] = useState(false);
   if (!usuario) return null;
   const iniciais = usuario.nome
     .split(/\s+/)
@@ -126,7 +147,8 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
         </div>
         {trilho === 'aberto' && (
           <>
-            <button type="button" onClick={trocarSenha} title="Trocar senha" aria-label="Trocar senha" className={icone}>
+            {/* um botão só: com dois, o nome da pessoa não cabe no menu */}
+            <button type="button" onClick={() => setEscolher(true)} title="Senha e duas etapas" aria-label="Senha e duas etapas" className={icone}>
               <KeyRound aria-hidden className="h-4 w-4" />
             </button>
             <button type="button" onClick={() => void sair()} title="Sair" aria-label="Sair" className={icone}>
@@ -141,6 +163,10 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
             <KeyRound aria-hidden className="h-4 w-4" />
             Trocar senha
           </button>
+          <button type="button" onClick={() => setDuasEtapas(true)} className="botao-discreto w-full">
+            <ShieldCheck aria-hidden className="h-4 w-4" />
+            Confirmação em duas etapas
+          </button>
           <button type="button" onClick={() => void sair()} className="botao-discreto w-full">
             <LogOut aria-hidden className="h-4 w-4" />
             Sair
@@ -151,6 +177,32 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
       <div hidden={fechado} className="mt-3 whitespace-nowrap px-1">
         <Versao />
       </div>
+      <Dialogo aberto={escolher} aoFechar={() => setEscolher(false)} titulo="A sua entrada no painel">
+        <div className="grid gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setEscolher(false);
+              trocarSenha();
+            }}
+            className="botao-discreto"
+          >
+            <KeyRound aria-hidden className="h-4 w-4" />
+            Trocar senha
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEscolher(false);
+              setDuasEtapas(true);
+            }}
+            className="botao-discreto"
+          >
+            <ShieldCheck aria-hidden className="h-4 w-4" />
+            Confirmação em duas etapas
+          </button>
+        </div>
+      </Dialogo>
       <Dialogo aberto={trocar} aoFechar={() => setTrocar(false)} titulo="Trocar a sua senha">
         {trocou ? (
           <div className="space-y-4">
@@ -165,6 +217,9 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
           <TrocaDeSenha login={usuario.username} aoTrocar={() => setTrocou(true)} />
         )}
       </Dialogo>
+      <Dialogo aberto={duasEtapas} aoFechar={() => setDuasEtapas(false)} titulo="Confirmação em duas etapas">
+        <DuasEtapas aoConcluir={() => setDuasEtapas(false)} />
+      </Dialogo>
     </div>
   );
 }
@@ -173,7 +228,7 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
  * A barra lateral do computador: um trilho estreito de ícones que abre, por cima da tela, quando o mouse ou o teclado
  * chegam nele. Cabe inteira na altura de um notebook, sem barra de rolagem própria.
  */
-function Trilho() {
+function Trilho({ alertas }: { alertas: number }) {
   const [aberto, setAberto] = useState(false);
   return (
     <div className="hidden lg:block">
@@ -187,10 +242,10 @@ function Trilho() {
         <div className="flex h-14 shrink-0 items-center overflow-hidden px-[18px]">{aberto ? <Logo className="h-7 w-auto" /> : <Simbolo className="h-8 w-8" />}</div>
         <nav aria-label="Seções do painel" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3">
           {GRUPOS.map((g, n) => (
-            <ul key={g.grupo} aria-label={g.grupo} className={n ? 'mt-2 border-t border-ink-700 pt-2' : ''}>
+            <ul key={g.grupo} aria-label={g.grupo} className={n ? 'mt-1.5 border-t border-ink-700 pt-1.5' : ''}>
               {g.itens.map((i) => (
                 <li key={i.nome}>
-                  <Linha i={i} trilho soIcone={!aberto} />
+                  <Linha i={i} trilho soIcone={!aberto} alertas={i.para === '/monitor' ? alertas : 0} />
                 </li>
               ))}
             </ul>
@@ -202,9 +257,26 @@ function Trilho() {
   );
 }
 
+/**
+ * Quantos alertas do monitor estão abertos. Pergunta só ao trocar de tela, e não de tempos em tempos: um pedido automático
+ * contaria como uso e o painel esquecido aberto nunca sairia sozinho.
+ */
+function useAlertas(tela: string): number {
+  const [quantos, setQuantos] = useState(0);
+  useEffect(() => {
+    const ctl = new AbortController();
+    getMonitorSummary(ctl.signal)
+      .then((r) => setQuantos(r.open))
+      .catch(() => undefined);
+    return () => ctl.abort();
+  }, [tela]);
+  return quantos;
+}
+
 export function Shell() {
   const [aberto, setAberto] = useState(false);
   const { pathname } = useLocation();
+  const alertas = useAlertas(pathname);
 
   // no celular o menu fecha ao trocar de tela e com a tecla Esc
   useEffect(() => setAberto(false), [pathname]);
@@ -218,7 +290,7 @@ export function Shell() {
   return (
     <div className="min-h-[calc(100dvh-var(--faixa))] lg:grid lg:grid-cols-[68px_1fr]">
       {/* barra lateral (computador) */}
-      <Trilho />
+      <Trilho alertas={alertas} />
 
       {/* barra do alto (celular) */}
       <header className="sticky top-[var(--faixa)] z-20 border-b border-ink-700 bg-ink-900/95 backdrop-blur lg:hidden">
@@ -239,7 +311,7 @@ export function Shell() {
         {aberto && (
           <div id="menu-celular" className="max-h-[calc(100dvh-60px-var(--faixa))] overflow-y-auto border-t border-ink-700 bg-ink-900">
             <div className="px-4 py-5 pl-8">
-              <Menu_ aoEscolher={() => setAberto(false)} />
+              <Menu_ alertas={alertas} aoEscolher={() => setAberto(false)} />
             </div>
             <Pessoa />
           </div>

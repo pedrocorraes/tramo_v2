@@ -3,6 +3,7 @@ import type { Catalog, CatalogPlan, CouponPreview, Cycle, Installments, PaymentM
 import { BaseKey, FeatureKey } from '../../config/plans.ts';
 import { CYCLE_LABELS, METHOD_LABELS, annualSaving, money } from '../../utils/subscriptionFormat.ts';
 import PlanCards from './PlanCards.tsx';
+import TrustSeals from './TrustSeals.tsx';
 
 // Contratar: ciclo, plano, forma de pagar, parcelas, cupom e aceite. Todos os valores vem da API; aqui nada e calculado
 // alem de mostrar o que ela devolveu.
@@ -184,6 +185,9 @@ const ContractForm: React.FC<Props> = ({ catalog, busy, textOf, onCheckCoupon, o
           {!!couponText.trim() && !coupon && <p className="text-xs text-gray-500">Aplique o cupom ou apague o campo para continuar.</p>}
         </div>
       )}
+
+      {/* sem pagamento agora (cupom de 100%) nao ha o que devolver */}
+      <TrustSeals refundDays={free ? 0 : catalog.refund_days ?? 0} noPenalty={cycle === 'monthly'} />
     </section>
   );
 };

@@ -1,4 +1,4 @@
-import { useState, Suspense, lazy } from "react";
+import { useEffect, useState, Suspense, lazy } from "react";
 import SystemDialogHost from './components/ui/SystemDialogHost.tsx';
 import ToastHost from './components/ui/ToastHost.tsx';
 import {
@@ -22,6 +22,7 @@ import RouteGuard from "./components/auth/RouteGuard.tsx";
 import ProjectTeamRoute from "./components/auth/ProjectTeamRoute.tsx";
 import BriefingEditRoute from "./components/auth/BriefingEditRoute.tsx";
 import Layout from "./components/layout/Layout";
+import { reportScreen } from "./services/usageService.ts";
 import LoadingSpinner from "./components/ui/LoadingSpinner";
 import BrandSplash from "./components/ui/BrandSplash.tsx";
 import ConnectionLostScreen from "./components/ui/ConnectionLostScreen.tsx";
@@ -243,6 +244,15 @@ function AppContent() {
   } | null>(null);
 
   const onPublicPath = PUBLIC_PATHS.some((path) => location.pathname.startsWith(path));
+
+  // Que tela foi aberta (docs/METRICAS.md do tramo_v2): só o nome dela, sem id. Só depois de um instante nela, para um
+  // redirecionamento não contar; telas sem login, a da assinatura e a "/" (que só redireciona) ficam de fora
+  useEffect(() => {
+    const path = location.pathname;
+    if (!user?.id || onPublicPath || path === "/" || path.startsWith("/assinatura")) return;
+    const wait = window.setTimeout(() => reportScreen(path), 800);
+    return () => window.clearTimeout(wait);
+  }, [user?.id, onPublicPath, location.pathname]);
 
   // A tela da assinatura nao depende da sessao do Tramo: quem identifica o escritorio e o link de uso unico (ou a sessao
   // de gestao guardada na aba, na volta do pagamento). Por isso vem antes das regras de login.

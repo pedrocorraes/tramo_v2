@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { KeyRound, Pencil, Plus, Power, PowerOff } from 'lucide-react';
-import { ApiError, createUser, listUsers, resetUserPassword, updateUser, type UsuarioComSenha, type UsuarioDoPainel } from '../lib/api';
+import { useEffect, useState } from 'react';
+import { KeyRound, Pencil, Plus, Power, PowerOff, ShieldCheck, Smartphone } from 'lucide-react';
+import { ApiError, createUser, getTwoFactorPolicy, listUsers, resetUserPassword, resetUserTwoFactor, setTwoFactorPolicy, updateUser, type UsuarioComSenha, type UsuarioDoPainel } from '../lib/api';
 import { dataHora } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
@@ -8,13 +8,14 @@ import { BotaoCopiar } from '../components/BotaoCopiar';
 import { Chip } from '../components/Chip';
 import { Dialogo } from '../components/Dialogo';
 import { ErroTela, Esqueleto } from '../components/Estados';
+import { Interruptor } from '../components/Interruptor';
 
 const mensagem = (e: unknown, padrao: string) => {
   const base = e instanceof Error ? e.message : padrao;
   return e instanceof ApiError && e.requestId ? `${base} (código ${e.requestId})` : base;
 };
 
-type Acao = { tipo: 'novo' } | { tipo: 'senha' | 'desativar' | 'reativar' | 'nome'; u: UsuarioDoPainel };
+type Acao = { tipo: 'novo' } | { tipo: 'senha' | 'celular' | 'desativar' | 'reativar' | 'nome'; u: UsuarioDoPainel };
 
 export default function Users() {
   useTitulo('Usuários');
@@ -42,7 +43,9 @@ export default function Users() {
         </button>
       </header>
 
-      <div className="mt-5">
+      <ExigirDeTodos versao={usuarios} />
+
+      <div className="mt-4">
         {lista.loading && !usuarios ? (
           <Esqueleto className="h-40 w-full" />
         ) : lista.error ? (
@@ -57,6 +60,11 @@ export default function Users() {
                       <span className="truncate">{u.display_name || u.username}</span>
                       {u.is_me && <Chip tom="marca">Você</Chip>}
                       {!u.active ? <Chip>Desativado</Chip> : u.must_change_password ? <Chip tom="aviso">Senha temporária</Chip> : null}
+                      {u.two_factor && (
+                        <span title="Usa a confirmação em duas etapas" className="inline-flex items-center gap-1 text-[13px] font-normal text-ok">
+                          <ShieldCheck aria-hidden className="h-4 w-4" /> Duas etapas
+                        </span>
+                      )}
                     </p>
                     <p className="num truncate text-[13px] text-paper-500">{u.username}</p>
                   </div>
@@ -74,6 +82,11 @@ export default function Users() {
                     {!u.is_me && u.active && (
                       <button type="button" onClick={() => setAcao({ tipo: 'senha', u })} className="botao-discreto px-3">
                         <KeyRound aria-hidden className="h-4 w-4" /> Senha temporária
+                      </button>
+                    )}
+                    {!u.is_me && u.active && u.two_factor && (
+                      <button type="button" onClick={() => setAcao({ tipo: 'celular', u })} className="botao-discreto px-3">
+                        <Smartphone aria-hidden className="h-4 w-4" /> Perdeu o celular
                       </button>
                     )}
                     {!u.is_me &&
@@ -99,6 +112,9 @@ export default function Users() {
       </Dialogo>
       <Dialogo aberto={acao?.tipo === 'senha'} aoFechar={fechar} titulo="Gerar senha temporária">
         {acao?.tipo === 'senha' && <NovaSenha u={acao.u} aoFechar={fechar} aoGerar={feito} />}
+      </Dialogo>
+      <Dialogo aberto={acao?.tipo === 'celular'} aoFechar={fechar} titulo="Desligar as duas etapas">
+        {acao?.tipo === 'celular' && <PerdeuCelular u={acao.u} aoFechar={fechar} aoMudar={feito} />}
       </Dialogo>
       <Dialogo aberto={acao?.tipo === 'desativar' || acao?.tipo === 'reativar'} aoFechar={fechar} titulo={acao?.tipo === 'reativar' ? 'Reativar usuário' : 'Desativar usuário'}>
         {acao && (acao.tipo === 'desativar' || acao.tipo === 'reativar') && <Ativar u={acao.u} ativar={acao.tipo === 'reativar'} aoFechar={fechar} aoMudar={feito} />}
@@ -247,6 +263,92 @@ function NovaSenha({ u, aoFechar, aoGerar }: { u: UsuarioDoPainel; aoFechar: () 
         </button>
         <button type="button" onClick={() => void gerar()} disabled={enviando} className="botao-primario">
           {enviando ? 'Gerando…' : 'Gerar senha temporária'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Exigir a confirmação em duas etapas de todos. Só quem já usa consegue ligar (o servidor confere). */
+function ExigirDeTodos({ versao }: { versao: unknown }) {
+  const regra = useAsync((s) => getTwoFactorPolicy(s), 'regra-duas-etapas');
+  const { recarregar } = regra;
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  // a contagem de quem falta muda quando a lista muda
+  useEffect(() => {
+    if (versao) recarregar();
+  }, [versao, recarregar]);
+  const r = regra.data;
+  if (!r) return regra.error ? <p className="mt-4 text-sm text-warn">Não foi possível consultar a regra das duas etapas.</p> : <Esqueleto className="mt-5 h-16 w-full" />;
+  async function mudar(exigir: boolean) {
+    setEnviando(true);
+    setErro(null);
+    try {
+      await setTwoFactorPolicy(exigir);
+      recarregar();
+    } catch (e) {
+      setErro(mensagem(e, 'Não consegui gravar.'));
+    } finally {
+      setEnviando(false);
+    }
+  }
+  const faltam =
+    r.users_without === 0
+      ? 'Todos já usam.'
+      : `${r.users_without === 1 ? '1 pessoa ainda não usa' : `${r.users_without} pessoas ainda não usam`}${r.required ? r.users_without === 1 ? ' e vai ligar no próximo acesso' : ' e vão ligar no próximo acesso' : ''}.`;
+  return (
+    <div className="cartao mt-5 px-5 py-3">
+      <Interruptor
+        marcado={r.required}
+        desligado={enviando}
+        aoMudar={(v) => void mudar(v)}
+        apoio={`Além da senha, um código que aparece no celular. ${faltam}`}
+      >
+        Exigir a confirmação em duas etapas de todos
+      </Interruptor>
+      {erro && (
+        <p role="alert" className="mt-2 text-sm text-bad">
+          {erro}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PerdeuCelular({ u, aoFechar, aoMudar }: { u: UsuarioDoPainel; aoFechar: () => void; aoMudar: () => void }) {
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  async function confirmar() {
+    setEnviando(true);
+    setErro(null);
+    try {
+      await resetUserTwoFactor(u.id);
+      aoMudar();
+      aoFechar();
+    } catch (e) {
+      setErro(mensagem(e, 'Não consegui gravar.'));
+      setEnviando(false);
+    }
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-paper-100">
+        Para quando <strong className="font-medium">{u.display_name || u.username}</strong> perdeu ou trocou o celular e não tem um código de reserva. A pessoa
+        sai de onde estiver logada, entra só com a senha e liga a confirmação de novo no aparelho novo.
+      </p>
+      <p className="text-sm text-warn">Confirme antes, por telefone ou pessoalmente, que o pedido é mesmo dela.</p>
+      {erro && (
+        <p role="alert" className="text-sm text-bad">
+          {erro}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={aoFechar} disabled={enviando} className="botao-discreto">
+          Cancelar
+        </button>
+        <button type="button" onClick={() => void confirmar()} disabled={enviando} className="botao-primario">
+          {enviando ? 'Desligando…' : 'Desligar as duas etapas'}
         </button>
       </div>
     </div>

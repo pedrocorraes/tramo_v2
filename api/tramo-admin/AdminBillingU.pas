@@ -632,6 +632,16 @@ begin
   Result := ASnap.LimitNum('max_users');
 end;
 
+{ Os dias para desistir da primeira compra com o dinheiro de volta. So para quem ainda nao teve assinatura: e a mesma
+  condicao do cancelamento (AdminPaymentU). 0 = sem esse direito. }
+function RefundDaysOffered(const ACustomerId: Int64): Int64;
+begin
+  Result := 0;
+  if QueryScalar('SELECT CAST(count(*) AS text) FROM subscriptions WHERE customer_id = CAST(:c AS bigint) AND started_at IS NOT NULL',
+    [PNum('c', ACustomerId)]) = '0' then
+    Result := SettingInt('first_purchase_refund_days');
+end;
+
 function ManagementCatalogJson(const ASession: TMgmtSession): string;
 var
   LRows: TFwkRowSet;
@@ -665,6 +675,8 @@ begin
     LRoot.AddPair('payment_methods', LMethods);
     for LMethod in EnabledPaymentMethods do
       LMethods.Add(LMethod);
+    { a garantia mostrada ao lado do pagamento }
+    LRoot.AddPair('refund_days', TJSONNumber.Create(RefundDaysOffered(ASession.CustomerId)));
     LRoot.AddPair('team', TJSONObject.Create.AddPair('active_users', TJSONNumber.Create(ASession.ActiveUsers))
       .AddPair('storage_gb_used', TJSONNumber.Create(ASession.StorageGbUsed)));
     LRows := GDb.Query('SELECT p.code, p.name, v.id AS vid, v.number FROM plans p JOIN plan_versions v ON v.plan_id = p.id ' +

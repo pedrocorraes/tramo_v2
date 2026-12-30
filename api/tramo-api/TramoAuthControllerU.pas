@@ -109,6 +109,15 @@ var
   LEmail, LPassword, LName: string;
   LPair: TFwkTokenPair;
   LReg: TTramoRegistration;
+
+  // caixinha do cadastro: so um verdadeiro ou falso de verdade conta como resposta
+  function Answer(const AField: string): string;
+  begin
+    Result := '';
+    if LBody.GetValue(AField) is TJSONBool then
+      Result := LowerCase(BoolToStr(TJSONBool(LBody.GetValue(AField)).AsBoolean, True));
+  end;
+
 begin
   LBody := nil;
   try
@@ -116,7 +125,7 @@ begin
     LEmail := LowerCase(Trim(JsonStr(LBody, 'email')));
     LPassword := JsonStr(LBody, 'password');
     LName := JsonStr(LBody, 'name', JsonStr(LBody, 'full_name'));
-    LReg := RegisterAccount(LEmail, LPassword, LName);
+    LReg := RegisterAccount(LEmail, LPassword, LName, Answer('contact_consent'), Answer('news_consent'));
 
     LData := TJSONObject.Create;
     LUser := TJSONObject.Create;

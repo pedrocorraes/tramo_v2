@@ -55,7 +55,8 @@ uses
   TramoFilesControllerU,
   TramoGuestControllerU,
   TramoConstructionControllerU,
-  TramoBillingControllerU;
+  TramoBillingControllerU,
+  TramoUsageControllerU;
 
 procedure TWebModule1.WebModuleCreate(Sender: TObject);
 begin
@@ -147,6 +148,7 @@ begin
   FMVC.AddController(TConstructionController);
   FMVC.AddController(TConstructionImagesController);
   FMVC.AddController(TBillingController);
+  FMVC.AddController(TUsageController);
 end;
 
 procedure TWebModule1.WebModuleDestroy(Sender: TObject);
