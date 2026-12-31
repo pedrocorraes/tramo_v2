@@ -403,7 +403,7 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   // o aviso e a politica "padrao" vem das configuracoes
   r = await call('GET', '/settings');
   const settings0 = ok(r) ? r.json.data : [];
-  check('17 parametros de cobranca', settings0.length === 17 && ['notice_days_default', 'reminder_days', 'keep_existing_default', 'late_fee_bps', 'late_interest_monthly_bps', 'annual_cancel_fee_bps', 'first_purchase_refund_days', 'renewal_charge_days_before', 'prorata_min_cents', 'checkout_expire_days', 'rescission_days_late', 'export_days', 'tax_cancel_window_days', 'pay_card', 'pay_pix', 'pay_boleto', 'reconcile_hours'].every((k) => byKey(settings0, k)), settings0.map((s) => s.key));
+  check('18 parametros de cobranca', settings0.length === 18 && ['tax_auto_issue', 'notice_days_default', 'reminder_days', 'keep_existing_default', 'late_fee_bps', 'late_interest_monthly_bps', 'annual_cancel_fee_bps', 'first_purchase_refund_days', 'renewal_charge_days_before', 'prorata_min_cents', 'checkout_expire_days', 'rescission_days_late', 'export_days', 'tax_cancel_window_days', 'pay_card', 'pay_pix', 'pay_boleto', 'reconcile_hours'].every((k) => byKey(settings0, k)), settings0.map((s) => s.key));
   const restoreBody = (keys) => Object.fromEntries(keys.map((k) => { const s = byKey(settings0, k); return [k, s.is_default ? null : s.value]; }));
   r = await call('PATCH', '/settings', { notice_days_default: 20 });
   check('mudar o aviso padrao para 20', ok(r) && byKey(r.json.data, 'notice_days_default').value === 20 && byKey(r.json.data, 'notice_days_default').is_default === false, r.json);

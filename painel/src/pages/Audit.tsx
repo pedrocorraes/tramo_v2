@@ -31,6 +31,8 @@ const ACAO: Record<string, string> = {
   'resource.transfer': 'Recebeu textos das funções',
   'tax.retry': 'Pôs a nota fiscal de novo na fila',
   'tax.send': 'Enviou a nota fiscal à prefeitura',
+  'tax.issue': 'Mandou emitir a nota fiscal',
+  'tax.external': 'Registrou nota emitida no Bling',
   'catalog.sync': 'Reenviou o catálogo ao Tramo',
   'installments.create': 'Nova regra de parcelamento',
   'settings.update': 'Mudou regras de cobrança',

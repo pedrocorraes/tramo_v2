@@ -359,8 +359,9 @@ export default function SubscriptionDetail() {
               <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                 <span className="text-paper-100">
                   {n.number ? `Nota ${n.number}` : 'Nota sem número'} · <span className="num">{reais(n.amount_cents)}</span>
+                  {n.simulated && <span className="text-paper-500"> · simulada, não existe no Bling</span>}
                 </span>
-                <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{n.status === 'issued' && !n.sent_to_city ? 'Falta enviar à prefeitura' : (SITUACAO_NOTA[n.status] ?? n.status)}</Chip>
+                <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{n.awaiting_command ? 'Aguardando emissão' : n.status === 'issued' && !n.sent_to_city ? 'Falta enviar à prefeitura' : (SITUACAO_NOTA[n.status] ?? n.status)}</Chip>
               </li>
             ))}
           </ul>

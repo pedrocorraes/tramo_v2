@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import PaymentLink from './PaymentLink.tsx';
 import type { CancelPreview, OpenInvoice, Subscription } from '../../services/subscriptionApi.ts';
 import { CYCLE_LABELS, METHOD_LABELS, SUBSCRIPTION_STATUS, day, money } from '../../utils/subscriptionFormat.ts';
 
@@ -9,6 +10,9 @@ interface Props {
   preview: CancelPreview | null;
   busy: boolean;
   onPay: (invoice: OpenInvoice) => void;
+  /** o endereco de pagamento da cobranca em aberto; null quando ainda precisa ser gerado */
+  payUrl: string | null;
+  onGenerateLink: (invoice: OpenInvoice) => void;
   onAskCancel: () => void;
   onDismissCancel: () => void;
   onConfirmCancel: (why: { reason: string; note: string }) => void;
@@ -41,7 +45,7 @@ const Item: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
   </div>
 );
 
-const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, onPay, onAskCancel, onDismissCancel, onConfirmCancel }) => {
+const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, onPay, payUrl, onGenerateLink, onAskCancel, onDismissCancel, onConfirmCancel }) => {
   const status = SUBSCRIPTION_STATUS[s.status] ?? { text: s.status, className: 'bg-gray-100 text-gray-600' };
   const open = s.open_invoice;
   const [reason, setReason] = useState('');
@@ -80,6 +84,7 @@ const SubscriptionSummary: React.FC<Props> = ({ subscription: s, preview, busy, 
           <button type="button" disabled={busy} onClick={() => onPay(open)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
             {open.kind === 'first' ? 'Pagar' : 'Escolher como pagar'}
           </button>
+          <PaymentLink key={open.id} url={payUrl} test={!!open.test_payment} busy={busy} emailed={open.kind === 'first'} onGenerate={() => onGenerateLink(open)} />
         </div>
       )}
 

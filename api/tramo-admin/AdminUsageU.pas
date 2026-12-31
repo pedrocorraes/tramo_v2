@@ -165,6 +165,9 @@ begin
         'transactions = excluded.transactions, files = excluded.files, storage_bytes = excluded.storage_bytes, ' +
         'storage_limit_bytes = excluded.storage_limit_bytes, storage = excluded.storage, synced_at = excluded.synced_at',
         [PTxt('j', AData)], ATx);
+      { quem mudou o nome do escritorio no app aparece com o nome novo tambem na cobranca }
+      GDb.Execute('UPDATE customers c SET name = left(u.name, 160), updated_at = now() FROM office_usage u ' +
+        'WHERE u.office_id = c.office_id AND u.name <> '''' AND c.name <> left(u.name, 160)', nil, ATx);
       GDb.Execute('INSERT INTO office_usage_days (office_id, day, requests, errors, visits, actions) ' +
         'SELECT CAST(o ->> ''office_id'' AS uuid), CAST(d ->> ''day'' AS date), CAST(d ->> ''requests'' AS integer), ' +
         'CAST(d ->> ''errors'' AS integer), CAST(d ->> ''visits'' AS integer), CAST(d ->> ''actions'' AS integer) ' +

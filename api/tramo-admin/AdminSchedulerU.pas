@@ -34,6 +34,7 @@ uses
   Fwk.Database,
   AdminBillingU,
   AdminCalcU,
+  AdminBlingU,
   AdminClockU,
   AdminCouponU,
   AdminDbU,
@@ -221,6 +222,62 @@ begin
   Result := LCount;
 end;
 
+{ O link da primeira cobranca por e-mail: so o mais novo de cada uma, ainda valido e sem pagamento. O limite de um dia evita
+  mandar link velho se o agendador ficou parado. A renovacao tem o e-mail dela. }
+function StepPaymentLinks(const ANow: TDateTime): Integer;
+var
+  LRows: TFwkRowSet;
+  LRow: TFwkRow;
+begin
+  Result := 0;
+  LRows := GDb.Query('SELECT k.id, i.customer_id, CAST(jsonb_build_object(''invoice_id'', i.public_id, ''amount_cents'', k.amount_cents, ' +
+    '''plan'', p.name, ''expires_on'', CAST(k.expires_at AT TIME ZONE ''America/Sao_Paulo'' AS date), ' +
+    '''checkout'', jsonb_build_object(''url'', k.checkout_url)) AS text) AS data ' +
+    'FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id JOIN subscriptions s ON s.id = i.subscription_id ' +
+    'JOIN plans p ON p.id = s.plan_id WHERE i.kind = ''first'' AND i.status = ''pending'' AND k.checkout_url <> '''' ' +
+    'AND k.expires_at > CAST(:n AS timestamptz) AND k.created_at > CAST(:n2 AS timestamptz) - interval ''1 day'' ' +
+    'AND NOT EXISTS (SELECT 1 FROM invoice_checkouts k2 WHERE k2.invoice_id = k.invoice_id AND k2.id > k.id) ' +
+    'AND NOT EXISTS (SELECT 1 FROM email_outbox e WHERE e.dedupe_key = ''paylink:'' || CAST(k.id AS text)) ORDER BY k.id LIMIT 200',
+    [PTxt('n', IsoUtcMs(ANow)), PTxt('n2', IsoUtcMs(ANow))]);
+  try
+    for LRow in LRows do
+    begin
+      QueueEmail(nil, 'payment_link', Int64(LRow['customer_id']), CustomerOwnerEmail(nil, Int64(LRow['customer_id'])),
+        VarText(LRow['data']), 'paylink:' + IntToStr(Int64(LRow['id'])), ANow);
+      Inc(Result);
+    end;
+  finally
+    LRows.Free;
+  end;
+end;
+
+{ A nota emitida por e-mail, uma vez. Vale para os quatro caminhos (agendador, envio pelo painel, conferencia no Bling e
+  registro a mao). Espera o numero, que a prefeitura pode demorar a dar; o endereco simulado nao vai ao cliente. }
+function StepTaxEmails(const ANow: TDateTime): Integer;
+var
+  LRows: TFwkRowSet;
+  LRow: TFwkRow;
+begin
+  Result := 0;
+  LRows := GDb.Query('SELECT t.id, t.customer_id, CAST(jsonb_build_object(''invoice_id'', t.reference, ''number'', t.number, ' +
+    '''amount_cents'', t.amount_cents, ''issued_on'', CAST(t.city_sent_at AT TIME ZONE ''America/Sao_Paulo'' AS date), ' +
+    '''pdf_url'', CASE WHEN t.pdf_url LIKE ''https://%'' AND t.external_id NOT LIKE ''SIM-%'' THEN t.pdf_url ELSE '''' END) AS text) AS data ' +
+    'FROM tax_invoices t WHERE t.status = ''issued'' AND t.sent_to_city AND t.number <> '''' ' +
+    'AND t.city_sent_at > CAST(:n AS timestamptz) - interval ''7 days'' ' +
+    'AND NOT EXISTS (SELECT 1 FROM email_outbox e WHERE e.dedupe_key = ''nfse:'' || CAST(t.id AS text)) ORDER BY t.id LIMIT 200',
+    [PTxt('n', IsoUtcMs(ANow))]);
+  try
+    for LRow in LRows do
+    begin
+      QueueEmail(nil, 'tax_issued', Int64(LRow['customer_id']), CustomerOwnerEmail(nil, Int64(LRow['customer_id'])),
+        VarText(LRow['data']), 'nfse:' + IntToStr(Int64(LRow['id'])), ANow);
+      Inc(Result);
+    end;
+  finally
+    LRows.Free;
+  end;
+end;
+
 { ---- 7: atraso ---- }
 
 { Atraso de UMA fatura: vencida -> past_due; 30 dias -> suspensa com aviso formal; passado o prazo de exportar -> encerrada. }
@@ -388,7 +445,7 @@ begin
     'COALESCE(c.address ->> ''complement'', '''') AS compl, COALESCE(c.address ->> ''district'', '''') AS district, ' +
     'COALESCE(c.address ->> ''city'', '''') AS city, COALESCE(c.address ->> ''state'', '''') AS uf, ' +
     'COALESCE(c.address ->> ''zip'', '''') AS zip FROM tax_invoices t ' +
-    'JOIN customers c ON c.id = t.customer_id WHERE t.status = ''pending'' AND (t.next_attempt_at IS NULL OR ' +
+    'JOIN customers c ON c.id = t.customer_id WHERE t.status = ''pending'' AND NOT t.awaiting_command AND (t.next_attempt_at IS NULL OR ' +
     't.next_attempt_at <= CAST(:n AS timestamptz)) ORDER BY t.id LIMIT 100', [PTxt('n', IsoUtcMs(ANow))]);
   try
     for LRow in LRows do
@@ -554,6 +611,7 @@ var
 begin
   Step('emails', function: Integer begin Result := SendPendingEmails(ANow); end);
   Step('pending_expired', function: Integer begin Result := StepExpirePending(ANow); end);
+  Step('payment_links', function: Integer begin Result := StepPaymentLinks(ANow); end);
   Step('renewal_invoices', function: Integer begin Result := StepRenewalInvoices(ANow); end);
   Step('change_reminders', function: Integer begin Result := QueueChangeReminders(ANow); end);
   Step('due_reminders', function: Integer begin Result := StepDueReminders(ANow); end);
@@ -561,6 +619,8 @@ begin
   Step('cancellations_finished', function: Integer begin Result := StepFinishCancellations(ANow); end);
   Step('tax_invoices', function: Integer begin Result := StepTaxInvoices(ANow); end);
   Step('tax_checked', function: Integer begin Result := StepCheckNotes(ANow); end);
+  Step('tax_emails', function: Integer begin Result := StepTaxEmails(ANow); end);
+  Step('bling_orders', function: Integer begin Result := BlingSendPaymentOrders(ANow); end);
   Step('reconciled', function: Integer begin Result := StepReconcile(ANow); end);
   Step('license_events_delivered', function: Integer
     begin

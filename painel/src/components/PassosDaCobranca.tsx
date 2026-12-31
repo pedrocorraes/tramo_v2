@@ -43,6 +43,8 @@ function passosDe(c: Cobranca): Passo[] {
     if (n.status === 'issued' || (n.status === 'review' && n.issued_at)) {
       Object.assign(nota, { estado: n.status === 'review' ? 'problema' : 'feito', texto: n.status === 'review' ? 'Pede conferência' : n.number ? `Nº ${n.number}` : dataHora(n.issued_at) });
       Object.assign(prefeitura, n.sent_to_city ? { estado: 'feito', texto: n.city_sent_at ? dataHora(n.city_sent_at) : 'Enviada' } : { estado: 'espera', texto: 'Falta enviar' });
+    } else if (n.status === 'pending' && n.awaiting_command) {
+      Object.assign(nota, { nome: 'Nota fiscal', estado: 'espera', texto: 'Aguardando emissão' });
     } else if (n.status === 'pending') {
       Object.assign(nota, { estado: 'espera', texto: n.last_error ? 'Falhou, vai tentar de novo' : 'Na fila' });
     } else if (n.status === 'canceled') {
@@ -50,6 +52,11 @@ function passosDe(c: Cobranca): Passo[] {
       Object.assign(prefeitura, { estado: 'nao', texto: 'Nota cancelada' });
     } else {
       Object.assign(nota, { estado: 'problema', texto: n.status === 'failed' ? 'Falhou' : 'Pede conferência' });
+    }
+    // no Bling simulado a nota não existe lá: não dizer que foi criada
+    if (n.simulated) {
+      nota.nome = 'Nota simulada';
+      nota.texto = `${nota.texto} · não vai ao Bling`;
     }
   }
   return [envio, pagamento, nota, prefeitura];
@@ -63,9 +70,17 @@ const VISUAL: Record<Estado, { icone: typeof Check; bola: string; texto: string;
   nao: { icone: Minus, bola: 'border-ink-600 text-paper-500', texto: 'text-paper-500', leitura: 'não se aplica' },
 };
 
+function textoDoPedido(o: NonNullable<Cobranca['order']>): string {
+  if (o.status === 'created') return o.number ? `nº ${o.number} criado` : 'criado';
+  if (o.status === 'failed') return `não foi criado. ${o.error}`;
+  if (o.status === 'unknown') return o.error;
+  return o.error ? `na fila, vai tentar de novo. ${o.error}` : 'na fila, sai em até um minuto';
+}
+
 /** Os quatro passos por extenso, na cobrança. */
 export function PassosDaCobranca({ c }: { c: Cobranca }) {
   return (
+    <>
     <ol aria-label="Passos da cobrança" className="mt-3 grid gap-x-4 gap-y-2 rounded-lg border border-ink-700 bg-ink-950/40 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
       {passosDe(c).map((p) => {
         const v = VISUAL[p.estado];
@@ -86,6 +101,12 @@ export function PassosDaCobranca({ c }: { c: Cobranca }) {
         );
       })}
     </ol>
+    {c.order && (
+      <p className={`mt-2 text-[13px] ${c.order.status === 'failed' || c.order.status === 'unknown' ? 'text-bad' : 'text-paper-300'}`}>
+        Pedido de teste no Bling: {textoDoPedido(c.order)}
+      </p>
+    )}
+    </>
   );
 }
 
@@ -93,7 +114,7 @@ export function PassosDaCobranca({ c }: { c: Cobranca }) {
 const RESUMO = [
   ['Aguardando o cliente escolher', 'Aguardando o cliente escolher'],
   ['Aguardando pagamento', 'Vencida, sem pagamento'],
-  ['Nota na fila do Bling', 'Nota pede atenção'],
+  ['Nota a emitir', 'Nota pede atenção'],
   ['Falta enviar a NFS-e', 'Nota pede atenção'],
 ];
 

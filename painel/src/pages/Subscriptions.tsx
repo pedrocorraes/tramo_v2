@@ -29,7 +29,7 @@ export default function Subscriptions() {
         <div>
           <p className="rotulo">Cobrança</p>
           <h1 className="mt-2 text-[26px] leading-tight">Assinaturas</h1>
-          <p className="mt-1 max-w-2xl text-paper-300">Quem contratou, em que plano, e se a cobrança está em dia. Abra uma assinatura para ver as cobranças e o link de pagamento.</p>
+          <p className="mt-1 max-w-2xl text-paper-300">Quem contratou, em que plano, e se a cobrança está em dia. Quem ainda está no teste grátis aparece em <Link to="/uso#teste" className="text-tramo-300 underline underline-offset-2">Uso do sistema</Link>.</p>
         </div>
         {estado.data?.simulation && (
           <div className="flex flex-wrap items-center gap-3">

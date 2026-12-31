@@ -136,6 +136,10 @@ begin
     AddDef('pay_boleto', skBool, 0, 0, 1, '',
       Pt('Boleto'),
       Pt('Oferecer boleto na contrata'#$00E7''#$00E3'o e nas renova'#$00E7''#$00F5'es.'));
+    AddDef('tax_auto_issue', skBool, 0, 0, 1, '',
+      Pt('Criar a nota fiscal sozinha'),
+      Pt('Ligado: cada pagamento confirmado vira nota no Bling em at'#$00E9' um minuto. Desligado: a nota fica aguardando em Notas fiscais ' +
+        'at'#$00E9' voc'#$00EA' mandar emitir, ou informar que emitiu direto no Bling.'));
     AddDef('reconcile_hours', skInt, 1, 1, 24, 'horas',
       Pt('Conferir pagamentos no Mercado Pago'),
       Pt('De quantas em quantas horas o sistema pergunta ao Mercado Pago pelas cobran'#$00E7'as em aberto, para achar um pagamento cujo ' +

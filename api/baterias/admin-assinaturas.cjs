@@ -16,6 +16,8 @@
  *   APP_MANAGEMENT__FRONT_URL=http://localhost:5173/gestao
  *   APP_MERCADOPAGO__API_URL=http://127.0.0.1:9391/mp   (o receptor responde o "de quem e este token" do Mercado Pago)
  *   APP_BLING__TOKEN_KEY=<qualquer texto>               (chave de cifra dos segredos das integracoes)
+ *   APP_BLING__API_URL=http://127.0.0.1:9391/bling      (o receptor faz o papel do Bling no pedido de venda); passe tambem
+ *   TOKEN_KEY=<o mesmo texto> a bateria. Sem TOKEN_KEY o bloco do pedido no Bling e pulado.
  *   (e o ambiente que NAO e hml nem prd; a cobranca e simulada so fora de producao)
  *
  * Outras variaveis: ADMIN_URL (http://127.0.0.1:9300), RECEIVER_PORT (9391), RECEIVER_HOST (127.0.0.1; use 0.0.0.0 se o servico
@@ -120,6 +122,26 @@ async function mpHook(paymentId, o = {}) {
 // ---- o "Tramo" que recebe a licenca -----------------------------------------------------------------------------------
 const recv = { mode: 'ok', attempts: [], events: [] };   // mode: ok | s500 | s422 | down
 let receiverServer = null;
+// Bling falso: so o que o pedido de venda usa. Qualquer outra rota fica registrada e derruba a conferencia.
+const bling = { calls: [], contacts: [], orders: [], mode: 'ok' };
+function blingFalso(req, res, text) {
+  const u = new URL(req.url.slice('/bling'.length), 'http://x');
+  const j = (st, o) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const body = text ? JSON.parse(text) : null;
+  bling.calls.push(req.method + ' ' + u.pathname);
+  if (u.pathname === '/produtos') return j(200, { data: [{ id: 5001, nome: 'Tramo Pro mensal', codigo: u.searchParams.get('codigos[]'), preco: 100, tipo: 'S', situacao: 'A' }] });
+  if (u.pathname === '/contatos' && req.method === 'GET') return j(200, { data: bling.contacts });
+  if (u.pathname === '/contatos') { bling.contacts.push({ id: 7001, ...body }); return j(201, { data: { id: 7001 } }); }
+  if (u.pathname === '/pedidos/vendas' && req.method === 'POST') {
+    if (bling.mode === 'refuse') return j(400, { error: { description: 'Informe as parcelas' } });
+    bling.orders.push(body);
+    return j(201, { data: { id: 880000 + bling.orders.length } });
+  }
+  const o = u.pathname.match(/^\/pedidos\/vendas\/(\d+)$/);
+  if (o) return j(200, { data: { numero: 900 + (+o[1] - 880000) } });
+  return j(404, {});
+}
+
 function startReceiver() {
   return new Promise((resolve) => {
     receiverServer = http.createServer((req, res) => {
@@ -135,6 +157,7 @@ function startReceiver() {
           if (tok.startsWith('TEST-') || tok.startsWith('APP_USR-real-')) { res.end(JSON.stringify({ id: 3752532188, nickname: 'CONTAREAL', email: 'financeiro@real.test', tags: ['normal'] })); return; }
           res.statusCode = 401; res.end('{"message":"invalid access token"}'); return;
         }
+        if (req.url.startsWith('/bling/')) { blingFalso(req, res, Buffer.concat(chunks).toString('utf8')); return; }
         if (recv.mode === 'down') { req.socket.destroy(); return; }
         const text = Buffer.concat(chunks).toString('utf8');
         const ts = req.headers['x-timestamp'] || '';
@@ -480,6 +503,7 @@ scenario('catalogo e contratacao', async () => {
   check('assinatura pendente nao gera licenca (o Tramo nada recebe)', eventsOf(off.office).length === 0 && qn(`SELECT count(*) FROM license_outbox WHERE office_id = '${off.office}'`) === 0);
   r = await off.m('GET', '/assinatura');
   check('GET /gestao/assinatura: pending, sem proxima cobranca, com a cobranca em aberto', ok(r) && r.json.data.status === 'pending' && r.json.data.next_charge_date === null && r.json.data.open_invoice.id === c1.invoice.id, r.json);
+  check('pagamento simulado: a cobranca em aberto nao se diz de teste', ok(r) && r.json.data.open_invoice.test_payment === false, r.json);
   r = await off.m('GET', '/catalogo');
   check('catalogo mostra o plano contratado como current_plan', ok(r) && r.json.data.current_plan === PLAN.pro, r.json);
 
@@ -622,8 +646,8 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
 
 scenario('modelos de e-mail: o que sai ao cliente vem do modelo, editavel e validado', async () => {
   let r = await call('GET', '/email-templates');
-  const kinds = ['payment_confirmed', 'payment_failed', 'cancel_confirmed', 'refund_done', 'plan_change_notice', 'plan_change_reminder', 'renewal_invoice', 'due_reminder', 'overdue_notice', 'rescission_notice', 'free_period'];
-  check('um modelo para cada um dos 11 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.filter((m) => !['backup_failed', 'monitor_alert'].includes(m.kind) && !m.kind.startsWith('contact_')).length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
+  const kinds = ['payment_confirmed', 'payment_failed', 'cancel_confirmed', 'refund_done', 'plan_change_notice', 'plan_change_reminder', 'renewal_invoice', 'due_reminder', 'overdue_notice', 'rescission_notice', 'free_period', 'payment_link', 'tax_issued'];
+  check('um modelo para cada um dos 13 tipos de e-mail que a cobranca envia', ok(r) && kinds.every((k) => r.json.data.some((m) => m.kind === k)) && r.json.data.filter((m) => !['backup_failed', 'monitor_alert'].includes(m.kind) && !m.kind.startsWith('contact_')).length === kinds.length, ok(r) && r.json.data.map((m) => m.kind));
   const emUso = qn(`SELECT count(DISTINCT kind) FROM email_outbox`);
   check('nenhum tipo na fila fica sem modelo', qn(`SELECT count(*) FROM email_outbox o WHERE NOT EXISTS (SELECT 1 FROM email_templates t WHERE t.kind = o.kind)`) === 0, emUso);
   r = await raw('GET', V1 + '/email-templates');
@@ -635,7 +659,7 @@ scenario('modelos de e-mail: o que sai ao cliente vem do modelo, editavel e vali
     const g = await call('GET', `/email-templates/${k}`);
     if (!ok(p) || p.json.data.warning !== '' || /\{\{|\}\}/.test(p.json.data.html) || /\{\{/.test(p.json.data.subject) || !ok(g) || g.json.data.is_default !== true) { todosOk = false; falhas.push(k); }
   }
-  check('os 11 modelos de fabrica montam na previa, sem aviso e sem marcador sobrando', todosOk, falhas);
+  check('os 13 modelos de fabrica montam na previa, sem aviso e sem marcador sobrando', todosOk, falhas);
 
   // edicao valida: grava, aparece como editado e quem editou
   r = await call('PUT', '/email-templates/payment_confirmed', { subject: 'Recebemos {{valor}} de {{escritorio}}', html: '<p>Oi {{responsavel}} de {{escritorio}}: {{valor}}{{#if valido_ate}} ate {{valido_ate}}{{/if}}. <a href="https://x.test/?a=1&b=2">ver</a></p>' });
@@ -1533,6 +1557,7 @@ scenario('nota fiscal: resposta perdida do Bling nao duplica; falhas seguidas vi
   const passos = async () => { const x = (await call('GET', '/subscriptions/' + sid)).json.data.invoices.find((i) => i.id === b.first); const y = (await call('GET', '/subscriptions?limit=200')).json.data.find((i) => String(i.id) === String(sid)); return { x, y }; };
   let ps = await passos();
   check('a assinatura mostra os passos: mandada ao Mercado Pago, paga, nota criada e nao enviada', ps.x.checkout_sent_at && ps.x.paid_at && ps.x.tax.status === 'issued' && ps.x.tax.sent_to_city === false && ps.y.last_invoice.tax.id === n.id, ps);
+  check('...e a nota do Bling simulado se diz simulada', ps.x.tax.simulated === true && ps.y.last_invoice.tax.simulated === true, ps.x.tax);
   r = await call('POST', `/tax-invoices/${n.id}/refresh`);
   check('conferir no Bling: marca a hora e nao muda a situacao', ok(r) && r.json.data.checked_at && r.json.data.stage === 'to_send', r.json);
   const dois = await Promise.all([0, 1].map(() => call('POST', `/tax-invoices/${n.id}/send`)));
@@ -1757,6 +1782,107 @@ scenario('travas do banco: o que nao pode mudar nem por fora da API', async () =
 });
 
 
+scenario('pedido de venda no Bling a cada pagamento, e a nota aguardando o comando', async () => {
+  const key = process.env.TOKEN_KEY;
+  if (!key) { console.log('  (pulado: faltam TOKEN_KEY e APP_BLING__API_URL)'); return; }
+  psql(`INSERT INTO plan_bling_skus (plan_id, cycle, sku) SELECT id, 'monthly', 'TR-BAT-${RUN}' FROM plans WHERE code = '${PLAN.pro}' ON CONFLICT (plan_id, cycle) DO UPDATE SET sku = 'TR-BAT-${RUN}'`);
+  await call('PATCH', '/settings', { tax_auto_issue: null });
+  await call('PUT', '/integrations/bling/values/homologacao', { values: { client_id: 'cid', client_secret: 'csec' } });
+  let r = await call('PUT', '/integrations/bling/environment', { environment: 'homologacao' });
+  check('Bling em homologacao', r.status === 200, r.json);
+  const conectar = () => psql(`DELETE FROM provider_tokens; INSERT INTO provider_tokens (provider, access_enc, refresh_enc, expires_at, refresh_expires_at) VALUES ('bling', pgp_sym_encrypt('token-bateria', '${key}'), pgp_sym_encrypt('r', '${key}'), now() + interval '5 hours', now() + interval '30 days')`);
+  conectar();
+  const pedido = (inv) => q1(`SELECT o.status || '|' || o.number FROM bling_payment_orders o JOIN invoices i ON i.id = o.invoice_id WHERE i.public_id = '${inv}'`);
+  const nota = (inv) => q1(`SELECT status || '|' || CAST(awaiting_command AS text) || '|' || number FROM tax_invoices WHERE reference = '${inv}'`);
+  const naTela = async (inv) => { const l = await call('GET', '/tax-invoices'); return l.json.data.items.find((n) => n.id === qn(`SELECT id FROM tax_invoices WHERE reference = '${inv}'`)); };
+
+  const a = await paidOffice();
+  check('o pagamento poe o pedido na fila', pedido(a.first) === 'pending|', pedido(a.first));
+  await tick();
+  check('o agendador cria o pedido no Bling, com o numero', pedido(a.first) === 'created|901', pedido(a.first));
+  const p = bling.orders[0] || {};
+  check('o pedido vai para o contato de teste, com o valor pago e o aviso de nao faturar', p.contato && p.contato.id === 7001 && bling.contacts[0].codigo === 'TRAMO-TESTE' && p.itens.length === 1 && p.itens[0].valor === 100 && /NAO FATURAR/.test(p.observacoes), p);
+  await tick();
+  check('rodar de novo nao repete o pedido', bling.orders.length === 1, bling.orders.length);
+  check('a nota fica aguardando o comando: o agendador nao a cria', nota(a.first) === 'pending|true|', nota(a.first));
+  let n = await naTela(a.first);
+  check('Notas fiscais: aguardando emissao', n.stage === 'waiting', n);
+  const s = (await call('GET', '/subscriptions?limit=200')).json.data.find((i) => i.last_invoice && i.last_invoice.tax && i.last_invoice.tax.id === n.id);
+  check('a assinatura mostra o pedido e a nota em espera', s && s.last_invoice.order.status === 'created' && s.last_invoice.order.number === '901' && s.last_invoice.tax.awaiting_command === true, s && s.last_invoice);
+  r = await call('POST', `/tax-invoices/${n.id}/retry`);
+  check('Emitir nota: entra na fila', r.status === 200 && r.json.data.stage === 'to_create', r.json);
+  await tick();
+  check('...e o agendador cria', nota(a.first).startsWith('issued|false|'), nota(a.first));
+
+  const b = await paidOffice();
+  n = await naTela(b.first);
+  r = await call('POST', `/tax-invoices/${n.id}/external`, { number: '' });
+  check('Ja emiti no Bling sem numero: 422', r.status === 422, r.json);
+  r = await call('POST', `/tax-invoices/${n.id}/external`, { number: '55' });
+  check('Ja emiti no Bling: fica como enviada, com o numero', r.status === 200 && r.json.data.stage === 'sent' && r.json.data.number === '55' && r.json.data.external_id === 'BLING-MANUAL', r.json);
+  r = await call('POST', `/tax-invoices/${n.id}/external`, { number: '56' });
+  check('...e nao registra duas vezes: 409', r.status === 409, r.json);
+  await tick();
+  check('o agendador nao cria outra nota para ela', nota(b.first) === 'issued|false|55', nota(b.first));
+  check('nota registrada a mao: o cliente recebe o e-mail', emailsOf(b.office, 'tax_issued').length === 1, emailsOf(b.office));
+
+  bling.mode = 'refuse';
+  const c = await paidOffice();
+  await tick();
+  check('o Bling recusa o pedido: fica como nao criado, com o motivo, e o pagamento vale', pedido(c.first) === 'failed|' && /parcelas/.test(q1(`SELECT error FROM bling_payment_orders WHERE status = 'failed'`)) && invRows(c.office)[0].status === 'paid', pedido(c.first));
+  bling.mode = 'ok';
+
+  psql('DELETE FROM provider_tokens');
+  const d = await paidOffice();
+  await tick();
+  check('sem conexao com o Bling o pedido espera na fila', pedido(d.first) === 'pending|' && /onect/.test(q1(`SELECT error FROM bling_payment_orders WHERE status = 'pending'`)), pedido(d.first));
+
+  await call('PUT', '/integrations/bling/values/homologacao', { values: { order_on_payment: 'nao' } });
+  const e = await paidOffice();
+  check('chave desligada: o pagamento nao gera pedido', pedido(e.first) === '', pedido(e.first));
+  check('nenhuma chamada de nota, contas ou estoque ao Bling', bling.calls.every((x) => /^(GET \/produtos|(GET|POST) \/contatos|POST \/pedidos\/vendas|GET \/pedidos\/vendas\/\d+)$/.test(x)), bling.calls);
+
+  await call('PUT', '/integrations/bling/environment', { environment: 'simulado' });
+  psql("DELETE FROM bling_payment_orders; DELETE FROM integration_values WHERE provider = 'bling'; DELETE FROM integration_env WHERE provider = 'bling'");
+  await call('PATCH', '/settings', { tax_auto_issue: true });
+});
+
+scenario('e-mails do link de pagamento e da nota emitida (migration 033)', async () => {
+  const corpo = (office, kind) => q1(`SELECT m.subject || '|' || replace(m.html, chr(10), ' ') FROM email_outbox m JOIN customers c ON c.id = m.customer_id WHERE c.office_id = '${office}' AND m.kind = '${kind}' ORDER BY m.id DESC LIMIT 1`);
+  const quantos = (office, kind) => emailsOf(office, kind).length;
+  const a = await newOffice({ users: 1 });
+  let c = await contract(a, { plan: PLAN.pro, cycle: 'monthly', method: 'pix' });
+  const inv = c.json.data.invoice.id, url = c.json.data.checkout.checkout.url;
+  await tick();
+  let html = corpo(a.office, 'payment_link');
+  check('gerou o link da primeira cobranca: o e-mail sai com o link, o valor e o plano', quantos(a.office, 'payment_link') === 1 && emailsOf(a.office, 'payment_link')[0].status === 'sent' && html.includes('href="' + url.replace(/&/g, '&amp;') + '"') && html.includes('R$ 100,00') && !html.includes('{{'), html.slice(-1600));
+  await tick();
+  check('o mesmo link nao gera outro e-mail', quantos(a.office, 'payment_link') === 1);
+  psql(`UPDATE invoice_checkouts SET expires_at = created_at - interval '1 second' WHERE invoice_id = (SELECT id FROM invoices WHERE public_id = '${inv}')`);
+  let r = await a.m('POST', `/cobrancas/${inv}/pagar`, {});
+  await tick();
+  check('link vencido e gerado de novo: um e-mail com o novo', r.status < 300 && quantos(a.office, 'payment_link') === 2, [r.json, emailsOf(a.office)]);
+
+  const b = await newOffice({ users: 1 });
+  c = await contract(b, { plan: PLAN.pro, cycle: 'monthly', method: 'card' });
+  await pay(c.json.data.invoice.id);
+  await tick();
+  check('quem pagou antes de o e-mail sair nao recebe o link, so a confirmacao', quantos(b.office, 'payment_link') === 0 && quantos(b.office, 'payment_confirmed') === 1, emailsOf(b.office));
+
+  const nota = qn(`SELECT id FROM tax_invoices WHERE reference = '${c.json.data.invoice.id}'`);
+  const poe = (campos) => psql(`UPDATE tax_invoices SET ${campos} WHERE id = ${nota}`);
+  poe("status = 'issued', sent_to_city = false, number = '77', external_id = 'SIM-X', pdf_url = 'https://sim.bling.invalid/x.pdf'");
+  await tick();
+  check('nota so criada, ainda sem ir a prefeitura: nenhum e-mail', quantos(b.office, 'tax_issued') === 0);
+  poe("sent_to_city = true, number = '', city_sent_at = (SELECT max(clock_at) FROM scheduler_runs)");
+  await tick();
+  check('enviada, mas ainda sem numero: espera', quantos(b.office, 'tax_issued') === 0);
+  poe("number = '77'");
+  await tick(); await tick();
+  html = corpo(b.office, 'tax_issued');
+  check('com o numero: um e-mail so, com numero e valor, e sem o endereco simulado', quantos(b.office, 'tax_issued') === 1 && html.startsWith('Nota fiscal nº 77 emitida|') && html.includes('R$ 100,00') && !html.includes('bling.invalid') && !html.includes('Ver a nota') && !html.includes('{{'), html.slice(-1600));
+});
+
 // @@FIM-DOS-BLOCOS
 
 // ====================================================================================================================
@@ -1786,6 +1912,9 @@ scenario('travas do banco: o que nao pode mudar nem por fora da API', async () =
     }
     r = await call('PATCH', '/settings', { reminder_days: [7] });
     check('parametro: lembrete 7 dias antes da mudanca de plano', ok(r), r.json);
+    // a maior parte desta bateria conta com a nota criada sozinha; o comando manual tem bloco proprio
+    r = await call('PATCH', '/settings', { tax_auto_issue: true });
+    check('parametro: criar a nota sozinha', ok(r), r.json);
     await createPlan(PLAN.pro, 'Pro (bateria)', 10000, 100000, 5);
     await createPlan(PLAN.plus, 'Plus (bateria)', 20000, 200000, 20);
     await createPlan(PLAN.mini, 'Mini (bateria)', 5000, 40000, 2);

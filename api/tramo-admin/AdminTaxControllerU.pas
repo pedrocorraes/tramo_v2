@@ -6,6 +6,7 @@ unit AdminTaxControllerU;
 interface
 
 uses
+  System.JSON,
   MVCFramework,
   MVCFramework.Commons,
   MVCFramework.Swagger.Commons,
@@ -34,6 +35,14 @@ type
     [MVCSwagResponses(200, 'A nota')]
     [MVCSwagResponses(409, 'Nada a tentar (TAX-STATE)', TAdminErrorResponse)]
     procedure Retry;
+
+    [MVCPath('/($id)/external')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Notas fiscais', 'Registra que a nota que aguardava foi emitida direto no Bling: body { number }.', 'externalTaxInvoice')]
+    [MVCSwagParam(plPath, 'id', 'A nota', ptInteger, True)]
+    [MVCSwagResponses(200, 'A nota')]
+    [MVCSwagResponses(409, 'N'#$00E3'o est'#$00E1' aguardando (TAX-STATE)', TAdminErrorResponse)]
+    procedure RegisterExternal;
 
     [MVCPath('/($id)/refresh')]
     [MVCHTTPMethod([httpPOST])]
@@ -68,7 +77,7 @@ uses
   AdminUtilU;
 
 const
-  STAGE_SQL = '(CASE WHEN t.status = ''pending'' THEN ''to_create'' WHEN t.status = ''issued'' AND NOT t.sent_to_city THEN ''to_send'' ' +
+  STAGE_SQL = '(CASE WHEN t.status = ''pending'' AND t.awaiting_command THEN ''waiting'' WHEN t.status = ''pending'' THEN ''to_create'' WHEN t.status = ''issued'' AND NOT t.sent_to_city THEN ''to_send'' ' +
     'WHEN t.status = ''issued'' THEN ''sent'' ELSE t.status END)';
 
 function NoteSql: string;
@@ -131,18 +140,22 @@ procedure TAdminTaxController.Retry;
 var
   LUser: TAdminUser;
   LId: Int64;
-  LIp: string;
+  LIp, LKind: string;
 begin
   try
     LUser := Authenticate;
     RequireBilling;
     LId := PathId('id');
     LIp := ClientIp;
-    StatusOf(LId);
+    if StatusOf(LId) = 'waiting' then
+      LKind := 'tax.issue'
+    else
+      LKind := 'tax.retry';
     RunTx(
       procedure(const ATx: IFwkTransaction)
       begin
-        if GDb.Execute('UPDATE tax_invoices SET status = ''pending'', attempts = 0, last_error = '''', next_attempt_at = CAST(:n AS timestamptz) ' +
+        if GDb.Execute('UPDATE tax_invoices SET status = ''pending'', awaiting_command = false, attempts = 0, last_error = '''', ' +
+          'next_attempt_at = CAST(:n AS timestamptz) ' +
           'WHERE id = CAST(:i AS bigint) AND status IN (''failed'', ''pending'')', [PTxt('n', IsoUtcMs(BillingNowUtc)), PNum('i', LId)], ATx) = 0 then
           raise EAdminHttp.Create(409, 'TAX-STATE', Pt('Esta nota n\u00E3o est\u00E1 na fila nem falhou: n\u00E3o h\u00E1 o que tentar de novo.'));
         { a pendencia se fecha; a chave muda para outra falha poder abrir uma nova }
@@ -153,9 +166,45 @@ begin
         { a pendencia ja resolvida a mao tambem solta a chave }
         GDb.Execute('UPDATE billing_exceptions SET dedupe_key = dedupe_key || ''#'' || id WHERE status = ''resolved'' AND dedupe_key IN (:a, :b)',
           [PTxt('a', 'taxfail:' + IntToStr(LId)), PTxt('b', 'taxblock:' + IntToStr(LId))], ATx);
-        AuditAdd(ATx, LUser.Username, 'tax.retry', 'tax_invoice', IntToStr(LId), LIp, '');
+        AuditAdd(ATx, LUser.Username, LKind, 'tax_invoice', IntToStr(LId), LIp, '');
       end);
     RenderNote(LId);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+{ A nota foi emitida por uma pessoa direto no Bling: aqui so se registra o numero. }
+procedure TAdminTaxController.RegisterExternal;
+var
+  LUser: TAdminUser;
+  LBody: TJSONObject;
+  LId: Int64;
+  LNumber: string;
+begin
+  LBody := nil;
+  try
+    try
+      LUser := Authenticate;
+      RequireBilling;
+      LId := PathId('id');
+      LBody := ReadBodyOptional;
+      LNumber := CleanText(JStr(LBody, 'number'), 40);
+      if LNumber = '' then
+        raise EAdminHttp.Create(422, 'VAL-NUMBER', Pt('Informe o n\u00FAmero da nota emitida no Bling.'));
+      StatusOf(LId);
+      { so a que aguarda o comando ou falhou antes de existir no Bling }
+      if GDb.Execute('UPDATE tax_invoices SET status = ''issued'', awaiting_command = false, external_id = ''BLING-MANUAL'', number = :m, ' +
+        'sent_to_city = true, issued_at = CAST(:n AS timestamptz), city_sent_at = CAST(:n2 AS timestamptz), last_error = '''' ' +
+        'WHERE id = CAST(:i AS bigint) AND external_id = '''' AND ((status = ''pending'' AND awaiting_command) OR status = ''failed'')',
+        [PTxt('m', LNumber), PTxt('n', IsoUtcMs(BillingNowUtc)), PTxt('n2', IsoUtcMs(BillingNowUtc)), PNum('i', LId)]) = 0 then
+        raise EAdminHttp.Create(409, 'TAX-STATE', Pt('Esta nota n\u00E3o est\u00E1 aguardando emiss\u00E3o.'));
+      AuditAdd(nil, LUser.Username, 'tax.external', 'tax_invoice', IntToStr(LId), ClientIp, '{}');
+      RenderNote(LId);
+    finally
+      LBody.Free;
+    end;
   except
     on E: Exception do
       RenderException(E);
@@ -171,7 +220,8 @@ begin
     RequireBilling;
     LId := PathId('id');
     StatusOf(LId);
-    if QueryScalar('SELECT external_id AS v FROM tax_invoices WHERE id = CAST(:i AS bigint)', [PNum('i', LId)]) = '' then
+    if (QueryScalar('SELECT external_id AS v FROM tax_invoices WHERE id = CAST(:i AS bigint)', [PNum('i', LId)]) = '') or
+      (QueryScalar('SELECT external_id AS v FROM tax_invoices WHERE id = CAST(:i AS bigint)', [PNum('i', LId)]) = 'BLING-MANUAL') then
       raise EAdminHttp.Create(409, 'TAX-STATE', Pt('Esta nota ainda n\u00E3o foi criada no Bling.'));
     try
       RefreshTaxNote(LId, BillingNowUtc);

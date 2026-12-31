@@ -93,6 +93,8 @@ function StepMonths(const ACycle: string): Integer;
 
 { POST /clientes (cria ou atualiza). Levanta EAdminHttp 422 VAL-CUSTOMER. Quem chama libera. }
 function UpsertCustomer(const ABody: TJSONObject; out ACreated: Boolean): TJSONObject;
+{ So o nome de um cliente que ja existe (o escritorio mudou o nome no app). Nao cria cliente. }
+function RenameCustomer(const ABody: TJSONObject): TJSONObject;
 
 { POST /sessoes-gestao: link de uso unico (cinco minutos, por padrao). }
 function CreateManagementLink(const ABody: TJSONObject): TJSONObject;
@@ -142,6 +144,7 @@ uses
   AdminCouponU,
   AdminDbU,
   AdminGlobalsU,
+  AdminIntegrationsU,
   AdminNotifyU,
   AdminPaymentU,
   AdminProviderU,
@@ -364,6 +367,21 @@ const
 function CustomerJsonExpr: string;
 begin
   Result := Format(CUSTOMER_JSON, [SqlIso('c.trial_ends_at'), SqlIso('c.created_at'), SqlIso('c.updated_at')]);
+end;
+
+function RenameCustomer(const ABody: TJSONObject): TJSONObject;
+var
+  LOffice, LName: string;
+  LCount: Integer;
+begin
+  LOffice := NormalizeUuid(JStr(ABody, 'tramo_office_id'));
+  LName := BodyTextReq(ABody, 'office_name', 160, True);
+  if LOffice = '' then
+    raise EAdminHttp.Create(422, 'VAL-CUSTOMER', Pt('tramo_office_id inv\u00E1lido.'));
+  LCount := GDb.Execute('UPDATE customers SET name = :n, updated_at = now() WHERE office_id = CAST(:o AS uuid)',
+    [PTxt('n', LName), PTxt('o', LOffice)]);
+  Result := TJSONObject.Create;
+  Result.AddPair('renamed', TJSONBool.Create(LCount > 0));
 end;
 
 function UpsertCustomer(const ABody: TJSONObject; out ACreated: Boolean): TJSONObject;
@@ -1239,11 +1257,13 @@ begin
     '   FROM scheduled_changes sc JOIN plan_versions v2 ON v2.id = sc.to_version_id ' +
     '   WHERE sc.subscription_id = s.id AND sc.status IN (''scheduled'', ''held'')), ' +
     '''open_invoice'', (SELECT jsonb_build_object(''id'', i.public_id, ''kind'', i.kind, ''status'', i.status, ' +
-    '   ''due_date'', i.due_date, ''principal_cents'', i.principal_cents, ''discount_cents'', i.discount_cents) FROM invoices i ' +
+    '   ''due_date'', i.due_date, ''principal_cents'', i.principal_cents, ''discount_cents'', i.discount_cents, ' +
+    { Mercado Pago em modo de teste: a tela explica como pagar em janela anonima, com o comprador de teste }
+    '   ''test_payment'', CAST(:t AS boolean)) FROM invoices i ' +
     '   WHERE i.subscription_id = s.id AND i.status IN (''pending'', ''overdue'') ORDER BY i.id DESC LIMIT 1)) AS text) AS j ' +
     'FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN plan_versions v ON v.id = s.plan_version_id ' +
     'WHERE s.customer_id = CAST(:c AS bigint) ORDER BY (s.status <> ''canceled'') DESC, s.id DESC LIMIT 1',
-    [PNum('c', ACustomerId)]);
+    [PNum('c', ACustomerId), PTxt('t', LowerCase(BoolToStr(IntegrationEnv('mercadopago') = ENV_HML, True)))]);
 end;
 
 function InvoicesJson(const ACustomerId: Int64): string;

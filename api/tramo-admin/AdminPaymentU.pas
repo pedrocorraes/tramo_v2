@@ -54,6 +54,7 @@ uses
   System.Generics.Collections,
   AdminBillingU,
   AdminCalcU,
+  AdminBlingU,
   AdminClockU,
   AdminCouponU,
   AdminDbU,
@@ -338,11 +339,15 @@ begin
   end;
 
   { nota fiscal: uma por pagamento confirmado, pelo valor PAGO; a falha ao emitir nao desfaz a venda }
-  GDb.Execute('INSERT INTO tax_invoices (invoice_id, customer_id, reference, amount_cents, competence, next_attempt_at, created_at) ' +
-    'VALUES (CAST(:i AS bigint), CAST(:c AS bigint), :r, CAST(:a AS bigint), CAST(:d AS date), CAST(:n AS timestamptz), ' +
-    'CAST(:n2 AS timestamptz)) ON CONFLICT (invoice_id) DO NOTHING',
+  GDb.Execute('INSERT INTO tax_invoices (invoice_id, customer_id, reference, amount_cents, competence, next_attempt_at, created_at, ' +
+    'awaiting_command) VALUES (CAST(:i AS bigint), CAST(:c AS bigint), :r, CAST(:a AS bigint), CAST(:d AS date), CAST(:n AS timestamptz), ' +
+    'CAST(:n2 AS timestamptz), CAST(:w AS boolean)) ON CONFLICT (invoice_id) DO NOTHING',
     [PNum('i', AInv.Id), PNum('c', AInv.CustomerId), PTxt('r', AInv.PublicId), PNum('a', LPaid),
-     PTxt('d', FormatIsoDate(LToday)), PTxt('n', IsoUtcMs(ANow)), PTxt('n2', IsoUtcMs(ANow))], ATx);
+     PTxt('d', FormatIsoDate(LToday)), PTxt('n', IsoUtcMs(ANow)), PTxt('n2', IsoUtcMs(ANow)),
+     PTxt('w', LowerCase(BoolToStr(not SettingBool('tax_auto_issue', ATx), True)))], ATx);
+
+  { homologacao: o pagamento tambem vira um pedido de venda de teste no Bling (o agendador cria) }
+  BlingQueuePaymentOrder(ATx, AInv.Id, ANow);
 
   QueueEmail(ATx, 'payment_confirmed', AInv.CustomerId, LOwner,
     '{"invoice_id":' + JsonQuote(AInv.PublicId) + ',"amount_cents":' + IntToStr(LPaid) + ',"kind":' +
@@ -924,7 +929,9 @@ begin
   end;
   LWindow := Integer(SettingInt('tax_cancel_window_days'));
   LCancelError := '';
-  if (LStatus = 'issued') and AFull and ParseIsoDate(LIssuedDay, LIssued) and
+  if LExternal = 'BLING-MANUAL' then
+    LCancelError := 'nota emitida direto no Bling: cancele la'
+  else if (LStatus = 'issued') and AFull and ParseIsoDate(LIssuedDay, LIssued) and
     (Trunc(UtcToBrtDate(ANow)) - Trunc(LIssued) <= LWindow) then
   begin
     try

@@ -342,10 +342,22 @@ export interface NotaDaCobranca {
   issued_at: string | null;
   city_sent_at: string | null;
   last_error: string;
+  /** espera alguém mandar emitir */
+  awaiting_command?: boolean;
+  /** nota do Bling simulado: não existe no Bling */
+  simulated?: boolean;
+}
+
+/** Pedido de venda de teste que o pagamento cria no Bling, só na homologação. */
+export interface PedidoDoPagamento {
+  status: 'pending' | 'sending' | 'created' | 'failed' | 'unknown';
+  number: string;
+  error: string;
 }
 
 /** O que basta para saber em que passo uma cobrança está. */
 export interface PassosDaCobranca {
+  order?: PedidoDoPagamento | null;
   status: string;
   paid_at: string | null;
   /** O cupom cobriu o valor inteiro: nasce quitada, sem Mercado Pago e sem nota. */
@@ -427,7 +439,7 @@ export interface Assinatura {
   coupon: CupomDaAssinatura | null;
   invoices: CobrancaDaAssinatura[];
   events: Array<{ at: string; kind: string; detail: unknown }>;
-  tax_invoices: Array<{ id: number; status: string; amount_cents: number; number: string | null; competence: string | null; attempts: number; last_error: string | null; pdf_url: string | null; sent_to_city: boolean }>;
+  tax_invoices: Array<{ id: number; status: string; amount_cents: number; number: string | null; competence: string | null; attempts: number; last_error: string | null; pdf_url: string | null; sent_to_city: boolean; awaiting_command?: boolean; simulated?: boolean }>;
   refunds: Array<{ id: number; reason: string; status: string; amount_cents: number; mp_payment_id: string; error: string | null; requested_by: string | null; created_at: string }>;
   license: unknown;
 }
@@ -1066,7 +1078,7 @@ export const transferirCatalogo = (body: { code: string; plans?: string[]; texts
 
 // ---- notas fiscais ----
 
-export type EtapaDaNota = 'to_create' | 'to_send' | 'sent' | 'failed' | 'review' | 'canceled';
+export type EtapaDaNota = 'waiting' | 'to_create' | 'to_send' | 'sent' | 'failed' | 'review' | 'canceled';
 export interface NotaFiscal {
   id: number;
   stage: EtapaDaNota;
@@ -1096,6 +1108,7 @@ export interface NotasFiscais {
 export const listNotas = (f: { stage: string; q: string }, signal?: AbortSignal) =>
   request<NotasFiscais>('GET', `/tax-invoices?${new URLSearchParams(f)}`, { signal });
 export const acaoDaNota = (id: number, acao: 'retry' | 'refresh' | 'send') => request<NotaFiscal>('POST', `/tax-invoices/${id}/${acao}`, { body: {} });
+export const notaEmitidaNoBling = (id: number, number: string) => request<NotaFiscal>('POST', `/tax-invoices/${id}/external`, { body: { number } });
 
 // ---- cobranças de todos os escritórios ----
 

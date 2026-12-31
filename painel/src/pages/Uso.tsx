@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
-import { atualizarUso, getUso, type EscritorioEmUso, type PaginaDeUso, type ParouEm } from '../lib/api';
+import { getUso, type EscritorioEmUso, type PaginaDeUso, type ParouEm } from '../lib/api';
 import { data as dia, dataHora, diaCivil, numero, reais } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
+import { useUsoAtual } from '../lib/useUsoAtual';
 import {
   CAUSA_DO_FIM,
   haQuanto,
@@ -359,22 +360,8 @@ export default function Uso() {
   const { data: p, error, recarregar } = useAsync((s) => getUso(periodo, s), `uso:${periodo}`);
   const [falar, setFalar] = useState<string | null>(null);
   const [prazos, setPrazos] = useState(false);
-  const [atualizando, setAtualizando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
+  const { atualizando, erro, atualizar } = useUsoAtual(p?.settings, recarregar);
   const [aba, setAba] = useAbas(['visao', 'teste', 'nao-converteu', 'assinantes', 'cancelados', 'contatos', 'novidades', 'paginas']);
-
-  async function atualizar() {
-    setAtualizando(true);
-    setErro(null);
-    try {
-      await atualizarUso();
-      recarregar();
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível atualizar.');
-      recarregar();
-    }
-    setAtualizando(false);
-  }
 
   const todos = p?.offices ?? [];
   const teste = todos.filter((e) => e.phase === 'trial').sort((a, b) => a.days_left - b.days_left);
@@ -390,7 +377,7 @@ export default function Uso() {
           <h1 className="text-[26px] leading-tight">Uso do sistema</h1>
           <p className="mt-1 text-paper-300">
             Testes, não convertidos e assinantes.
-            {p?.settings.synced_at && <span className="text-paper-500"> Dados de {dataHora(p.settings.synced_at)}.</span>}
+            {p && <span className="text-paper-500"> {atualizando ? 'Buscando os dados de agora…' : p.settings.synced_at ? `Dados de ${dataHora(p.settings.synced_at)}.` : ''}</span>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -405,7 +392,7 @@ export default function Uso() {
           <button type="button" onClick={() => setPrazos(true)} disabled={!p} className="botao-discreto !py-2">
             <SlidersHorizontal aria-hidden className="h-4 w-4" /> Prazos
           </button>
-          <button type="button" onClick={() => void atualizar()} disabled={atualizando} className="botao-discreto !py-2">
+          <button type="button" onClick={atualizar} disabled={atualizando} className="botao-discreto !py-2">
             <RefreshCw aria-hidden className={`h-4 w-4 ${atualizando ? 'animate-spin' : ''}`} /> {atualizando ? 'Atualizando…' : 'Atualizar'}
           </button>
         </div>

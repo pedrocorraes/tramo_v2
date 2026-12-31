@@ -255,8 +255,12 @@ function ChargeStepsSql: string;
 begin
   Result := '''free'', i.principal_cents = 0, ''checkout_sent_at'', (SELECT ' + SqlIso('min(k0.created_at)') + ' FROM invoice_checkouts k0 WHERE k0.invoice_id = i.id), ' +
     '''tax'', (SELECT jsonb_build_object(''id'', t.id, ''status'', t.status, ''sent_to_city'', t.sent_to_city, ''number'', t.number, ' +
-    '''issued_at'', ' + SqlIso('t.issued_at') + ', ''city_sent_at'', ' + SqlIso('t.city_sent_at') + ', ''last_error'', t.last_error) ' +
-    'FROM tax_invoices t WHERE t.invoice_id = i.id)';
+    '''issued_at'', ' + SqlIso('t.issued_at') + ', ''city_sent_at'', ' + SqlIso('t.city_sent_at') + ', ''last_error'', t.last_error, ''awaiting_command'', t.awaiting_command, ' +
+    { nota do Bling simulado: a tela nao pode dizer que ela existe no Bling }
+    '''simulated'', COALESCE(t.external_id, '''') LIKE ''SIM-%'') ' +
+    'FROM tax_invoices t WHERE t.invoice_id = i.id), ' +
+    '''order'', (SELECT jsonb_build_object(''status'', o.status, ''number'', o.number, ''error'', o.error) ' +
+    'FROM bling_payment_orders o WHERE o.invoice_id = i.id)';
 end;
 
 { ---- assinaturas ---- }
@@ -367,7 +371,7 @@ begin
       '  ORDER BY e.id DESC), CAST(''[]'' AS jsonb)) FROM (SELECT * FROM subscription_events WHERE subscription_id = s.id ' +
       '  ORDER BY id DESC LIMIT 100) e), ' +
       '''tax_invoices'', (SELECT COALESCE(jsonb_agg(jsonb_build_object(''id'', t.id, ''status'', t.status, ''amount_cents'', t.amount_cents, ' +
-      '  ''number'', t.number, ''competence'', t.competence, ''attempts'', t.attempts, ''last_error'', t.last_error, ''pdf_url'', t.pdf_url, ''sent_to_city'', t.sent_to_city) ' +
+      '  ''number'', t.number, ''competence'', t.competence, ''attempts'', t.attempts, ''last_error'', t.last_error, ''pdf_url'', t.pdf_url, ''sent_to_city'', t.sent_to_city, ''awaiting_command'', t.awaiting_command, ''simulated'', COALESCE(t.external_id, '''') LIKE ''SIM-%'') ' +
       '  ORDER BY t.id DESC), CAST(''[]'' AS jsonb)) FROM tax_invoices t JOIN invoices i2 ON i2.id = t.invoice_id WHERE i2.subscription_id = s.id), ' +
       '''refunds'', (SELECT COALESCE(jsonb_agg(jsonb_build_object(''id'', r.id, ''reason'', r.reason, ''status'', r.status, ' +
       '  ''amount_cents'', r.amount_cents, ''mp_payment_id'', r.mp_payment_id, ''error'', r.error, ''requested_by'', r.requested_by, ' +

@@ -42,12 +42,17 @@ function AdminConfigured: Boolean;
   devolve Status = 0 (sem resposta) ou o status recebido. }
 function AdminPost(const APath, ABody: string): TAdminReply;
 
+{ Avisa a cobranca do nome novo do escritorio, sem segurar quem salvou e sem falhar se ela estiver fora do ar (a busca de
+  uso, de hora em hora, acerta depois). }
+procedure NotifyOfficeName(const AOfficeId, AName: string);
+
 implementation
 
 uses
   System.Classes,
   System.DateUtils,
   System.Hash,
+  System.JSON,
   System.Math,
   IdHTTP,
   TramoGlobalsU,
@@ -174,6 +179,28 @@ begin
     LReq.Free;
     LHttp.Free;
   end;
+end;
+
+procedure NotifyOfficeName(const AOfficeId, AName: string);
+var
+  LBody: TJSONObject;
+  LText: string;
+begin
+  if (AOfficeId = '') or (Trim(AName) = '') or not AdminConfigured then
+    Exit;
+  LBody := TJSONObject.Create;
+  try
+    LBody.AddPair('tramo_office_id', AOfficeId);
+    LBody.AddPair('office_name', Trim(AName));
+    LText := LBody.ToJSON;
+  finally
+    LBody.Free;
+  end;
+  TThread.CreateAnonymousThread(
+    procedure
+    begin
+      AdminPost('/clientes/nome', LText);
+    end).Start;
 end;
 
 end.

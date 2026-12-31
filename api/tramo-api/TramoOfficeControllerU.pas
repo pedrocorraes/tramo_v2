@@ -124,6 +124,7 @@ uses
   System.SysUtils,
   System.JSON,
   Fwk.Database,
+  TramoBillingU,
   TramoGlobalsU,
   TramoDbU,
   TramoPermissionsU,
@@ -172,7 +173,7 @@ var
   LBody: TJSONObject;
   LParams: TArray<TFwkParam>;
   LSet: string;
-  LValue: TJSONValue;
+  LValue, LSaved: TJSONValue;
 begin
   LBody := nil;
   try
@@ -188,9 +189,13 @@ begin
     LSet := BuildPatch(LBody, [PF('name', pkText), PF('cnpj', pkText), PF('address', pkText),
       PF('logo_url', pkText), PF('primary_color', pkText), PF('role_labels', pkJson)], LParams);
     { A policy offices_update_owner_admin esconde a linha de quem nao pode: sem linha = sem permissao. }
-    RenderOk(JsonAsUserFound(LCaller.UserId, rlNone,
+    LSaved := JsonAsUserFound(LCaller.UserId, rlNone,
       'UPDATE public.offices AS o SET ' + LSet + ' WHERE o.id = ' + MY_OFFICE + ' RETURNING ' +
-      ReturningJson('o', OFFICE_FIELDS), LParams, True));
+      ReturningJson('o', OFFICE_FIELDS), LParams, True);
+    { o nome novo aparece na cobranca (assinaturas, cobrancas e nota) }
+    if LBody.GetValue('name') <> nil then
+      NotifyOfficeName(JsonStr(TJSONObject(LSaved), 'id'), JsonStr(TJSONObject(LSaved), 'name'));
+    RenderOk(LSaved);
   except
     on E: Exception do
       RenderException(E);

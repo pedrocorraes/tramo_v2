@@ -21,6 +21,7 @@ interface
 uses
   System.SysUtils,
   System.JSON,
+  Fwk.Database,
   AdminProviderU;
 
 { bling.lookup: real ou sim (padrao). }
@@ -58,6 +59,12 @@ function BlingTestOrderJson: TJSONObject;
 procedure BlingCreateTestOrder(const APlanCode, ACycle, AUser: string);
 procedure BlingDeleteTestOrder(const AId: Int64; const AUser: string);
 
+{ So na homologacao: o pagamento confirmado entra na fila de "pedido de venda de teste" (chave order_on_payment da
+  integracao Bling), junto com a transacao do pagamento. }
+procedure BlingQueuePaymentOrder(const ATx: IFwkTransaction; const AInvoiceId: Int64; const ANow: TDateTime);
+{ Etapa do agendador: cria no Bling os pedidos da fila. Devolve quantos entraram. }
+function BlingSendPaymentOrders(const ANow: TDateTime): Integer;
+
 implementation
 
 uses
@@ -67,7 +74,6 @@ uses
   System.SyncObjs,
   System.Net.HttpClient,
   System.Net.URLClient,
-  Fwk.Database,
   AdminClockU,
   AdminDbU,
   AdminGlobalsU,
@@ -954,6 +960,43 @@ begin
     raise EAdminHttp.Create(409, 'BLING-SIM', Pt('O Bling est\u00E1 no simulado. Escolha outro ambiente na integra\u00E7\u00E3o Bling e conecte antes de testar o pedido.'));
 end;
 
+{ O corpo do pedido de teste: contato proprio, um item com o servico do Bling e o aviso de nao faturar. }
+function TestOrderBody(const AContactId, ASku: string; const AProd: TBlingProduct; const ACents: Int64;
+  const ANote: string): string;
+var
+  LToday: string;
+  LReq, LItem, LSub: TJSONObject;
+  LItems: TJSONArray;
+begin
+  LToday := QueryScalar('SELECT to_char(now() AT TIME ZONE ''America/Sao_Paulo'', ''YYYY-MM-DD'')', nil);
+  LReq := TJSONObject.Create;
+  try
+    LReq.AddPair('data', LToday);
+    LReq.AddPair('dataSaida', LToday);
+    LReq.AddPair('dataPrevista', LToday);
+    LSub := TJSONObject.Create;
+    LSub.AddPair('id', TJSONNumber.Create(StrToInt64(AContactId)));
+    LReq.AddPair('contato', LSub);
+    LItem := TJSONObject.Create;
+    LItem.AddPair('codigo', ASku);
+    LItem.AddPair('descricao', AProd.Name);
+    LItem.AddPair('unidade', 'UN');
+    LItem.AddPair('quantidade', TJSONNumber.Create(1));
+    LItem.AddPair('valor', CentsToDecimal(ACents));
+    LSub := TJSONObject.Create;
+    LSub.AddPair('id', TJSONNumber.Create(StrToInt64(AProd.Id)));
+    LItem.AddPair('produto', LSub);
+    LItems := TJSONArray.Create;
+    LItems.AddElement(LItem);
+    LReq.AddPair('itens', LItems);
+    LReq.AddPair('observacoes', 'PEDIDO DE TESTE DO TRAMO. NAO FATURAR.' + ANote);
+    LReq.AddPair('observacoesInternas', 'PEDIDO DE TESTE DO TRAMO. NAO FATURAR. Pode apagar.');
+    Result := LReq.ToJSON;
+  finally
+    LReq.Free;
+  end;
+end;
+
 { Le o pedido recem-criado: o numero e se ha nota ligada a ele. Falha aqui nao desfaz nada. }
 procedure CheckTestOrder(const AId: Int64; const ABlingId: string);
 var
@@ -989,12 +1032,10 @@ end;
 
 procedure BlingCreateTestOrder(const APlanCode, ACycle, AUser: string);
 var
-  LSku, LContact, LToday, LText, LResp, LBlingId, LErr: string;
+  LSku, LContact, LText, LResp, LBlingId, LErr: string;
   LProd: TBlingProduct;
   LCents, LRowId: Int64;
   LStatus: Integer;
-  LReq, LItem, LSub: TJSONObject;
-  LItems: TJSONArray;
   LRoot, LData: TJSONValue;
 begin
   NeedRealBling;
@@ -1018,34 +1059,7 @@ begin
   if LCents <= 0 then
     LCents := 100;
   LContact := TestContactId;
-  LToday := QueryScalar('SELECT to_char(now() AT TIME ZONE ''America/Sao_Paulo'', ''YYYY-MM-DD'')', nil);
-
-  LReq := TJSONObject.Create;
-  try
-    LReq.AddPair('data', LToday);
-    LReq.AddPair('dataSaida', LToday);
-    LReq.AddPair('dataPrevista', LToday);
-    LSub := TJSONObject.Create;
-    LSub.AddPair('id', TJSONNumber.Create(StrToInt64(LContact)));
-    LReq.AddPair('contato', LSub);
-    LItem := TJSONObject.Create;
-    LItem.AddPair('codigo', LSku);
-    LItem.AddPair('descricao', LProd.Name);
-    LItem.AddPair('unidade', 'UN');
-    LItem.AddPair('quantidade', TJSONNumber.Create(1));
-    LItem.AddPair('valor', CentsToDecimal(LCents));
-    LSub := TJSONObject.Create;
-    LSub.AddPair('id', TJSONNumber.Create(StrToInt64(LProd.Id)));
-    LItem.AddPair('produto', LSub);
-    LItems := TJSONArray.Create;
-    LItems.AddElement(LItem);
-    LReq.AddPair('itens', LItems);
-    LReq.AddPair('observacoes', 'PEDIDO DE TESTE DO TRAMO. NAO FATURAR.');
-    LReq.AddPair('observacoesInternas', 'PEDIDO DE TESTE DO TRAMO. NAO FATURAR. Pode apagar.');
-    LText := LReq.ToJSON;
-  finally
-    LReq.Free;
-  end;
+  LText := TestOrderBody(LContact, LSku, LProd, LCents, '');
 
   { a linha nasce antes da chamada: dois cliques param no indice unico }
   LRowId := StrToInt64Def(QueryScalar('INSERT INTO bling_test_orders (environment, status, plan_code, cycle, sku, product_name, amount_cents, created_by) ' +
@@ -1110,6 +1124,158 @@ begin
     RaiseRefused(LResp, LStatus, 'apagar o pedido');
   GDb.Execute('UPDATE bling_test_orders SET status = ''deleted'', deleted_by = :u, deleted_at = now() WHERE id = CAST(:i AS bigint)',
     [PTxt('u', Copy(AUser, 1, 80)), PNum('i', AId)]);
+end;
+
+{ ---- pedido de teste a cada pagamento (so homologacao) ---- }
+
+function PaymentOrderWanted: Boolean;
+begin
+  Result := (not IntegrationProductionAllowed) and (IntegrationEnv('bling') = ENV_HML) and
+    (IntegrationValue('bling', 'order_on_payment') <> 'nao');
+end;
+
+procedure BlingQueuePaymentOrder(const ATx: IFwkTransaction; const AInvoiceId: Int64; const ANow: TDateTime);
+begin
+  if not PaymentOrderWanted then
+    Exit;
+  GDb.Execute('INSERT INTO bling_payment_orders (invoice_id, created_at) VALUES (CAST(:i AS bigint), ' +
+    'CAST(:n AS timestamptz)) ON CONFLICT (invoice_id) DO NOTHING', [PNum('i', AInvoiceId), PTxt('n', IsoUtcMs(ANow))], ATx);
+end;
+
+procedure SetPaymentOrder(const AInvoiceId: Int64; const AStatus, AError: string);
+begin
+  GDb.Execute('UPDATE bling_payment_orders SET status = :s, error = :e, next_attempt_at = NULL WHERE invoice_id = CAST(:i AS bigint)',
+    [PTxt('s', AStatus), PTxt('e', Copy(AError, 1, 290)), PNum('i', AInvoiceId)]);
+end;
+
+{ Nada foi mandado ao Bling: volta para a fila. Depois de muitas tentativas, desiste e mostra o motivo. }
+procedure RetryPaymentOrder(const AInvoiceId: Int64; const AError: string; const ANow: TDateTime);
+begin
+  GDb.Execute('UPDATE bling_payment_orders SET status = CASE WHEN attempts >= 20 THEN ''failed'' ELSE ''pending'' END, ' +
+    'attempts = attempts + 1, error = :e, next_attempt_at = CAST(:n AS timestamptz) WHERE invoice_id = CAST(:i AS bigint)',
+    [PTxt('e', Copy(AError, 1, 290)), PTxt('n', IsoUtcMs(IncMinute(ANow, 5))), PNum('i', AInvoiceId)]);
+end;
+
+function SendPaymentOrder(const AInvoiceId, APlanId, ACents: Int64; const ACycle, ARef: string; const ANow: TDateTime): Boolean;
+var
+  LSku, LText, LResp, LBlingId, LNumber: string;
+  LProd: TBlingProduct;
+  LStatus: Integer;
+  LRoot, LData: TJSONValue;
+begin
+  Result := False;
+  LSku := QueryScalar('SELECT sku FROM plan_bling_skus WHERE plan_id = CAST(:p AS bigint) AND cycle = :y',
+    [PNum('p', APlanId), PTxt('y', ACycle)]);
+  if LSku = '' then
+  begin
+    SetPaymentOrder(AInvoiceId, 'failed', Pt('O plano n\u00E3o tem SKU do Bling neste ciclo. Informe o SKU no cadastro do plano.'));
+    Exit;
+  end;
+  LProd := BlingRealCatalog.LookupSku(LSku);
+  if not LProd.Found or LProd.Inactive or (StrToInt64Def(LProd.Id, 0) <= 0) then
+  begin
+    SetPaymentOrder(AInvoiceId, 'failed', Format(Pt('O SKU %s n\u00E3o existe ou est\u00E1 inativo no Bling.'), [LSku]));
+    Exit;
+  end;
+  LText := TestOrderBody(TestContactId, LSku, LProd, ACents, ' Cobranca ' + ARef + '.');
+
+  { marca antes de mandar: se o servidor cair no meio, o pedido nao e repetido sozinho }
+  SetPaymentOrder(AInvoiceId, 'sending', '');
+  LStatus := 0;
+  LResp := '';
+  try
+    LResp := NfseCall('POST', '/pedidos/vendas', LText, LStatus);
+  except
+    on E: EBlingNotConnected do
+      raise;
+    on E: Exception do
+      LStatus := 0;     { sem resposta: nao se sabe se entrou }
+  end;
+  LBlingId := '';
+  if (LStatus >= 200) and (LStatus <= 299) then
+  begin
+    LData := DataOf(LResp, LRoot);
+    try
+      if LData is TJSONObject then
+        LBlingId := IdOf(TJSONObject(LData));
+    finally
+      LRoot.Free;
+    end;
+  end;
+  if (LStatus = 403) or (LStatus = 429) then
+  begin
+    RetryPaymentOrder(AInvoiceId, BlingError(LResp, LStatus, 'criar o pedido') +
+      Pt('. Confira os escopos Contatos e Pedidos de Venda no aplicativo do Bling.'), ANow);
+    Exit;
+  end;
+  if (LStatus >= 400) and (LStatus <= 499) then
+  begin
+    SetPaymentOrder(AInvoiceId, 'failed', BlingError(LResp, LStatus, 'criar o pedido'));
+    Exit;
+  end;
+  if LBlingId = '' then
+  begin
+    SetPaymentOrder(AInvoiceId, 'unknown', Pt('O Bling n\u00E3o confirmou o pedido: confira no Bling se ele entrou.'));
+    Exit;
+  end;
+
+  { o numero do pedido no Bling; falha aqui nao desfaz nada }
+  LNumber := '';
+  try
+    LResp := NfseCall('GET', '/pedidos/vendas/' + LBlingId, '', LStatus);
+    if LStatus = 200 then
+    begin
+      LData := DataOf(LResp, LRoot);
+      try
+        if (LData is TJSONObject) and (TJSONObject(LData).GetValue('numero') <> nil) and
+          not (TJSONObject(LData).GetValue('numero') is TJSONNull) then
+          LNumber := TJSONObject(LData).GetValue('numero').Value;
+      finally
+        LRoot.Free;
+      end;
+    end;
+  except
+    on E: EProviderError do
+      LNumber := '';
+  end;
+  GDb.Execute('UPDATE bling_payment_orders SET status = ''created'', bling_id = :b, number = :m, error = '''', ' +
+    'attempts = attempts + 1 WHERE invoice_id = CAST(:i AS bigint)', [PTxt('b', LBlingId), PTxt('m', Copy(LNumber, 1, 40)), PNum('i', AInvoiceId)]);
+  Result := True;
+end;
+
+function BlingSendPaymentOrders(const ANow: TDateTime): Integer;
+var
+  LRows: TFwkRowSet;
+  LRow: TFwkRow;
+  LInvoiceId: Int64;
+begin
+  Result := 0;
+  { o agendador roda um por vez: o que ficou "indo" e de uma rodada interrompida }
+  GDb.Execute('UPDATE bling_payment_orders SET status = ''unknown'', error = :m WHERE status = ''sending''',
+    [PTxt('m', Pt('Sem resposta: confira no Bling se o pedido entrou.'))]);
+  if not PaymentOrderWanted then
+    Exit;
+  LRows := GDb.Query('SELECT o.invoice_id, CAST(i.public_id AS text) AS ref, i.paid_cents, s.cycle, s.plan_id ' +
+    'FROM bling_payment_orders o JOIN invoices i ON i.id = o.invoice_id JOIN subscriptions s ON s.id = i.subscription_id ' +
+    'WHERE o.status = ''pending'' AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= CAST(:n AS timestamptz)) ' +
+    'ORDER BY o.invoice_id LIMIT 20', [PTxt('n', IsoUtcMs(ANow))]);
+  try
+    for LRow in LRows do
+    begin
+      LInvoiceId := Int64(LRow['invoice_id']);
+      try
+        if SendPaymentOrder(LInvoiceId, Int64(LRow['plan_id']), Int64(LRow['paid_cents']), VarText(LRow['cycle']),
+          VarText(LRow['ref']), ANow) then
+          Inc(Result);
+      except
+        { so chega aqui o que falhou sem mandar o pedido (sem conexao, consulta do SKU ou do contato) }
+        on E: Exception do
+          RetryPaymentOrder(LInvoiceId, E.Message, ANow);
+      end;
+    end;
+  finally
+    LRows.Free;
+  end;
 end;
 
 initialization

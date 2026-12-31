@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
-import { acaoDaNota, ApiError, listNotas, type EtapaDaNota, type NotaFiscal } from '../lib/api';
+import { acaoDaNota, ApiError, listNotas, notaEmitidaNoBling, type EtapaDaNota, type NotaFiscal } from '../lib/api';
 import { dataHora, reais } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
@@ -11,6 +11,7 @@ import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
 import { Paginador, usePaginas } from '../components/Paginas';
 
 const ETAPAS: Array<{ id: EtapaDaNota; nome: string; chip: string; tom: 'ok' | 'aviso' | 'marca' | 'mudo' }> = [
+  { id: 'waiting', nome: 'Aguardando emissão', chip: 'Aguardando', tom: 'aviso' },
   { id: 'to_send', nome: 'Falta enviar', chip: 'Falta enviar', tom: 'aviso' },
   { id: 'to_create', nome: 'Na fila do Bling', chip: 'Na fila', tom: 'marca' },
   { id: 'failed', nome: 'Falharam', chip: 'Falhou', tom: 'aviso' },
@@ -22,6 +23,8 @@ const ETAPAS: Array<{ id: EtapaDaNota; nome: string; chip: string; tom: 'ok' | '
 /** O que aconteceu por último com a nota, numa linha. */
 function situacao(n: NotaFiscal): string {
   switch (n.stage) {
+    case 'waiting':
+      return `Paga em ${dataHora(n.paid_at)}; emita daqui ou direto no Bling`;
     case 'to_create':
       return n.attempts > 0 ? `Tentativa ${n.attempts} falhou; a próxima é ${dataHora(n.next_attempt_at)}` : 'O sistema cria no Bling em até um minuto';
     case 'to_send':
@@ -45,6 +48,8 @@ export default function Notas() {
   const [ocupada, setOcupada] = useState<number | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; bom: boolean } | null>(null);
   const [enviar, setEnviar] = useState<NotaFiscal | null>(null);
+  const [noBling, setNoBling] = useState<NotaFiscal | null>(null);
+  const [numero, setNumero] = useState('');
   const { data, error, recarregar } = useAsync((s) => listNotas({ stage: etapa, q: termo }, s), `notas:${etapa}:${termo}`);
   const paginas = usePaginas('notas', data?.items ?? [], 8, `${etapa}:${termo}`);
   const total = Object.values(data?.counts ?? {}).reduce((s, n) => s + n, 0);
@@ -56,7 +61,7 @@ export default function Notas() {
       const r = await acaoDaNota(n.id, acao);
       const texto =
         acao === 'retry'
-          ? 'A nota voltou para a fila. O sistema tenta de novo em até um minuto.'
+          ? 'A nota entrou na fila. O sistema cria no Bling em até um minuto.'
           : acao === 'send'
             ? 'A nota foi enviada à prefeitura.'
             : r.last_error || (r.stage === n.stage ? 'Conferida: a situação no Bling é a mesma.' : 'Conferida: a situação mudou no Bling e foi atualizada aqui.');
@@ -71,12 +76,28 @@ export default function Notas() {
     }
   }
 
+  async function registrar(n: NotaFiscal) {
+    setOcupada(n.id);
+    setAviso(null);
+    try {
+      await notaEmitidaNoBling(n.id, numero.trim());
+      setAviso({ texto: `${n.office_name}: nota registrada como emitida no Bling.`, bom: true });
+      setNoBling(null);
+    } catch (e) {
+      setAviso({ texto: e instanceof Error ? e.message : 'Não consegui concluir.', bom: false });
+      setNoBling(null);
+    } finally {
+      setOcupada(null);
+      recarregar();
+    }
+  }
+
   return (
     <>
       <header>
         <p className="rotulo">Cobrança</p>
         <h1 className="mt-2 text-[26px] leading-tight">Notas fiscais</h1>
-        <p className="mt-1 max-w-3xl text-paper-300">Cada pagamento confirmado gera uma nota de serviço no Bling. Aqui se vê o que falta enviar à prefeitura e o que não saiu.</p>
+        <p className="mt-1 max-w-3xl text-paper-300">Cada pagamento confirmado pede uma nota de serviço. Aqui se vê o que aguarda emissão, o que falta enviar à prefeitura e o que não saiu.</p>
       </header>
 
       {data && !data.real && <p className="mt-3 text-sm text-paper-500">O Bling é simulado neste servidor: nenhuma destas notas existe de verdade.</p>}
@@ -159,12 +180,22 @@ export default function Notas() {
                       <Chip tom={e.tom}>{e.chip}</Chip>
                     </span>
                     <div className="flex flex-wrap gap-2 md:justify-end">
+                      {n.stage === 'waiting' && (
+                        <button type="button" disabled={ocupada !== null} onClick={() => void fazer(n, 'retry')} className="botao-primario">
+                          Emitir nota
+                        </button>
+                      )}
+                      {(n.stage === 'waiting' || (n.stage === 'failed' && !n.external_id)) && (
+                        <button type="button" disabled={ocupada !== null} onClick={() => { setNumero(''); setNoBling(n); }} className="botao-discreto">
+                          Já emiti no Bling
+                        </button>
+                      )}
                       {(n.stage === 'failed' || (n.stage === 'to_create' && n.attempts > 0)) && (
                         <button type="button" disabled={ocupada !== null} onClick={() => void fazer(n, 'retry')} className="botao-discreto">
                           Tentar de novo
                         </button>
                       )}
-                      {n.external_id && (n.stage === 'to_send' || n.stage === 'sent' || n.stage === 'review') && (
+                      {n.external_id && n.external_id !== 'BLING-MANUAL' && (n.stage === 'to_send' || n.stage === 'sent' || n.stage === 'review') && (
                         <button type="button" disabled={ocupada !== null} onClick={() => void fazer(n, 'refresh')} className="botao-discreto">
                           {ocupada === n.id ? 'Aguarde…' : 'Conferir no Bling'}
                         </button>
@@ -184,6 +215,34 @@ export default function Notas() {
           </>
         )}
       </div>
+
+      <Dialogo aberto={noBling !== null} aoFechar={() => setNoBling(null)} titulo="Nota emitida no Bling" ocupado={ocupada !== null}>
+        {noBling && (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (numero.trim()) void registrar(noBling);
+            }}
+          >
+            <p className="text-paper-300">
+              Nota de <span className="num text-paper-50">{reais(noBling.amount_cents)}</span> para {noBling.office_name}. O sistema só registra o número; nada é enviado ao Bling.
+            </p>
+            <label className="block text-sm text-paper-300">
+              Número da nota
+              <input value={numero} onChange={(e) => setNumero(e.target.value)} className="campo mt-1 w-full" maxLength={40} />
+            </label>
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" disabled={ocupada !== null || !numero.trim()} className="botao-primario">
+                Registrar
+              </button>
+              <button type="button" disabled={ocupada !== null} onClick={() => setNoBling(null)} className="botao-discreto">
+                Voltar
+              </button>
+            </div>
+          </form>
+        )}
+      </Dialogo>
 
       <Dialogo aberto={enviar !== null} aoFechar={() => setEnviar(null)} titulo="Enviar a nota à prefeitura" ocupado={ocupada !== null}>
         {enviar && (

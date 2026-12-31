@@ -300,6 +300,9 @@ const lastOrder = () => mock.orders[mock.orders.length - 1];
   check('a order expira (duracao ISO 8601)', /^P(\d+D)?(T(\d+H)?(\d+M)?)?$/.test(pf.expiration_time) && pf.expiration_time !== 'P', pf.expiration_time);
   check('o endereco de volta vai em config.online; o dos avisos NAO vai na order (fica no painel do Mercado Pago)', pf.config.online && pf.config.online.success_url === 'https://exemplo.test/volta' && pf.config.online.auto_return === 'approved' && !JSON.stringify(pf).includes('webhooks/mercadopago'), pf.config);
   check('toda chamada leva o token em Authorization (e nada de token na resposta da API)', mock.lastAuth.every((a) => a === 'Bearer ' + TOKEN_MOCK) && !r.text.includes(TOKEN_MOCK));
+  const tela = await off.m('GET', '/assinatura');
+  const lista = await off.m('GET', '/cobrancas');
+  check('tela do cliente em homologacao: a cobranca em aberto se diz de teste e a lista traz o link', ok(tela) && tela.json.data.open_invoice.test_payment === true && ok(lista) && lista.json.data.find((i) => i.id === inv1).open_checkout.url === r.json.data.checkout.checkout.url, { tela: tela.json, lista: lista.json });
   const ord1 = lastOrder().id;
   check('a fatura guarda o link e o id da order', psql(`SELECT count(*) FROM invoice_checkouts k JOIN invoices i ON i.id = k.invoice_id WHERE i.public_id = '${inv1}' AND k.preference_id = '${ord1}'`) === '1');
 

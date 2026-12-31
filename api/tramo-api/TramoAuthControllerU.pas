@@ -125,7 +125,8 @@ begin
     LEmail := LowerCase(Trim(JsonStr(LBody, 'email')));
     LPassword := JsonStr(LBody, 'password');
     LName := JsonStr(LBody, 'name', JsonStr(LBody, 'full_name'));
-    LReg := RegisterAccount(LEmail, LPassword, LName, Answer('contact_consent'), Answer('news_consent'));
+    LReg := RegisterAccount(LEmail, LPassword, LName, Answer('contact_consent'), Answer('news_consent'),
+      JsonStr(LBody, 'office_name'));
 
     LData := TJSONObject.Create;
     LUser := TJSONObject.Create;

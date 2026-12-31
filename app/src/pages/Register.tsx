@@ -2,6 +2,7 @@ import { PASSWORD_MIN } from "../lib/backend.ts";
 import React, { useEffect, useState } from "react";
 import {
   User,
+  Building2,
   Mail,
   Lock,
   Eye,
@@ -23,6 +24,7 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
   const { register, resendConfirmation, isLoading } = useAuth();
   const [formData, setFormData] = useState({
     name: "",
+    officeName: "",
     email: "",
     password: "",
     confirmPassword: "",
@@ -114,6 +116,7 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
         formData.email.trim().toLowerCase(),
         formData.password,
         { contact: acceptContact, news: acceptNews },
+        formData.officeName,
       );
       setSubmitting(false);
 
@@ -231,6 +234,38 @@ const Register: React.FC<RegisterProps> = ({ onNavigateToLogin }) => {
               {errors.name && (
                 <p className="mt-1 text-sm text-red-600">{errors.name}</p>
               )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="office-name"
+                className="block text-sm font-medium text-secondary-500 mb-2"
+              >
+                Nome do escritório{" "}
+                <span className="font-normal text-gray-500">(opcional)</span>
+              </label>
+              <div className="relative">
+                <Building2
+                  size={20}
+                  className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"
+                />
+                <input
+                  type="text"
+                  id="office-name"
+                  value={formData.officeName}
+                  onChange={(e) =>
+                    handleInputChange("officeName", e.target.value)
+                  }
+                  className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-colors"
+                  placeholder="Nome da sua empresa"
+                  maxLength={200}
+                  disabled={isLoading || submitting}
+                  autoComplete="organization"
+                />
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Você pode mudar depois em Configurações.
+              </p>
             </div>
 
             <div>

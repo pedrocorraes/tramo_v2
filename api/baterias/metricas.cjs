@@ -93,9 +93,9 @@ const exportMetrics = (secret, body) => {
 };
 
 // ---- um escritorio no app -------------------------------------------------------------------------------------------
-async function office(tag, { confirm = true, login = true, consent, news } = {}) {
+async function office(tag, { confirm = true, login = true, consent, news, officeName } = {}) {
   const email = `${tag}-${RUN}@exemplo.test`;
-  let r = await app('POST', '/api/v1/auth/register', null, { email, password: PWD, name: `Maria ${tag} Teste`, contact_consent: consent, news_consent: news });
+  let r = await app('POST', '/api/v1/auth/register', null, { email, password: PWD, name: `Maria ${tag} Teste`, contact_consent: consent, news_consent: news, office_name: officeName });
   if (r.status !== 201) throw new Error('cadastro ' + tag + ': ' + r.status + ' ' + r.text);
   const user = appQ(`SELECT id FROM auth.users WHERE email = '${email}'`);
   const id = appQ(`SELECT office_id FROM public.profiles WHERE id = '${user}'`);
@@ -473,6 +473,33 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   d = await page();
   check('voltar para a lista', ok(r) && row(d, A).news_stopped === false, r.text.slice(0, 200));
   check('as duas mudancas ficam na auditoria', admQ(`SELECT count(*) FROM admin_audit WHERE action = 'usage.news_stop'`) === '2');
+
+  // ================================================================================================================
+  section('nome do escritorio');
+  const nameOf = (o) => appQ(`SELECT name FROM public.offices WHERE id = '${o.id}'`);
+  const billed = (o) => admQ(`SELECT name FROM customers WHERE office_id = '${o.id}'`);
+  const comNome = await office('comnome', { officeName: '  Atelie Pedra & Luz  ' });
+  check('cadastro com o nome do escritorio: nasce com ele', nameOf(comNome) === 'Atelie Pedra & Luz', nameOf(comNome));
+  const semNome = await office('semnome');
+  check('cadastro sem o nome: "Escritorio de" + primeiro nome', nameOf(semNome) === 'Escritório de Maria', nameOf(semNome));
+  r = await app('POST', '/api/v1/auth/register', null, { email: `longo-${RUN}@exemplo.test`, password: PWD, name: 'Maria Longo', contact_consent: true, office_name: 'x'.repeat(201) });
+  check('nome do escritorio grande demais: 400 e nenhuma conta', failedWith(r, 400, 'VAL-NAME') && appQ(`SELECT count(*) FROM auth.users WHERE email = 'longo-${RUN}@exemplo.test'`) === '0', r.text);
+  appQ(`INSERT INTO public.profiles (id, office_id, email, full_name, role) VALUES (gen_random_uuid(), '${comNome.id}', 'convite-${RUN}@exemplo.test', 'Convidado', 'member')`);
+  const convidado = await office('convite', { officeName: 'Tentativa de Troca', login: false });
+  check('quem entra por convite nao muda o nome do escritorio', convidado.id === comNome.id && nameOf(comNome) === 'Atelie Pedra & Luz', [convidado.id, nameOf(comNome)]);
+  await subscriber(comNome);
+  r = await app('PATCH', '/api/v1/office', comNome.token, { name: 'Studio Horizonte' });
+  check('o escritorio troca o nome no app', ok(r) && r.json.data.name === 'Studio Horizonte', r.text);
+  for (let i = 0; i < 25 && billed(comNome) !== 'Studio Horizonte'; i++) await sleep(200);
+  check('e a cobranca passa a mostrar o nome novo na hora', billed(comNome) === 'Studio Horizonte', billed(comNome));
+  r = await app('PATCH', '/api/v1/office', semNome.token, { name: 'Sem Contrato' });
+  await sleep(600);
+  check('escritorio que nunca abriu a assinatura: troca o nome e nao vira cliente', ok(r) && billed(semNome) === '', [r.text, billed(semNome)]);
+  admQ(`UPDATE customers SET name = 'Nome Antigo' WHERE office_id = '${comNome.id}'`);
+  await sync();
+  check('nome antigo na cobranca (aviso perdido): a busca de hora em hora acerta', billed(comNome) === 'Studio Horizonte', billed(comNome));
+  r = await req(ADM, 'POST', V1 + '/clientes/nome', { body: { tramo_office_id: comNome.id, office_name: 'Invasor' } });
+  check('troca de nome sem assinatura: 401 e nada muda', r.status === 401 && billed(comNome) === 'Studio Horizonte', r.text);
 
   // ================================================================================================================
   section('o que o escritorio fez na tela da assinatura');

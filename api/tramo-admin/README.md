@@ -381,6 +381,10 @@ Regras:
 - Cupom: o desconto entra antes do link; a nota e os estornos seguem o valor pago (seção Cupons acima).
 - Mudança de plano (publicação nova): **ganho** vale na hora (`license.updated`); **perda ou preço maior** só na primeira renovação depois do aviso e dos dias de aviso, e só se o e-mail de aviso saiu; **preço menor** na próxima renovação, sem aviso; `keep_existing` não mexe em quem já assina.
 - Quem paga uma fatura atrasada de uma assinatura **encerrada por falta de pagamento** é reativado e **recomeça no dia do pagamento** (que passa a ser a data-base): os meses parados não são cobrados e as outras cobranças em aberto são canceladas. A multa e os juros da fatura paga continuam valendo. Assinatura só suspensa (ainda não encerrada) mantém o período da fatura. *(Resposta do Pedro, 24/12/2026.)*
+- **Nota depois do pagamento (migration 032):** com `tax_auto_issue` desligado (padrão), a nota nasce com `awaiting_command` e a etapa `waiting`; `POST /tax-invoices/{id}/retry` a libera. Ligado, o agendador cria sozinho.
+- **E-mails do link e da nota (migration 033):** o agendador manda `payment_link` (link mais novo da primeira cobrança, ainda sem pagamento; um por link) e `tax_issued` (nota já na prefeitura ou registrada à mão, com número; um por nota). Nota só criada no Bling não gera e-mail.
+- **Pedido de teste a cada pagamento (migration 032):** só na homologação, com o Bling no ambiente de homologação e `bling.order_on_payment` ligado (padrão). A etapa `bling_orders` do agendador cria o pedido no contato de teste, com o valor pago; na dúvida sobre a resposta do Bling, não repete.
+- **Nome do escritório:** `POST /v1/clientes/nome` (assinada) quando muda no app, e a busca de uso acerta o que tiver ficado para trás. Nunca cria cliente.
 - **Nota fiscal:** é criada no Bling e **não** vai para a prefeitura (Receita): o campo `send_to_city` da integração vem desligado (migration 017), e a nota fica marcada `sent_to_city: false`.
 
 **Conferência dos pagamentos:** além do aviso do Mercado Pago, o agendador consulta lá as cobranças em aberto dos últimos 60 dias de `reconcile_hours` em `reconcile_hours` (Configurações, 1 a 24; padrão 1). Três falhas seguidas do Mercado Pago encerram a rodada.
@@ -391,6 +395,7 @@ Regras:
 |---|---|
 | `GET /v1/tax-invoices?stage=&q=` | as 200 notas mais novas e a contagem por situação: `to_create`, `to_send` (criada no Bling, falta a prefeitura), `sent`, `failed`, `review`, `canceled` |
 | `POST /v1/tax-invoices/{id}/retry` | põe de novo na fila a nota que falhou e fecha a pendência dela |
+| `POST /v1/tax-invoices/{id}/external` | `{number}`: registra a nota que já foi emitida direto no Bling (nada é enviado) |
 | `POST /v1/tax-invoices/{id}/refresh` | pergunta ao Bling como a nota está |
 | `POST /v1/tax-invoices/{id}/send` | **emissão de verdade**: envia à prefeitura. Desligado de fábrica: só com `manual_send` = `sim` na integração Nota fiscal, e o valor máximo do ambiente também vale |
 

@@ -5,6 +5,7 @@ import { getUso, type EscritorioEmUso } from '../lib/api';
 import { dataHora, numero } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
+import { useUsoAtual } from '../lib/useUsoAtual';
 import { FASE, situacaoDoEspaco, tamanho } from '../lib/uso';
 import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
 import { Barra } from '../components/Grafico';
@@ -23,6 +24,7 @@ const GRADE = 'md:grid-cols-[minmax(0,1.4fr)_90px_100px_90px_minmax(0,1.3fr)_28p
 export default function Consumo() {
   useTitulo('Consumo por escritório');
   const { data: p, error, recarregar } = useAsync((s) => getUso(30, s), 'consumo');
+  const { atualizando } = useUsoAtual(p?.settings, recarregar);
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState('storage');
   const [prazos, setPrazos] = useState(false);
@@ -42,7 +44,7 @@ export default function Consumo() {
           <h1 className="text-[26px] leading-tight">Consumo por escritório</h1>
           <p className="mt-1 text-paper-300">
             Quanto cada um usa de requisições, dados e espaço.
-            {p?.settings.synced_at && <span className="text-paper-500"> Dados de {dataHora(p.settings.synced_at)}.</span>}
+            {p && <span className="text-paper-500"> {atualizando ? 'Buscando os dados de agora…' : p.settings.synced_at ? `Dados de ${dataHora(p.settings.synced_at)}.` : ''}</span>}
           </p>
         </div>
         <button type="button" onClick={() => setPrazos(true)} disabled={!p} className="botao-discreto !py-2">

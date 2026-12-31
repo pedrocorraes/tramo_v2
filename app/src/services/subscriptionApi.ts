@@ -49,6 +49,8 @@ export interface OpenInvoice {
   due_date: string;
   principal_cents: number;
   discount_cents: number;
+  /** Mercado Pago em modo de teste (homologacao): paga-se com o comprador de teste, em janela anonima */
+  test_payment?: boolean;
 }
 
 export interface Subscription {
@@ -80,6 +82,8 @@ export interface Invoice {
   paid_cents: number | null;
   paid_at: string | null;
   receipt_url: string | null;
+  /** o link de pagamento ja criado, so enquanto a cobranca esta em aberto */
+  open_checkout?: { url: string | null; expires_at: string } | null;
 }
 
 export interface TaxInvoice {

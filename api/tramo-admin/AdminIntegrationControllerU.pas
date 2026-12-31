@@ -35,6 +35,12 @@ type
     [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-CUSTOMER)', TAdminErrorResponse)]
     procedure UpsertCustomerRoute;
 
+    [MVCPath('/clientes/nome')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Integra'#$00E7''#$00E3'o (Tramo)', 'Muda o nome de um cliente j'#$00E1' cadastrado (tramo_office_id, office_name). N'#$00E3'o cria cliente. Chamada assinada.', 'integrationRenameCustomer')]
+    [MVCSwagResponses(200, 'data: renamed')]
+    procedure RenameCustomerRoute;
+
     [MVCPath('/sessoes-gestao')]
     [MVCHTTPMethod([httpPOST])]
     [MVCSwagSummary('Integra'#$00E7''#$00E3'o (Tramo)', 'Gera o link de uso '#$00FA'nico (poucos minutos) para o S'#$00F3'cio abrir a tela de gest'#$00E3'o da assinatura. O front troca o c'#$00F3'digo por uma sess'#$00E3'o em POST /gestao/sessao.', 'integrationCreateLink')]
@@ -211,6 +217,25 @@ begin
         RenderCreated(LData)
       else
         RenderOk(LData);
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminIntegrationController.RenameCustomerRoute;
+var
+  LBody: TJSONObject;
+begin
+  LBody := nil;
+  try
+    try
+      VerifyIntegration(True);
+      LBody := ReadBody;
+      RenderOk(RenameCustomer(LBody));
     except
       on E: Exception do
         RenderException(E);

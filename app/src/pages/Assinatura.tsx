@@ -160,6 +160,19 @@ const ManageSubscription: React.FC = () => {
     else setBusy(false);
   };
 
+  /** Cria o link sem sair da tela (a primeira cobranca, quando o link venceu). */
+  const generateLink = async ({ id: invoiceId }: OpenInvoice) => {
+    if (!token) return;
+    setBusy(true);
+    setError(null);
+    const r = await gestao(token).pay(invoiceId);
+    if (accept(r)) {
+      if (!r.data.checkout.url) setPayCodes(r.data);
+      await load();
+    }
+    setBusy(false);
+  };
+
   const askCancel = async () => {
     if (!token) return;
     setBusy(true);
@@ -191,6 +204,13 @@ const ManageSubscription: React.FC = () => {
   const textOf = (key: FeatureKey | BaseKey) => featureText({ texts }, key);
 
   const sub = data?.subscription ?? null;
+  // renovacao: a pagina de pagamento do Tramo, que nao vence; primeira cobranca: o link que o provedor ja criou
+  const open = sub?.open_invoice;
+  const checkout = open && data?.invoices.find((i) => i.id === open.id)?.open_checkout;
+  const payUrl = !open ? null
+    : open.kind !== 'first' ? new URL(paymentPageUrl(open.id), window.location.origin).href
+    : checkout?.url && new Date(checkout.expires_at).getTime() > Date.now() ? new URL(checkout.url, window.location.origin).href
+    : null;
   const canContract = !sub || sub.status === 'canceled' || sub.status === 'pending';
   const loading = !expired && !data && (!!code || !!token) && !error;
 
@@ -250,6 +270,8 @@ const ManageSubscription: React.FC = () => {
                 preview={preview}
                 busy={busy}
                 onPay={pay}
+                payUrl={payUrl}
+                onGenerateLink={generateLink}
                 onAskCancel={askCancel}
                 onDismissCancel={() => setPreview(null)}
                 onConfirmCancel={confirmCancel}

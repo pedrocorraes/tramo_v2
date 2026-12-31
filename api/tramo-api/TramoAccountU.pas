@@ -44,7 +44,7 @@ procedure ValidatePassword(const APassword: string);
 { As duas caixinhas do cadastro, cada uma 'true', 'false' ou '' (a tela nao perguntou: convite, versao antiga do app).
   AContactConsent (e-mails sobre o uso da conta) e obrigatoria: 'false' recusa o cadastro. ANewsConsent (novidades) e
   opcional. Ficam na conta, com a data e a versao do texto mostrado (LGPD: provar o que foi aceito e quando). }
-function RegisterAccount(const AEmail, APassword, AName, AContactConsent, ANewsConsent: string): TTramoRegistration;
+function RegisterAccount(const AEmail, APassword, AName, AContactConsent, ANewsConsent, AOfficeName: string): TTramoRegistration;
 
 { Login por e-mail e senha. Conta arquivada ou bloqueada falha com a mesma mensagem de senha errada. Conta ainda nao
   confirmada falha com 403 AUTH-EMAIL-NOT-CONFIRMED, mas so DEPOIS de a senha estar certa (nao revela a conta). }
@@ -389,7 +389,7 @@ begin
     Result := GuardedLogin(LEmail, APassword, LockoutKey, LAccount, False);
 end;
 
-function RegisterAccount(const AEmail, APassword, AName, AContactConsent, ANewsConsent: string): TTramoRegistration;
+function RegisterAccount(const AEmail, APassword, AName, AContactConsent, ANewsConsent, AOfficeName: string): TTramoRegistration;
 var
   LId, LHash, LMeta, LConfirm, LEmail, LToken: string;
   LMetaObj: TJSONObject;
@@ -401,6 +401,8 @@ begin
   ValidatePassword(APassword);
   if AContactConsent = 'false' then
     raise ETramoHttp.Create(422, 'VAL-CONSENT', Pt('Para criar a conta, \u00e9 preciso permitir os e-mails sobre o uso do Tramo'));
+  if Length(Trim(AOfficeName)) > 200 then
+    raise ETramoHttp.Create(400, 'VAL-NAME', Pt('Nome grande demais'));
 
   LRequire := RequireEmailConfirmation;
   { Adotar convite de pessoa que so digitou o e-mail so e seguro se a conta nao entra antes de provar a caixa de e-mail. }
@@ -411,6 +413,9 @@ begin
   LMetaObj := TJSONObject.Create;
   try
     LMetaObj.AddPair('name', Trim(AName));
+    { opcional: o gatilho name_new_office (020) usa no escritorio que nasce com a conta }
+    if Trim(AOfficeName) <> '' then
+      LMetaObj.AddPair('office_name', Trim(AOfficeName));
     if AContactConsent <> '' then
       LMetaObj.AddPair('contact_consent', TJSONBool.Create(AContactConsent = 'true'));
     if ANewsConsent <> '' then
