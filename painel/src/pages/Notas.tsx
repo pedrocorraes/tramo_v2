@@ -51,7 +51,7 @@ export default function Notas() {
   const [noBling, setNoBling] = useState<NotaFiscal | null>(null);
   const [numero, setNumero] = useState('');
   const { data, error, recarregar } = useAsync((s) => listNotas({ stage: etapa, q: termo }, s), `notas:${etapa}:${termo}`);
-  const paginas = usePaginas('notas', data?.items ?? [], 8, `${etapa}:${termo}`);
+  const paginas = usePaginas('notas', data?.items ?? [], `${etapa}:${termo}`);
   const total = Object.values(data?.counts ?? {}).reduce((s, n) => s + n, 0);
 
   async function fazer(n: NotaFiscal, acao: 'retry' | 'refresh' | 'send') {

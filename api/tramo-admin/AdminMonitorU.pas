@@ -21,6 +21,9 @@ function MonitorPageJson: string;
 { Quantos alertas abertos e quantos criticos: o numero que aparece no menu. }
 function MonitorSummaryJson: string;
 
+{ Passe assinado para o painel consultar o medidor de desempenho (api/medidor) sem passar por esta API. }
+function MeterPassJson: string;
+
 { Grava a configuracao. 422 VAL-MONITOR. }
 procedure SaveMonitorSettings(const ABody: TJSONObject; const AUser, AIp: string);
 
@@ -52,6 +55,7 @@ uses
   AdminEmailU,
   AdminGlobalsU,
   AdminIntegrationsU,
+  AdminLoginBlockU,
   AdminProviderU,
   AdminUtilU;
 
@@ -68,6 +72,7 @@ const
   { quebra de linha das listas do e-mail: vira <br> depois que o modelo ja escapou os valores }
   LINE_MARK = #$2028;
   REPORT_LATE_MIN = 15;
+  METER_PASS_HOURS = 12;
 
 type
   TMonitorConfig = record
@@ -165,6 +170,22 @@ begin
     Result := ANo;
 end;
 
+{ ---- passe do medidor ---- }
+
+function MeterPassJson: string;
+var
+  LSecret: string;
+  LUntil: TDateTime;
+  LStamp: string;
+begin
+  LSecret := Trim(GCfg.Get('medidor.secret', ''));
+  if Length(LSecret) < 32 then
+    raise EAdminHttp.Create(503, 'METER-OFF', 'O medidor de desempenho n'#$00E3'o est'#$00E1' instalado neste ambiente. Ele entra na pr'#$00F3'xima publica'#$00E7#$00E3'o.');
+  LUntil := IncHour(RealNowUtc, METER_PASS_HOURS);
+  LStamp := IntToStr(DateTimeToUnix(LUntil, True));
+  Result := '{"pass":' + JsonQuote(LStamp + '.' + HmacSha256Hex(LSecret, 'medidor.' + LStamp)) + ',"expires_at":' + JsonQuote(IsoUtc(LUntil)) + '}';
+end;
+
 { ---- o que o servidor informa ---- }
 
 function ServiceName(const AService: string): string;
@@ -178,13 +199,15 @@ begin
   else if AService = 'admin' then
     Result := 'API do painel'
   else if AService = 'web' then
-    Result := 'Servidor web'
+    Result := 'FrontEnd VPS'
   else if AService = 'sendmail' then
-    Result := 'Envio de e-mail'
+    Result := 'Servidor SMTP'
   else if AService = 'audit' then
-    Result := 'Painel de auditoria'
+    Result := 'Registros para Auditoria'
+  else if AService = 'medidor' then
+    Result := 'Medidor de Desempenho'
   else if AService = 'mailpit' then
-    Result := 'Caixa de e-mails de teste'
+    Result := 'MailPit'
   else
     Result := AService;
 end;
@@ -575,13 +598,13 @@ begin
   if LUntil = '' then
     Exit;
   LRows := GDb.Query('SELECT a.id, a.username, a.action, a.entity_id, a.ip, ' +
-    'COALESCE(jsonb_extract_path_text(a.detail, ''username''), jsonb_extract_path_text(a.detail, ''name''), a.entity_id) AS target, ' +
+    'jsonb_extract_path_text(a.detail, ''until'') AS until, COALESCE(jsonb_extract_path_text(a.detail, ''username''), jsonb_extract_path_text(a.detail, ''name''), a.entity_id) AS target, ' +
     'CASE WHEN a.action = ''login'' THEN (SELECT count(*) FROM admin_audit f WHERE f.action IN (''login_failed'', ''two_factor_failed'') AND f.username = a.username ' +
     'AND f.at BETWEEN a.at - interval ''15 minutes'' AND a.at) ELSE 0 END AS failures ' +
     'FROM admin_audit a WHERE a.id > CAST(:l AS bigint) AND a.id <= CAST(:u AS bigint) AND a.action IN (''login'', ''user.create'', ' +
     '''user_created'', ''user.reset_password'', ''user.reactivate'', ''integration.values'', ''integration.reveal'', ' +
     '''integration.environment'', ''backup.destination'', ''storage.config'', ''user.reset_two_factor'', ''two_factor.disable'', ' +
-    '''two_factor.policy'', ''two_factor.recovery_used'', ''two_factor_throttled'') ORDER BY a.id', [PTxt('l', LLast), PTxt('u', LUntil)]);
+    '''two_factor.policy'', ''two_factor.recovery_used'', ''two_factor_throttled'', ''login_blocked'') ORDER BY a.id', [PTxt('l', LLast), PTxt('u', LUntil)]);
   try
     for LRow in LRows do
     begin
@@ -597,6 +620,10 @@ begin
             Format('%s entrou depois de %d tentativas erradas, do endere'#$00E7'o %s. Confirme com a pessoa; se n'#$00E3'o foi ela, redefina a senha em Usu'#$00E1'rios.',
             [LUser, LFailures, LIp]));
       end
+      else if LAction = 'login_blocked' then
+        RecordEvent('event.login_blocked', ST_WARN, 'Endere'#$00E7'o bloqueado por senhas erradas',
+          Format('O endere'#$00E7'o %s insistiu em entrar no painel e foi bloqueado sozinho at'#$00E9' %s. Se for algu'#$00E9'm da equipe, libere em Monitor e alertas.',
+          [LIp, StringReplace(VarText(LRow['until']), 'as', #$00E0's', [])]))
       else if LAction = 'two_factor_throttled' then
       begin
         { a tentativa continua gerando registros: um aviso por hora basta }
@@ -803,7 +830,8 @@ begin
     ', ''ack_at'', ' + SqlIso('ack_at') + ', ''ack_by'', ack_by) AS text) AS j ';
   LSettings := QueryJsonText('SELECT CAST(json_build_object(''enabled'', enabled, ''alert_email'', alert_email, ''min_severity'', min_severity, ' +
     '''repeat_hours'', repeat_hours, ''notify_actions'', notify_actions, ''disk_percent'', disk_percent, ''cert_days'', cert_days, ' +
-    '''login_failures'', login_failures, ''last_report_at'', ' + SqlIso('last_report_at') + ', ''last_run_at'', ' + SqlIso('last_run_at') +
+    '''login_failures'', login_failures, ''login_block'', login_block, ''login_block_after'', login_block_after, ' +
+    '''login_block_hours'', login_block_hours, ''last_report_at'', ' + SqlIso('last_report_at') + ', ''last_run_at'', ' + SqlIso('last_run_at') +
     ', ''last_sent_at'', ' + SqlIso('last_sent_at') + ', ''last_error'', last_error) AS text) AS j FROM monitor_settings WHERE id = 1', nil);
   LChecks := QueryJsonRows('SELECT CAST(json_build_object(''key'', key, ''area'', area, ''title'', title, ''status'', status, ''value'', value, ' +
     '''message'', message, ''since'', ' + SqlIso('since') + ', ''checked_at'', ' + SqlIso('checked_at') + ') AS text) AS j ' +
@@ -812,14 +840,14 @@ begin
     'ORDER BY CASE severity WHEN ''critical'' THEN 1 ELSE 2 END, opened_at DESC, id DESC', nil);
   LHistory := QueryJsonRows('SELECT ' + ALERT + LTimes + 'FROM monitor_alerts WHERE closed_at IS NOT NULL ' +
     'ORDER BY opened_at DESC, id DESC LIMIT 100', nil);
-  Result := '{"settings":' + LSettings + ',"checks":' + LChecks + ',"open":' + LOpen + ',"history":' + LHistory +
+  Result := '{"settings":' + LSettings + ',"checks":' + LChecks + ',"open":' + LOpen + ',"history":' + LHistory + ',"blocks":' + LoginBlocksJson +
     ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + ',"environment":' + JsonQuote(ServerEnvironment) + '}';
 end;
 
 procedure SaveMonitorSettings(const ABody: TJSONObject; const AUser, AIp: string);
 var
   LEmail, LMin: string;
-  LRepeat, LDisk, LCert, LLogin: Int64;
+  LRepeat, LDisk, LDiskMin, LCert, LLogin: Int64;
 
   function Flag(const AName, ALabel: string): string;
   begin
@@ -835,7 +863,8 @@ var
   end;
 
 var
-  LEnabled, LActions: string;
+  LEnabled, LActions, LBlock: string;
+  LBlockAfter, LBlockHours: Int64;
 begin
   LEmail := Trim(JStr(ABody, 'alert_email'));
   if (LEmail <> '') and not IsValidEmail(LEmail) then
@@ -846,21 +875,30 @@ begin
   LEnabled := Flag('enabled', 'Avisos por e-mail');
   LActions := Flag('notify_actions', 'A'#$00E7#$00F5'es sens'#$00ED'veis');
   LRepeat := Int('repeat_hours', 'Lembrar a cada', 1, 168);
-  LDisk := Int('disk_percent', 'Disco em uso', 50, 95);
+  { fora da producao o limite pode ser baixo, para provocar o alerta num teste }
+  LDiskMin := 1;
+  if IsProductionEnv then
+    LDiskMin := 50;
+  LDisk := Int('disk_percent', 'Disco em uso', LDiskMin, 95);
   LCert := Int('cert_days', 'Dias do certificado', 3, 60);
   LLogin := Int('login_failures', 'Senhas erradas', 5, 500);
+  LBlock := Flag('login_block', 'Bloqueio autom'#$00E1'tico');
+  LBlockAfter := Int('login_block_after', 'Bloquear depois de', 5, 500);
+  LBlockHours := Int('login_block_hours', 'Bloquear por', 1, 720);
   RunTx(
     procedure(const ATx: IFwkTransaction)
     begin
       { endereco ou envio mudou: a proxima rodada ja tenta, sem esperar os 10 minutos }
       GDb.Execute('UPDATE monitor_settings SET enabled = CAST(:e AS boolean), alert_email = :m, min_severity = :s, ' +
         'repeat_hours = CAST(:r AS integer), notify_actions = CAST(:a AS boolean), disk_percent = CAST(:d AS integer), ' +
-        'cert_days = CAST(:c AS integer), login_failures = CAST(:l AS integer), updated_at = now(), updated_by = :u, last_error = '''' WHERE id = 1',
+        'cert_days = CAST(:c AS integer), login_failures = CAST(:l AS integer), login_block = CAST(:b AS boolean), ' +
+        'login_block_after = CAST(:ba AS integer), login_block_hours = CAST(:bh AS integer), updated_at = now(), updated_by = :u, last_error = '''' WHERE id = 1',
         [PTxt('e', LEnabled), PTxt('m', LEmail), PTxt('s', LMin), PNum('r', LRepeat), PTxt('a', LActions), PNum('d', LDisk),
-         PNum('c', LCert), PNum('l', LLogin), PTxt('u', AUser)], ATx);
+         PNum('c', LCert), PNum('l', LLogin), PTxt('b', LBlock), PNum('ba', LBlockAfter), PNum('bh', LBlockHours), PTxt('u', AUser)], ATx);
       AuditAdd(ATx, AUser, 'monitor.settings', 'monitor_settings', '', AIp, '{"enabled":' + LEnabled + ',"alert_email":' + JsonQuote(LEmail) +
         ',"min_severity":' + JsonQuote(LMin) + ',"repeat_hours":' + IntToStr(LRepeat) + ',"notify_actions":' + LActions +
-        ',"disk_percent":' + IntToStr(LDisk) + ',"cert_days":' + IntToStr(LCert) + ',"login_failures":' + IntToStr(LLogin) + '}');
+        ',"disk_percent":' + IntToStr(LDisk) + ',"cert_days":' + IntToStr(LCert) + ',"login_failures":' + IntToStr(LLogin) +
+        ',"login_block":' + LBlock + ',"login_block_after":' + IntToStr(LBlockAfter) + ',"login_block_hours":' + IntToStr(LBlockHours) + '}');
     end);
 end;
 

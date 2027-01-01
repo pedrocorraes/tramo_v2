@@ -1,14 +1,14 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 /**
- * Listas longas em páginas, para a tela caber na altura de um notebook. A página de cada lista fica guardada enquanto o
+ * Listas de registros em páginas de 10. Só os quadros pequenos dentro de outra tela pedem menos (`porPagina`). A página de cada lista fica guardada enquanto o
  * painel está aberto: abrir um item e voltar cai na mesma página. Quando o filtro muda (`chave`), volta para a primeira.
  */
 const lembradas = new Map<string, { chave: string; pagina: number }>();
 
 // eslint-disable-next-line react-refresh/only-export-components
-export function usePaginas<T>(lista: string, itens: readonly T[], porPagina: number, chave = '') {
+export function usePaginas<T>(lista: string, itens: readonly T[], chave = '', porPagina = 10) {
   const [estado, setEstado] = useState(() => lembradas.get(lista) ?? { chave, pagina: 0 });
   const total = Math.max(1, Math.ceil(itens.length / porPagina));
   const pagina = Math.min(estado.chave === chave ? estado.pagina : 0, total - 1);
@@ -51,5 +51,24 @@ export function Paginador({ p, aindaHa = false, aoBuscarMais, buscando = false }
         </button>
       </div>
     </nav>
+  );
+}
+
+interface ListaProps<T> {
+  /** Nome que identifica a lista, para lembrar a página ao voltar. */
+  nome: string;
+  itens: readonly T[];
+  className?: string;
+  children: (item: T, n: number) => ReactNode;
+}
+
+/** Uma lista <ul> já com as páginas, para quando não há filtro nem cabeçalho. */
+export function ListaEmPaginas<T>({ nome, itens, className = 'cartao divide-y divide-ink-700', children }: ListaProps<T>) {
+  const { visiveis, ...p } = usePaginas(nome, itens);
+  return (
+    <>
+      <ul className={className}>{visiveis.map((x, n) => children(x, p.pagina * p.porPagina + n))}</ul>
+      <Paginador p={p} />
+    </>
   );
 }

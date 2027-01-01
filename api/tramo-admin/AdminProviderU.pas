@@ -561,7 +561,7 @@ end;
 
 procedure TSendmailMailer.Send(const AKind, AToEmail, ASubject, AHtml: string);
 var
-  LUrl, LKey, LSmtp, LFrom: string;
+  LUrl, LKey, LSmtp, LFrom, LReply: string;
   LBody: TJSONObject;
   LClient: THttpClient;
   LStream: TStringStream;
@@ -584,6 +584,10 @@ begin
     LBody.AddPair('subject', ASubject);
     LBody.AddPair('html', AHtml);
     LBody.AddPair('from', LFrom);
+    { o remetente costuma ser um nao-responda: a resposta do cliente vai para o suporte da empresa, se ele estiver cadastrado }
+    LReply := QueryScalar('SELECT btrim(email_support) FROM company WHERE id = 1', nil);
+    if IsValidEmail(LReply) then
+      LBody.AddPair('replyTo', LReply);
     LStream := TStringStream.Create(LBody.ToJSON, TEncoding.UTF8);
     LClient.ConnectionTimeout := 10000;
     LClient.ResponseTimeout := 45000;

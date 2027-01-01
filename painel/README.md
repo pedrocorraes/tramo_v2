@@ -105,6 +105,10 @@ Regras que valem para as próximas telas:
 
 "A prancheta à noite": superfícies em cinza-azulado puxado para o azul-petróleo da marca, um único destaque (o azul-petróleo do Tramo, clareado para o escuro), letra de carimbo de prancha (Barlow Condensed) nos rótulos, Schibsted Grotesk no texto e IBM Plex Mono nos números e códigos. O elemento de desenho do painel é a **cota**: a linha de medida de arquitetura, com linhas de chamada e traço inclinado nas pontas. Ela mede os limites dos planos numa escala comum (`components/Cota.tsx`) e "sem limite" vai até o fim com uma seta. Na tela de entrada, a escada de três degraus é o "tramo" do nome e a ordem Basic → Pro → Premium. Animação só no traçado da cota e na entrada dos cartões; `prefers-reduced-motion` desliga tudo.
 
+## O que mudou (novidades por versão)
+
+A tela `/versoes`, aberta pelo rodapé do menu, mostra `src/lib/versoes.ts`. Ao terminar uma entrega, acrescente nela as mudanças **antes de publicar**, em linguagem de quem usa. O número é `ano.mês.dia.sequencial` (ex.: `2027.01.01.1`); a segunda versão do mesmo dia termina em `.2`. Uma versão nova acende o aviso no menu de cada pessoa até ela abrir a tela.
+
 ## Próximas entregas (sugestão)
 
 1. ~~Criar um plano ou pacote novo~~ (feito: cadastro em passos, 18/12/2026).

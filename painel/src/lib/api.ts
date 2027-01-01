@@ -7,6 +7,9 @@
 
 const BASE = (import.meta.env.VITE_ADMIN_API_URL || '/admin-api/v1').replace(/\/+$/, '');
 
+/** O medidor de desempenho é outro programa, no mesmo domínio da API (lib/medidor.ts). */
+export const ENDERECO_DO_MEDIDOR = (import.meta.env.VITE_MEDIDOR_URL || BASE.replace(/\/admin-api\/v1$/, '/medidor/v1')).replace(/\/+$/, '');
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -633,7 +636,8 @@ export interface CampoDeIntegracao {
   key: string;
   label: string;
   help: string;
-  kind: 'text' | 'url' | 'number' | 'bool' | 'email';
+  /** money: guardado em centavos; a tela mostra e recebe em reais. */
+  kind: 'text' | 'url' | 'number' | 'bool' | 'email' | 'money';
   secret: boolean;
   required: boolean;
   default: string;
@@ -740,10 +744,13 @@ export const resetEmailTemplate = (kind: string) => api.post<ModeloDeEmailComple
 export const previewEmailTemplate = (kind: string, body: { subject: string; html: string }, signal?: AbortSignal) =>
   api.post<PreviaDeEmail>(`/email-templates/${encodeURIComponent(kind)}/preview`, body, signal);
 
-export const listAudit =(f: { username?: string; action?: string; before?: number }, signal?: AbortSignal) => {
+/** `from` e `to`: dias AAAA-MM-DD, os dois incluídos. */
+export const listAudit = (f: { username?: string; action?: string; from?: string; to?: string; before?: number }, signal?: AbortSignal) => {
   const p = new URLSearchParams({ limit: '100' });
   if (f.username) p.set('username', f.username);
   if (f.action) p.set('action', f.action);
+  if (f.from) p.set('from', f.from);
+  if (f.to) p.set('to', f.to);
   if (f.before) p.set('before_id', String(f.before));
   return api.get<RegistroDeAuditoria[]>(`/audit?${p.toString()}`, signal);
 };
@@ -770,6 +777,8 @@ export interface DestinoDoBackup {
   folder: string;
   bucket: string;
   key_id: string;
+  /** FTP com TLS: o certificado próprio do servidor, confirmado por quem cadastrou. Vazio = certificado comum. */
+  cert_pin: string;
   updated_at: string;
   updated_by: string | null;
 }
@@ -795,7 +804,32 @@ export interface RegraDoBackup {
   keep_remote_days: number;
 }
 
+/** O certificado que o servidor de destino apresentou, quando o teste parou nele. */
+export interface CertificadoDoDestino {
+  pin: string;
+  sha256: string;
+  name: string;
+  /** AAAA-MM-DD */
+  until: string;
+}
+
+/** Pedido do painel ao servidor: testar um destino ou copiar um tipo agora. */
+export interface PedidoAoServidor {
+  id: number;
+  kind: 'test' | 'run';
+  item: TipoDeDado | '';
+  status: 'pending' | 'running' | 'ok' | 'failed';
+  message: string;
+  requested_by: string;
+  requested_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  certificate: CertificadoDoDestino | null;
+}
+
 export interface SituacaoDoTipo extends RegraDoBackup {
+  /** O último "Fazer agora", se foi nas últimas 24 horas. */
+  request: PedidoAoServidor | null;
   last_run: ExecucaoDoBackup | null;
   last_ok_at: string | null;
 }
@@ -806,6 +840,8 @@ export interface PaginaDoBackup {
   runs: ExecucaoDoBackup[];
   alert_email: string;
   password_on_server: boolean | null;
+  /** O servidor já tem o programa que atende os pedidos do painel. */
+  host_ready: boolean;
   email_real: boolean;
 }
 
@@ -815,6 +851,10 @@ export const getBackup = (signal?: AbortSignal) => api.get<PaginaDoBackup>('/bac
 export const putBackupRules = (body: { alert_email: string; items: RegraDoBackup[] }) => api.put<PaginaDoBackup>('/backup', body);
 export const createBackupDestination = (body: NovoDestino) => api.post<PaginaDoBackup>('/backup/destinations', body);
 export const updateBackupDestination = (id: number, body: NovoDestino) => api.put<PaginaDoBackup>(`/backup/destinations/${id}`, body);
+/** Pede o teste do destino como está na tela; `id` só na edição (senha vazia usa a guardada). */
+export const testBackupDestination = (body: NovoDestino & { id?: number }) => api.post<{ id: number }>('/backup/destinations/test', body);
+export const getBackupRequest = (id: number, signal?: AbortSignal) => api.get<PedidoAoServidor>(`/backup/requests/${id}`, signal);
+export const runBackupItem = (item: TipoDeDado) => api.post<PaginaDoBackup>(`/backup/items/${item}/run`, {});
 export const deleteBackupDestination = (id: number) => api.delete<PaginaDoBackup>(`/backup/destinations/${id}`);
 
 /* ------------------------------------------------------------------ onde ficam os arquivos dos clientes */
@@ -1175,6 +1215,20 @@ export interface RegrasDoMonitor {
   disk_percent: number;
   cert_days: number;
   login_failures: number;
+  /** Bloqueio automático do endereço que insiste em errar a senha do painel. */
+  login_block: boolean;
+  login_block_after: number;
+  login_block_hours: number;
+}
+
+export interface EnderecoBloqueado {
+  ip: string;
+  /** Tentativas recusadas na hora antes do bloqueio. */
+  attempts: number;
+  /** Tentativas feitas já bloqueado. */
+  hits: number;
+  blocked_at: string;
+  until_at: string;
 }
 
 export interface PaginaDoMonitor {
@@ -1182,6 +1236,7 @@ export interface PaginaDoMonitor {
   checks: ItemConferido[];
   open: AlertaDoMonitor[];
   history: AlertaDoMonitor[];
+  blocks: EnderecoBloqueado[];
   email_real: boolean;
   environment: 'dev' | 'hml' | 'prd';
 }
@@ -1189,9 +1244,11 @@ export interface PaginaDoMonitor {
 export const getMonitor = (signal?: AbortSignal) => api.get<PaginaDoMonitor>('/monitor', signal);
 export const getMonitorSummary = (signal?: AbortSignal) => api.get<{ open: number; critical: number }>('/monitor/summary', signal);
 export const putMonitorSettings = (body: RegrasDoMonitor) => api.put<PaginaDoMonitor>('/monitor', body);
+export const getPasseDoMedidor = () => api.get<{ pass: string; expires_at: string }>('/monitor/pass');
 export const runMonitor = () => api.post<PaginaDoMonitor>('/monitor/run');
 export const testMonitorEmail = () => api.post<{ sent: boolean }>('/monitor/test');
 export const ackMonitorAlert = (id: number) => api.post<PaginaDoMonitor>(`/monitor/alerts/${id}/ack`);
+export const liberarEndereco = (ip: string) => api.post<PaginaDoMonitor>('/monitor/blocks/release', { ip });
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* Uso do sistema, consumo por escritório e contatos (docs/METRICAS.md)                                               */
@@ -1252,11 +1309,17 @@ export interface EscritorioEmUso {
   users_used_7d: number;
   requests_per_day: number;
   records: number;
+  /** quantos registros de cada tipo; vazio até a primeira busca com a API do app atualizada */
+  record_counts: RegistrosPorTipo;
   storage_bytes: number;
   storage_limit_bytes: number | null;
   last_contact_at: string | null;
   no_contact: boolean;
 }
+
+export type TipoDeRegistro = 'projects' | 'tasks' | 'transactions' | 'clients' | 'briefings' | 'proposals' | 'quotes' | 'suppliers' | 'meetings' | 'hours' | 'comments';
+/** total e quantos entraram nos últimos 30 dias */
+export type RegistrosPorTipo = Partial<Record<TipoDeRegistro, { total: number; recent: number }>>;
 
 /** Um feriado ou recesso cadastrado; datas aaaa-mm-dd. */
 export interface Feriado {
@@ -1293,7 +1356,7 @@ export interface PaginaDeUso {
   /** os contatos do período, do mais novo ao mais antigo */
   contacts: ContatoNaLista[];
   today: { office_id: string; name: string; next_at: string; result: ResultadoDoContato; note: string; by_user: string }[];
-  screens: { screen: string; views: number; offices: number; trial: number; not_converted: number; subscriber: number }[];
+  screens: { screen: string; views: number; offices: number; trial: number; not_converted: number; subscriber: number; /** marcada para não entrar na lista */ ignored: boolean }[];
   email_real: boolean;
 }
 
@@ -1325,6 +1388,8 @@ export interface ContatoFeito {
 export type ContatoNaLista = ContatoFeito & { name: string; phase: FaseDoEscritorio };
 
 export interface DetalheDeUso {
+  /** de quando são os números */
+  settings: { synced_at: string | null; sync_error: string };
   /** fins de semana e feriados dos últimos 60 dias (holiday null = só fim de semana) */
   off_days: { day: string; holiday: string | null }[];
   office: EscritorioEmUso & {
@@ -1339,8 +1404,11 @@ export interface DetalheDeUso {
   };
   days: { day: string; requests: number; errors: number; visits: number; actions: number }[];
   screens: { screen: string; views: number }[];
+  /** os pedidos ao servidor nos últimos 30 dias: "GET /tasks/:id" */
+  routes: { route: string; requests: number; errors: number }[];
   contacts: ContatoFeito[];
-  templates: { kind: string; label: string }[];
+  /** coupon: o texto oferece um cupom, que precisa ser escolhido no envio. */
+  templates: { kind: string; label: string; coupon: boolean }[];
   email_real: boolean;
 }
 
@@ -1350,10 +1418,92 @@ export const anotarContato = (id: string, body: { channel: CanalDoContato; resul
   api.post<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/contacts`, body);
 export const registrarResposta = (id: string, contato: number, body: { reply: RespostaDoContato; on: string; note: string; next_at: string }) =>
   api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/contacts/${contato}/reply`, body);
-export const emailDeContato = (id: string, body: { kind: string; message: string; note: string; send: boolean }) =>
-  api.post<{ subject: string; html: string; to: string; sent: boolean }>(`/usage/offices/${encodeURIComponent(id)}/email`, body);
+export const emailDeContato = (id: string, body: { kind: string; coupon: string; message: string; note: string; send: boolean }, signal?: AbortSignal) =>
+  api.post<{ subject: string; html: string; to: string; sent: boolean }>(`/usage/offices/${encodeURIComponent(id)}/email`, body, signal);
+export const contarPagina = (screen: string, ignored: boolean) => api.put<{ screen: string; ignored: boolean }>('/usage/screens', { screen, ignored });
 export const marcarSemContato = (id: string, blocked: boolean) => api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/no-contact`, { blocked });
 export const pararNovidades = (id: string, stopped: boolean) => api.put<DetalheDeUso>(`/usage/offices/${encodeURIComponent(id)}/news`, { stopped });
 export const getPrazosDeUso = (signal?: AbortSignal) => api.get<PrazosDeUso>('/usage/settings', signal);
 export const gravarPrazosDeUso = (body: PrazosDeUso) => api.put<{ synced: boolean }>('/usage/settings', body);
 export const atualizarUso = () => api.post<{ synced: boolean }>('/usage/sync');
+
+/* ------------------------------------------------------------------------------------------------------------------ */
+/* Comunicações e Dashboard                                                                                             */
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+/** contact: o que a equipe fez; automatic: e-mail do sistema ao cliente; internal: aviso do sistema para a equipe. */
+export type OrigemDaComunicacao = 'contact' | 'automatic' | 'internal';
+export type SituacaoDoEnvio = 'sent' | 'pending' | 'failed';
+
+export type Comunicacao =
+  | (ContatoFeito & { source: 'contact'; name: string; email_id: number | null })
+  | {
+      source: 'automatic' | 'internal';
+      id: number;
+      office_id: string | null;
+      name: string;
+      at: string;
+      subject: string;
+      status: SituacaoDoEnvio;
+      to_email: string;
+      error: string;
+      email_id: number | null;
+    };
+
+export interface FiltroDeComunicacoes {
+  from: string;
+  to: string;
+  source: string;
+  situation: string;
+  channel: string;
+  user: string;
+  q: string;
+  page: number;
+}
+
+export interface PaginaDeComunicacoes {
+  page: number;
+  page_size: number;
+  total: number;
+  /** do período inteiro, sem os outros filtros */
+  summary: Record<'contacts' | 'offices' | 'replied' | 'interested' | 'waiting' | 'no_answer' | 'automatic' | 'internal' | 'pending' | 'failed', number>;
+  users: { username: string; name: string }[];
+  items: Comunicacao[];
+}
+
+export const getComunicacoes = (f: FiltroDeComunicacoes, signal?: AbortSignal) =>
+  api.get<PaginaDeComunicacoes>(`/communications?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`, signal);
+export const getEmailEnviado = (id: number, signal?: AbortSignal) =>
+  api.get<{ id: number; subject: string; html: string; to_email: string; at: string; status: SituacaoDoEnvio }>(`/communications/emails/${id}`, signal);
+
+/** Cada parte vem null se não deu para ler; as outras continuam valendo. */
+export interface DadosDoDashboard {
+  traffic:
+    | (Record<
+        'visits_7' | 'visits_prev_7' | 'active_7' | 'offices' | 'new_7' | 'trial' | 'trial_ending' | 'subscribers' | 'risk' | 'revenue_at_risk_cents' | 'storage_full' | 'follow_ups',
+        number
+      > & {
+        days: { day: string; visits: number; requests: number; errors: number }[];
+        off_days: { day: string; holiday: string | null }[];
+        synced_at: string | null;
+        sync_error: string;
+      })
+    | null;
+  finance:
+    | (Record<
+        'open_cents' | 'open_count' | 'overdue_cents' | 'overdue_count' | 'recurring_cents' | 'subscriptions' | 'exceptions' | 'notes_waiting' | 'notes_failed',
+        number
+      > & { months: { month: string; received_cents: number }[] })
+    | null;
+  communications: Record<'waiting' | 'replied' | 'contacts' | 'failed', number> | null;
+  monitor: {
+    open: { key: string; severity: Gravidade; title: string; detail: string; opened_at: string; acknowledged: boolean }[];
+    ok: number;
+    checks: number;
+    disk: string | null;
+    memory: string | null;
+    certificate_days: string | null;
+    last_report_at: string | null;
+  } | null;
+}
+export const getDashboard = (signal?: AbortSignal) => api.get<DadosDoDashboard>('/dashboard', signal);

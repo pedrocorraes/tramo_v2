@@ -56,7 +56,7 @@ garantir_env_admin() {
   grep -q '^INTEGRATION_APP_KEY=' .env || echo 'INTEGRATION_APP_KEY=tramo-api' >> .env
   grep -q '^LICENSE_WEBHOOK_APP_KEY=' .env || echo 'LICENSE_WEBHOOK_APP_KEY=tramo-admin' >> .env
   # Na homologacao o simulador assina os proprios avisos e precisa de um segredo (a Etapa 5 troca pelo do Mercado Pago).
-  for k in INTEGRATION_SECRET LICENSE_WEBHOOK_SECRET $( [ "$AMBIENTE" = hml ] && echo MP_WEBHOOK_SECRET ); do
+  for k in INTEGRATION_SECRET LICENSE_WEBHOOK_SECRET MEDIDOR_SECRET $( [ "$AMBIENTE" = hml ] && echo MP_WEBHOOK_SECRET ); do
     if [ -z "$(val $k)" ]; then
       s="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
       sed -i "/^$k=/d" .env
@@ -114,11 +114,15 @@ saude() {
   return 1
 }
 trocar_versao() { sed -i "s/^VERSAO=.*/VERSAO=$1/" .env; grep -q "^VERSAO=$1\$" .env || echo "VERSAO=$1" >> .env; }
-# Sobe a versao $1. Versao antiga sem a imagem do painel de auditoria (tramo-audit) ou da API administrativa
-# (tramo-admin) sobe sem eles: a volta para tras nunca falha por causa deles.
+# Sobe a versao $1. Versao antiga sem a imagem do painel de auditoria (tramo-audit), da API administrativa
+# (tramo-admin) ou do medidor (tramo-medidor) sobe sem eles: a volta para tras nunca falha por causa deles.
 subir() {
   local excluir=() servico servicos
-  for servico in audit admin; do
+  # a pasta tem de existir antes: se o Docker a criasse, ela seria do root e o medidor.sh nao gravaria nela
+  mkdir -p medidor && chmod 755 medidor
+  # a API administrativa (outro usuario) so cria arquivos vazios aqui; quem os ve e apaga e o pedidos.sh
+  mkdir -p pedidos && chmod 733 pedidos
+  for servico in audit admin medidor; do
     if ! docker image inspect "tramo-$servico:$1" > /dev/null 2>&1; then
       echo "AVISO: a versao $1 nao tem a imagem tramo-$servico; sobe sem ele"
       excluir+=("$servico")
@@ -242,6 +246,19 @@ if [ -f vigia.sh ]; then
   chmod 750 vigia.sh
   if ! ( crontab -l 2>/dev/null | grep -vF "$DIR/vigia.sh" || true; echo "* * * * * $DIR/vigia.sh > /dev/null 2>&1" ) | crontab -; then
     echo "AVISO: nao consegui agendar o vigia.sh no cron; um programa que travar nao sera reiniciado sozinho"
+  fi
+fi
+if [ -f medidor.sh ]; then
+  chmod 750 medidor.sh
+  ./medidor.sh || true
+  if ! ( crontab -l 2>/dev/null | grep -vF "$DIR/medidor.sh" || true; echo "* * * * * $DIR/medidor.sh > /dev/null 2>&1" ) | crontab -; then
+    echo "AVISO: nao consegui agendar o medidor.sh no cron; a aba Desempenho ficara sem processador e memoria"
+  fi
+fi
+if [ -f pedidos.sh ]; then
+  chmod 750 pedidos.sh
+  if ! ( crontab -l 2>/dev/null | grep -vF "$DIR/pedidos.sh" || true; echo "* * * * * $DIR/pedidos.sh > /dev/null 2>&1" ) | crontab -; then
+    echo "AVISO: nao consegui agendar o pedidos.sh no cron; os botoes Testar conexao e Fazer agora do painel nao respondem"
   fi
 fi
 if [ -f monitor.sh ]; then

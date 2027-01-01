@@ -122,6 +122,7 @@ uses
   AdminClockU,
   AdminDbU,
   AdminGlobalsU,
+  AdminLoginBlockU,
   AdminTwoFactorU,
   AdminUtilU;
 
@@ -211,7 +212,7 @@ begin
       lrThrottled:
         begin
           Context.Response.CustomHeaders.Values['Retry-After'] := IntToStr(LRetry);
-          RenderFail(429, 'THROTTLED', Format(Pt('Tentativas demais. Tente de novo em %d segundos.'), [LRetry]));
+          RenderFail(429, 'THROTTLED', 'Tentativas demais. Tente de novo em ' + WaitText(LRetry) + '.');
         end;
     else
       RenderFail(401, 'LOGIN-INVALID', Pt('Usu'#$00E1'rio ou senha inv'#$00E1'lidos.'));
@@ -243,7 +244,7 @@ begin
       clThrottled:
         begin
           Context.Response.CustomHeaders.Values['Retry-After'] := IntToStr(LRetry);
-          RenderFail(429, 'THROTTLED', Format(Pt('Tentativas demais. Tente de novo em %d segundos.'), [LRetry]));
+          RenderFail(429, 'THROTTLED', 'Tentativas demais. Tente de novo em ' + WaitText(LRetry) + '.');
         end;
       clExpired:
         RenderFail(401, 'TICKET-EXPIRED', Pt('O tempo para digitar o c'#$00F3'digo acabou. Entre com a senha de novo.'));
@@ -405,7 +406,7 @@ begin
       crThrottled:
         begin
           Context.Response.CustomHeaders.Values['Retry-After'] := IntToStr(LRetry);
-          RenderFail(429, 'THROTTLED', Format(Pt('Tentativas demais. Tente de novo em %d segundos.'), [LRetry]));
+          RenderFail(429, 'THROTTLED', 'Tentativas demais. Tente de novo em ' + WaitText(LRetry) + '.');
         end;
       crWrongCurrent:
         RenderFail(422, 'WRONG-PASSWORD', Pt('A senha atual n'#$00E3'o confere.'));

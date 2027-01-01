@@ -21,7 +21,7 @@ export default function Subscriptions() {
   const estado = useAsync((s) => billingStatus(s).catch(() => null), 'cobranca-estado');
   const lista = useAsync((s) => listSubscriptions({ status: situacao, q: termo }, s), `assinaturas:${situacao}:${termo}`);
   const assinaturas = lista.data;
-  const paginas = usePaginas('assinaturas', assinaturas ?? [], 10, `${situacao}:${termo}`);
+  const paginas = usePaginas('assinaturas', assinaturas ?? [], `${situacao}:${termo}`);
 
   return (
     <>

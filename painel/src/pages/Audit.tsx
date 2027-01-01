@@ -12,6 +12,7 @@ const ACAO: Record<string, string> = {
   logout: 'Saiu do painel',
   login_failed: 'Senha errada ao entrar',
   login_throttled: 'Entrada bloqueada por tentativas demais',
+  login_blocked: 'Endereço bloqueado por senhas erradas',
   password_changed: 'Trocou a senha',
   password_wrong_current: 'Errou a senha atual ao trocar',
   password_throttled: 'Troca de senha bloqueada por tentativas demais',
@@ -66,6 +67,8 @@ const ACAO: Record<string, string> = {
   'email_template.reset': 'Voltou um modelo de e-mail ao de fábrica',
   'backup.rules': 'Mudou as regras de backup',
   'backup.destination': 'Salvou um destino de backup',
+  'backup.destination.test': 'Testou um destino de backup',
+  'backup.run': 'Pediu uma cópia de backup agora',
   'backup.destination.delete': 'Excluiu um destino de backup',
   'storage.config': 'Mudou o armazenamento dos arquivos',
   'storage.check': 'Testou o armazenamento dos arquivos',
@@ -73,8 +76,10 @@ const ACAO: Record<string, string> = {
   'storage.cancel': 'Cancelou uma transferência de arquivos',
   'monitor.settings': 'Mudou a configuração do monitor',
   'monitor.ack': 'Marcou um alerta como ciente',
+  'monitor.unblock': 'Liberou um endereço bloqueado',
   'monitor.test': 'Enviou um e-mail de teste do monitor',
   'usage.settings': 'Mudou os ajustes do uso do sistema',
+  'usage.screen': 'Mudou uma página na contagem de uso',
   'usage.contact': 'Anotou um contato com um escritório',
   'usage.contact_email': 'Enviou um e-mail a um escritório',
   'usage.contact_reply': 'Anotou a resposta de um contato',
@@ -104,6 +109,7 @@ const ALVO: Record<string, string> = {
   file_transfers: 'transferência',
   monitor_settings: 'monitor',
   monitor_alerts: 'alerta',
+  login_blocks: 'endereço',
   usage: 'uso do sistema',
   office: 'escritório',
 };
@@ -123,17 +129,45 @@ function resumo(detalhe: unknown): string {
   return t.length > 160 ? `${t.slice(0, 157)}…` : t;
 }
 
+/** O dia neste computador, como o campo de data escreve (AAAA-MM-DD). */
+const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const PRONTOS: [string, number][] = [
+  ['Hoje', 0],
+  ['7 dias', 6],
+  ['30 dias', 29],
+];
+
 export default function Audit() {
   useTitulo('Auditoria');
   const [usuario, setUsuario] = useState('');
   const [acao, setAcao] = useState('');
-  const [filtro, setFiltro] = useState({ username: '', action: '' });
+  const [de, setDe] = useState('');
+  const [ate, setAte] = useState('');
+  const [filtro, setFiltro] = useState({ username: '', action: '', from: '', to: '' });
   const [linhas, setLinhas] = useState<RegistroDeAuditoria[] | null>(null);
   const [erro, setErro] = useState<Error | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [fim, setFim] = useState(false);
   const [rodada, setRodada] = useState(0);
-  const paginas = usePaginas('auditoria', linhas ?? [], 12, `${filtro.username}:${filtro.action}`);
+  const paginas = usePaginas('auditoria', linhas ?? [], Object.values(filtro).join(':'));
+  const filtrado = Object.values(filtro).some(Boolean);
+
+  function escolherDias(dias: number) {
+    const inicio = new Date();
+    inicio.setDate(inicio.getDate() - dias);
+    const periodo = { from: diaLocal(inicio), to: diaLocal(new Date()) };
+    setDe(periodo.from);
+    setAte(periodo.to);
+    setFiltro({ username: usuario.trim().toLowerCase(), action: acao, ...periodo });
+  }
+
+  function limpar() {
+    setUsuario('');
+    setAcao('');
+    setDe('');
+    setAte('');
+    setFiltro({ username: '', action: '', from: '', to: '' });
+  }
 
   // a primeira página: ao entrar e a cada filtro novo
   useEffect(() => {
@@ -171,25 +205,24 @@ export default function Audit() {
   return (
     <>
       <header>
-        <p className="rotulo">Sistema</p>
-        <h1 className="mt-2 text-[26px] leading-tight">Auditoria</h1>
+        <h1 className="text-[26px] leading-tight">Auditoria</h1>
         <p className="mt-1 max-w-3xl text-paper-300">Quem fez o quê no painel, e quando. Do mais recente para o mais antigo. Nada aqui se apaga pelo painel.</p>
       </header>
 
       <form
-        className="mt-4 flex flex-wrap items-end gap-3"
+        className="mt-3 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          setFiltro({ username: usuario.trim().toLowerCase(), action: acao });
+          setFiltro({ username: usuario.trim().toLowerCase(), action: acao, from: de, to: ate });
         }}
       >
         <label className="block">
           <span className="rotulo block">Usuário</span>
-          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Todos" className="campo mt-2 w-48" autoComplete="off" />
+          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="Todos" className="campo mt-2 h-[46px] w-44" autoComplete="off" />
         </label>
         <label className="block">
           <span className="rotulo block">Ação</span>
-          <select value={acao} onChange={(e) => setAcao(e.target.value)} className="campo mt-2 min-w-64">
+          <select value={acao} onChange={(e) => setAcao(e.target.value)} className="campo mt-2 h-[46px] w-64">
             <option value="">Todas</option>
             {Object.entries(ACAO).map(([k, v]) => (
               <option key={k} value={k}>
@@ -198,12 +231,32 @@ export default function Audit() {
             ))}
           </select>
         </label>
+        <label className="block">
+          <span className="rotulo block">De</span>
+          <input type="date" value={de} max={ate || undefined} onChange={(e) => setDe(e.target.value)} className="campo num mt-2 h-[46px] w-[166px]" />
+        </label>
+        <label className="block">
+          <span className="rotulo block">Até</span>
+          <input type="date" value={ate} min={de || undefined} onChange={(e) => setAte(e.target.value)} className="campo num mt-2 h-[46px] w-[166px]" />
+        </label>
         <button type="submit" className="botao-discreto">
           <Search aria-hidden className="h-4 w-4" /> Filtrar
         </button>
+        <div role="group" aria-label="Períodos prontos" className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2.5 text-sm">
+          {PRONTOS.map(([nome, dias]) => (
+            <button key={nome} type="button" onClick={() => escolherDias(dias)} className="text-tramo-300 underline-offset-4 hover:underline">
+              {nome}
+            </button>
+          ))}
+          {filtrado && (
+            <button type="button" onClick={limpar} className="text-paper-300 underline-offset-4 hover:underline">
+              Limpar
+            </button>
+          )}
+        </div>
       </form>
 
-      <div className="mt-4">
+      <div className="mt-3">
         {erro && !linhas ? (
           <ErroTela erro={erro} aoTentar={() => setRodada((n) => n + 1)} />
         ) : !linhas ? (
@@ -213,14 +266,14 @@ export default function Audit() {
             ))}
           </div>
         ) : linhas.length === 0 ? (
-          <Vazio titulo="Nenhum registro.">{filtro.username || filtro.action ? 'Nada bate com esse filtro.' : undefined}</Vazio>
+          <Vazio titulo="Nenhum registro.">{filtrado ? 'Nada bate com esse filtro.' : undefined}</Vazio>
         ) : (
           <>
             <ul className="cartao divide-y divide-ink-700">
               {paginas.visiveis.map((l) => {
                 const det = resumo(l.detail);
                 return (
-                  <li key={l.id} className="grid gap-x-6 gap-y-1 px-5 py-2 md:grid-cols-[210px_110px_minmax(0,1fr)] md:items-baseline">
+                  <li key={l.id} className="grid gap-x-6 gap-y-1 px-5 py-1.5 md:grid-cols-[210px_110px_minmax(0,1fr)] md:items-baseline">
                     <span className="num whitespace-nowrap text-[13px] text-paper-500">{dataHora(l.at)}</span>
                     <span className="truncate font-medium text-paper-100">{l.username === '-' ? 'sem usuário' : l.username}</span>
                     <div className="flex min-w-0 flex-col lg:flex-row lg:items-baseline lg:gap-3">

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * Metricas de uso, consumo por escritorio, contatos e limite de armazenamento (tramo-api migration 019, tramo-admin 029,
+ * Metricas de uso, consumo por escritorio, contatos e limite de armazenamento (tramo-api migrations 019 e 021, tramo-admin 029 e 040,
  * docs/METRICAS.md). Sobe nada: precisa dos DOIS servicos no ar, contra bancos DESCARTAVEIS (a bateria mexe nas datas
  * direto no banco para simular os dias passando).
  *
@@ -252,7 +252,7 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   const list = d.screens.find((s) => s.screen === '/projects');
   check('paginas mais acessadas, separadas por fase', !!board && !!list && list.views === 3 && list.offices === 2 && list.trial === 2 && list.subscriber === 1, d.screens);
   let det = await detail(A);
-  check('detalhe: dias, telas, armazenamento por tipo e os 8 textos de contato', det.days.length === 1 && det.days[0].visits === 1 && det.screens.length >= 2 && det.office.storage.logos === PNG.length && det.templates.length === 8, det);
+  check('detalhe: dias, telas, armazenamento por tipo e os 11 textos de contato', det.days.length === 1 && det.days[0].visits === 1 && det.screens.length >= 2 && det.office.storage.logos === PNG.length && det.templates.length === 11 && det.templates.filter((t) => t.coupon).length === 1, det);
   r = await adm('GET', '/usage/offices/' + crypto.randomUUID());
   check('escritorio que nao existe: 404', failedWith(r, 404, 'USAGE-OFFICE-NOT-FOUND'), r.text);
   r = await adm('GET', '/usage/offices/abc');
@@ -282,8 +282,10 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   // ================================================================================================================
   section('e-mail de contato');
   det = await detail(A);
+  const cupom = async (code, extra) => { const c = await adm('POST', '/coupons', { code, kind: 'percent', percent: 12.5, duration: 'once', ...extra }); if (!ok(c)) throw new Error('cupom: ' + c.text); return c.json.data; };
+  await cupom('AJUDA12', { for_monthly: false, valid_until: '2099-01-31' });
   for (const t of det.templates) {
-    r = await mail(A, { kind: t.kind, message: 'Passando para saber como foi.', send: false });
+    r = await mail(A, { kind: t.kind, coupon: 'ajuda12', message: 'Passando para saber como foi.', send: false });
     check(`previa "${t.label}": assunto e texto prontos, sem marcador sobrando`, ok(r) && r.json.data.sent === false && r.json.data.to === A.email && r.json.data.subject.length > 0 && !/\{\{/.test(r.json.data.subject + r.json.data.html), r.text.slice(0, 300));
   }
   // os mesmos textos sao editaveis na tela E-mails: a previa de la usa os dados de exemplo
@@ -292,7 +294,7 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
     const p = await adm('POST', `/email-templates/${t.kind}/preview`, {});
     if (!ok(p) || p.json.data.warning !== '' || /\{\{|\}\}/.test(p.json.data.subject + p.json.data.html) || !p.json.data.html.includes('<')) bad.push([t.kind, p.json && p.json.data && p.json.data.warning]);
   }
-  check('na tela E-mails os 8 textos tambem montam, sem aviso', bad.length === 0, bad);
+  check('na tela E-mails os 11 textos tambem montam, sem aviso', bad.length === 0, bad);
   r = await mail(A, { kind: 'contact_welcome', message: '<script>alert(1)</script> & tal', send: false });
   check('o recado entra escapado e o nome e o primeiro nome do Titular', ok(r) && !r.json.data.html.includes('<script>') && r.json.data.html.includes('&lt;script&gt;') && r.json.data.html.includes('Maria') && !r.json.data.html.includes('Maria ativo Teste'), r.text.slice(0, 400));
   check('a previa nao envia nem anota', admQ(`SELECT count(*) FROM email_outbox WHERE office_id = '${A.id}'`) === '0' && admQ(`SELECT count(*) FROM office_contacts WHERE office_id = '${A.id}'`) === '0');
@@ -300,6 +302,22 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   check('so os textos de contato podem ser enviados daqui: 422', failedWith(r, 422, 'VAL-CONTACT'), r.text);
   r = await mail(A, { kind: 'contact_welcome', message: 'x'.repeat(1001), send: false });
   check('recado grande demais: 422', failedWith(r, 422, 'VAL-CONTACT'), r.text);
+  const oferta = (coupon, send = false, o = A) => mail(o, { kind: 'contact_finish_coupon', coupon, message: 'Vale a pena.', send });
+  r = await oferta('AJUDA12');
+  check('oferta de cupom: codigo, desconto, condicoes, validade e recado no e-mail', ok(r) && ['AJUDA12', '12,5% de desconto na primeira cobran', 'Vale s\u00f3 no pagamento anual.', '31/01/2099', 'Vale a pena.'].every((x) => r.json.data.html.includes(x)), r.text.slice(-1500));
+  await cupom('FIXO50', { kind: 'fixed', percent: undefined, amount_cents: 5000, duration: 'repeating', duration_charges: 3 });
+  r = await oferta('FIXO50');
+  check('cupom de valor fixo e sem limites: sem a linha de condicoes nem de validade', ok(r) && r.json.data.html.includes('R$ 50,00 de desconto nas 3 primeiras cobran') && !r.json.data.html.includes('Vale s') && !r.json.data.html.includes('vale at'), r.text.slice(-1500));
+  r = await oferta('');
+  check('oferta sem escolher o cupom: 422', failedWith(r, 422, 'COUPON-NOT-FOUND'), r.text);
+  const parado = await cupom('PARADO1', {});
+  await adm('PATCH', '/coupons/' + parado.id, { active: false });
+  r = await oferta('PARADO1', true);
+  check('cupom que nao esta valendo nao e oferecido: 422 e nada sai', failedWith(r, 422, 'COUPON-INACTIVE') && admQ(`SELECT count(*) FROM email_outbox WHERE office_id = '${A.id}'`) === '0', r.text);
+  r = await mail(A, { kind: 'contact_welcome', coupon: 'AJUDA12', send: false });
+  check('nos outros textos o cupom e ignorado', ok(r) && !r.json.data.html.includes('AJUDA12'), r.text.slice(0, 300));
+  r = await oferta('AJUDA12', true, E);
+  check('a oferta enviada fica no historico com o codigo', ok(r) && r.json.data.sent === true && admQ(`SELECT count(*) FROM office_contacts WHERE office_id = '${E.id}' AND subject LIKE '%AJUDA12'`) === '1', r.text.slice(0, 300));
   r = await mail(A, { kind: 'contact_miss_you', message: 'Sentimos sua falta.', send: true });
   check('enviar: 200, enviado', ok(r) && r.json.data.sent === true, r.text.slice(0, 300));
   check('o envio fica nos e-mails enviados e no historico', admQ(`SELECT status, to_email = '${A.email}' FROM email_outbox WHERE office_id = '${A.id}' AND kind = 'contact_miss_you'`) === 'sent|t' &&
@@ -436,6 +454,17 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   d = await page();
   check('o painel mostra o uso e o limite', row(d, A).storage_bytes > GIB && row(d, A).storage_limit_bytes === GIB, row(d, A));
   appQ(`DELETE FROM app.storage_objects WHERE key = 'bateria/cheio'`);
+  // arquivo anexado numa pasta do projeto (aba Arquivos): logo depois do envio, a busca do painel ja o traz
+  r = await app('POST', '/api/v1/project-files/folders', A.token, { project_id: projectId, name: 'Renders' });
+  await sync();
+  const pasta = r.json.data.id;
+  const antesDaPasta = (await detail(A)).office;
+  r = await req(APP, 'POST', `/api/v1/project-files/upload?project_id=${projectId}&folder_id=${pasta}&name=planta.png`, { body: PNG, token: A.token, headers: { 'Content-Type': 'image/png' } });
+  check('anexa um arquivo numa pasta do projeto', r.status === 201, r.text);
+  await sync();
+  det = await detail(A);
+  check('o arquivo do projeto aparece na ficha do escritorio, na quantidade e no espaco', det.office.files === antesDaPasta.files + 1 && det.office.storage['project-files'] === (antesDaPasta.storage['project-files'] || 0) + PNG.length, [antesDaPasta, det.office]);
+  check('a ficha diz de quando sao os numeros', !!det.settings.synced_at && det.settings.sync_error === '', det.settings);
   r = await reference('depois-de-apagar.png');
   check('liberado o espaco, volta a aceitar', r.status === 201, r.text);
   appQ(`DELETE FROM public.plan_limits WHERE plan = '${trialPlan}' AND limit_key = 'storage_gb'`);
@@ -599,6 +628,109 @@ const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10
   d = await page();
   check('resposta numa ligacao sem atender: registrada, e o retorno de hoje continua em "Falar hoje"', ok(r) && d.contacts.find((c) => c.id === mine[0].id).reply === 'answered' &&
     d.today.some((t) => t.office_id === G.id), r.text);
+
+  // ================================================================================================================
+  section('requisicoes por rota e registros por tipo');
+  r = await app('GET', '/api/v1/clients/' + clientId, A.token);
+  check('le o cliente pelo app', r.status === 200, r.status);
+  await app('GET', '/api/v1/clients/' + clientId, A.token);
+  await app('GET', '/api/v1/rota-que-nao-existe-' + RUN, A.token);
+  appQ("UPDATE public.clients SET created_at = now() - interval '40 days' WHERE id = '" + clientId + "'");
+  await sleep(1800);
+  await sync();
+  let fa = await detail(A);
+  const rota = (n) => fa.routes.find((x) => x.route === n);
+  check('rotas com o metodo e sem o prefixo', rota('POST /clients')?.requests >= 1 && rota('POST /projects')?.requests >= 1, fa.routes);
+  check('o id vira :id e as duas leituras somam', rota('GET /clients/:id')?.requests === 2, fa.routes);
+  check('nenhum id, numero ou endereco inventado nas rotas', fa.routes.every((x) => /^[A-Z]+ (\/([a-z-]+|:id))+$/.test(x.route) && !x.route.includes('rota-que-nao-existe')), fa.routes);
+  const somaDasRotas = fa.routes.reduce((n, x) => n + x.requests, 0);
+  check('as rotas somam no maximo o total de requisicoes', somaDasRotas > 0 && somaDasRotas <= fa.office.requests_30, [somaDasRotas, fa.office.requests_30]);
+  const rc = fa.office.record_counts;
+  check('registros por tipo: total e dos ultimos 30 dias', rc.clients.total === fa.office.clients && rc.clients.recent === rc.clients.total - 1 && rc.projects.total === fa.office.projects, rc);
+  check('todos os tipos vem, mesmo zerados', ['projects', 'tasks', 'transactions', 'clients', 'briefings', 'proposals', 'quotes', 'suppliers', 'meetings', 'hours', 'comments'].every((k) => Number.isInteger(rc[k]?.total) && Number.isInteger(rc[k]?.recent)), rc);
+  check('os tipos vem tambem na lista de escritorios', row(await page(), A).record_counts.clients.total === rc.clients.total);
+  check('so quantidades: nada de nome de cliente ou projeto', !/Sigilos/.test(JSON.stringify(fa)));
+  await sync();
+  fa = await detail(A);
+  check('buscar de novo nao soma em dobro', rota('GET /clients/:id')?.requests === 2, rota('GET /clients/:id'));
+  check('a tabela de rotas e fechada para o papel da API', appQ("SELECT has_table_privilege('tramo_app', 'app.usage_routes', 'SELECT')") === 'f');
+
+  // ================================================================================================================
+  section('paginas fora da conta');
+  const marcar = (s, ignored) => adm('PUT', '/usage/screens', { screen: s, ignored });
+  const antesDeMarcar = await page();
+  const tela = (p, s) => p.screens.find((x) => x.screen === s);
+  check('toda pagina comeca contabilizada', antesDeMarcar.screens.length > 0 && antesDeMarcar.screens.every((x) => x.ignored === false), antesDeMarcar.screens);
+  r = await marcar('/projects', true);
+  check('marca a pagina para nao contar', ok(r) && r.json.data.ignored === true, r.text);
+  check('marcar duas vezes nao da erro', ok(await marcar('/projects', true)));
+  const marcada = await page();
+  check('ela vem marcada, com a contagem guardada', tela(marcada, '/projects').ignored === true && tela(marcada, '/projects').views === tela(antesDeMarcar, '/projects').views, tela(marcada, '/projects'));
+  check('some das telas mais abertas do escritorio', !(await detail(A)).screens.some((x) => x.screen === '/projects') && (await detail(A)).screens.length > 0);
+  check('acessos, fase e interesse nao mudam', marcada.overview.accesses === antesDeMarcar.overview.accesses && JSON.stringify(marcada.offices.map((x) => [x.office_id, x.phase, x.interest, x.stopped_at])) === JSON.stringify(antesDeMarcar.offices.map((x) => [x.office_id, x.phase, x.interest, x.stopped_at])));
+  check('fica na auditoria com a pagina', admQ("SELECT detail ->> 'screen' FROM admin_audit WHERE action = 'usage.screen' ORDER BY id DESC LIMIT 1") === '/projects');
+  r = await marcar('/projects', false);
+  check('desmarcar traz de volta', ok(r) && tela(await page(), '/projects').ignored === false && (await detail(A)).screens.some((x) => x.screen === '/projects'));
+  check('pagina que nunca foi aberta: 422', failedWith(await marcar('/inventada-' + RUN, true), 422, 'VAL-USAGE'));
+  check('sem dizer se conta ou nao: 422', failedWith(await adm('PUT', '/usage/screens', { screen: '/projects' }), 422, 'VAL-USAGE'));
+  check('sem login: 401', (await req(ADM, 'PUT', V1 + '/usage/screens', { body: { screen: '/projects', ignored: true } })).status === 401);
+
+  // ================================================================================================================
+  section('comunicacoes');
+  const ontem = new Date(Date.now() - 27 * 3600000).toISOString().slice(0, 10);
+  const comm = (q = '') => adm('GET', '/communications?from=' + ontem + '&to=' + today() + q);
+  // e-mails do sistema: um enviado ao cliente, um que falhou e um aviso interno
+  admQ("INSERT INTO email_outbox (kind, office_id, to_email, status, attempts, last_error, created_at, sent_at, subject, html) VALUES " +
+    "('payment_link', '" + E.id + "', 'cliente@exemplo.test', 'sent', 1, '', now(), now(), 'Link " + RUN + "', '<p>ola</p>'), " +
+    "('payment_link', '" + E.id + "', 'cliente@exemplo.test', 'failed', 5, 'caixa cheia', now(), NULL, '', ''), " +
+    "('monitor_alert', NULL, 'equipe@exemplo.test', 'sent', 1, '', now(), now(), 'Alerta " + RUN + "', '<p>a</p>')");
+  r = await comm();
+  const todas = r.json && r.json.data;
+  check('lista o periodo, 10 por pagina', ok(r) && todas.page_size === 10 && todas.items.length === Math.min(10, todas.total) && todas.total > 10, todas && [todas.total, todas.items.length]);
+  const pag2 = (await comm('&page=2')).json.data;
+  check('a segunda pagina continua de onde parou', pag2.items.length > 0 && !pag2.items.some((x) => todas.items.some((y) => y.source === x.source && y.id === x.id)));
+  const noBanco = Number(admQ("SELECT (SELECT count(*) FROM office_contacts WHERE at > now() - interval '24 hours') + (SELECT count(*) FROM email_outbox WHERE left(kind, 8) <> 'contact_' AND created_at <= now())"));
+  check('cada comunicacao aparece uma vez (e-mail de contato nao duplica)', todas.total === noBanco, [todas.total, noBanco]);
+  const rs = todas.summary;
+  check('o resumo fecha com o total', rs.contacts + rs.automatic + rs.internal === todas.total, rs);
+  const so = async (q) => (await comm(q)).json.data;
+  const autom = await so('&source=automatic&q=' + encodeURIComponent('Link ' + RUN));
+  check('e-mail automatico com escritorio, assunto e destinatario', autom.total === 1 && autom.items[0].name !== '' && autom.items[0].status === 'sent' && autom.items[0].to_email === 'cliente@exemplo.test', autom);
+  const falhas = await so('&situation=failed');
+  check('o que falhou, com o motivo', falhas.items.some((x) => x.error === 'caixa cheia' && x.email_id === null), falhas.items);
+  check('aviso interno separado', (await so('&source=internal')).items.every((x) => x.source === 'internal') && (await so('&source=internal&q=' + encodeURIComponent('Alerta ' + RUN))).total === 1);
+  const contatos = await so('&source=contact');
+  check('contatos com a resposta e quem registrou', contatos.total === rs.contacts && contatos.items.every((x) => x.source === 'contact' && x.by_name && 'reply' in x));
+  const responderam = await so('&situation=replied');
+  check('filtro Responderam', responderam.total === rs.replied && responderam.total > 0 && responderam.items.every((x) => x.reply || ['answered', 'interested', 'not_interested'].includes(x.result)), responderam.items);
+  check('filtro Aguardando resposta', (await so('&situation=waiting')).total === rs.waiting);
+  check('filtro por canal', (await so('&channel=phone')).items.every((x) => x.channel === 'phone') && (await so('&channel=phone')).total > 0);
+  check('filtro por quem registrou', (await so('&user=' + USER)).total === rs.contacts && (await so('&user=ninguem')).total === 0);
+  check('busca pelo escritorio', (await so('&q=' + encodeURIComponent(contatos.items[0].name))).total > 0);
+  const comEmail = contatos.items.find((x) => x.email_id) || (await so('&source=contact&channel=email')).items.find((x) => x.email_id);
+  r = comEmail ? await adm('GET', '/communications/emails/' + comEmail.email_id) : { status: 0 };
+  check('o e-mail de contato abre como saiu', ok(r) && r.json.data.html.includes('<') && r.json.data.to_email.includes('@'), r.text);
+  check('e-mail que nao existe: 404', (await adm('GET', '/communications/emails/999999999')).status === 404);
+  check('datas trocadas ou invalidas: 422', failedWith(await adm('GET', '/communications?from=2027-02-31&to=2027-03-01'), 422, 'VAL-COMMS') && failedWith(await adm('GET', '/communications?from=2027-03-02&to=2027-03-01'), 422, 'VAL-COMMS'));
+  check('situacao inventada: 422', failedWith(await comm("&situation=x'y"), 422, 'VAL-COMMS'));
+  check('comunicacoes sem login: 401', (await req(ADM, 'GET', V1 + '/communications?from=' + ontem + '&to=' + today(), {})).status === 401);
+
+  // ================================================================================================================
+  section('dashboard');
+  const dash = async () => { const x = await adm('GET', '/dashboard'); if (!ok(x)) throw new Error('dashboard: ' + x.text); return x.json.data; };
+  const d1 = await dash(), pg1 = await page();
+  check('trafego: 30 dias seguidos, terminando hoje', d1.traffic.days.length === 30 && d1.traffic.days[29].day === today(), d1.traffic.days.slice(-2));
+  check('trafego: os numeros sao os do Uso do sistema', d1.traffic.trial === pg1.overview.trial && d1.traffic.subscribers === pg1.overview.subscribers && d1.traffic.risk === pg1.overview.risk && d1.traffic.revenue_at_risk_cents === pg1.overview.revenue_at_risk_cents && d1.traffic.days.reduce((n, x) => n + x.visits, 0) === pg1.overview.accesses && d1.traffic.follow_ups === pg1.today.length, [d1.traffic, pg1.overview]);
+  const inv = (await adm('GET', '/invoices')).json.data.totals;
+  check('financeiro: em aberto e em atraso iguais aos de Cobrancas', d1.finance.open_cents === inv.open_cents && d1.finance.overdue_cents === inv.overdue_cents, [d1.finance, inv]);
+  check('financeiro: seis meses, e o recebido bate', d1.finance.months.length === 6 && d1.finance.months[5].month === today().slice(0, 7) && d1.finance.months.reduce((n, x) => n + x.received_cents, 0) === inv.received_cents, [d1.finance.months, inv]);
+  check('comunicacoes: a mesma contagem da pagina', d1.communications.failed >= 1 && d1.communications.waiting >= rs.waiting, d1.communications);
+  check('monitor: lista de abertos e itens conferidos', Array.isArray(d1.monitor.open) && Number.isInteger(d1.monitor.checks), d1.monitor);
+  admQ('ALTER TABLE monitor_checks RENAME TO monitor_checks_fora');
+  const d2 = await dash();
+  admQ('ALTER TABLE monitor_checks_fora RENAME TO monitor_checks');
+  check('uma parte com defeito nao derruba as outras', d2.monitor === null && d2.traffic.days.length === 30 && d2.finance !== null, d2.monitor);
+  check('dashboard sem login: 401', (await req(ADM, 'GET', V1 + '/dashboard', {})).status === 401);
 
   // ================================================================================================================
   section('quem sai do app');

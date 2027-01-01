@@ -10,6 +10,7 @@ import { useTitulo } from '../lib/titulo';
 import { CamposDoAlcance } from '../components/CamposDoCupom';
 import { Chip } from '../components/Chip';
 import { ErroTela, Esqueleto } from '../components/Estados';
+import { Paginador, usePaginas } from '../components/Paginas';
 import { Interruptor } from '../components/Interruptor';
 
 const mensagem = (e: unknown, padrao: string) => {
@@ -36,13 +37,14 @@ export default function CouponDetail() {
   }, `cupom:${num}`);
   const [cupom, setCupom] = useState<Cupom | null>(null);
   const c = cupom ?? base.data?.cupom ?? null;
+  const usos = c?.uses ?? [];
+  const pag = usePaginas('cupom-usos', usos, String(num));
   useTitulo(c ? `Cupom ${c.code}` : 'Cupom');
 
   if (base.loading && !c) return <Esqueleto className="h-64 w-full" />;
   if (base.error) return <ErroTela erro={base.error} aoTentar={base.recarregar} />;
   if (!c || !base.data) return null;
   const s = SITUACAO_CUPOM[c.state];
-  const usos = c.uses ?? [];
 
   return (
     <>
@@ -97,7 +99,7 @@ export default function CouponDetail() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-700">
-                {usos.map((u) => {
+                {pag.visiveis.map((u) => {
                   const sa = SITUACAO_ASSINATURA[u.subscription_status];
                   return (
                     <tr key={u.subscription_id}>
@@ -122,6 +124,7 @@ export default function CouponDetail() {
             </table>
           </div>
         )}
+        <Paginador p={pag} />
       </section>
     </>
   );

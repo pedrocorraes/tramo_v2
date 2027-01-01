@@ -17,8 +17,12 @@ function BackupPageJson: string;
 { Grava as regras por tipo (items) e o e-mail de aviso. 422 VAL-BACKUP. }
 procedure SaveBackupRules(const ABody: TJSONObject; const AUser, AIp: string);
 
-{ Cria (AId = 0) ou altera um destino. 422 VAL-BACKUP, 404 BACKUP-DESTINATION-NOT-FOUND. }
+{ Cria (AId = 0) ou altera um destino. So grava o que passou no teste de conexao (ou se so o nome mudou).
+  422 VAL-BACKUP e BACKUP-TEST-REQUIRED, 404 BACKUP-DESTINATION-NOT-FOUND. }
 procedure SaveBackupDestination(const AId: Int64; const ABody: TJSONObject; const AUser, AIp: string);
+
+{ Pede ao servidor que teste o destino como esta na tela (id, se for a edicao de um ja gravado). Devolve o id do pedido. }
+function RequestDestinationTest(const ABody: TJSONObject; const AUser, AIp: string): string;
 
 { Apaga um destino que nenhum tipo usa. }
 procedure DeleteBackupDestination(const AId: Int64; const AUser, AIp: string);
@@ -33,12 +37,14 @@ implementation
 
 uses
   System.DateUtils,
+  System.RegularExpressions,
   Fwk.Database,
   AdminDbU,
   AdminGlobalsU,
   AdminIntegrationsU,
   AdminEmailU,
   AdminProviderU,
+  AdminBackupRequestU,
   AdminStorageU,
   AdminUtilU;
 
@@ -76,20 +82,22 @@ var
   LItems, LDestinations, LRuns, LProtected, LEmail: string;
   LRun: string;
 begin
+  ExpireBackupRequests;
   LRun := 'json_build_object(''id'', r.id, ''item'', r.item, ''started_at'', ' + SqlIso('r.started_at') +
     ', ''status'', r.status, ''file_name'', r.file_name, ''size_bytes'', r.size_bytes, ''sent'', r.sent, ' +
     '''protected'', r.protected, ''error'', r.error)';
   LItems := QueryJsonRows('SELECT CAST(json_build_object(''item'', i.item, ''enabled'', i.enabled, ' +
     '''destination_id'', i.destination_id, ''frequency'', i.frequency, ''keep_local_days'', i.keep_local_days, ' +
     '''keep_remote_days'', i.keep_remote_days, ' +
+    '''request'', ' + LastRunRequestSql + ', ' +
     '''last_run'', (SELECT ' + LRun + ' FROM backup_runs r WHERE r.item = i.item ORDER BY r.started_at DESC, r.id DESC LIMIT 1), ' +
     '''last_ok_at'', (SELECT ' + SqlIso('max(r.started_at)') + ' FROM backup_runs r WHERE r.item = i.item AND r.status <> ''failed'')' +
     ') AS text) AS j FROM backup_items i ORDER BY CASE i.item WHEN ''database'' THEN 1 WHEN ''files'' THEN 2 ELSE 3 END', nil);
   LDestinations := QueryJsonRows('SELECT CAST(json_build_object(''id'', d.id, ''name'', d.name, ''type'', d.type, ' +
     '''host'', d.host, ''port'', d.port, ''username'', d.username, ''folder'', d.folder, ''bucket'', d.bucket, ' +
-    '''key_id'', d.key_id, ''updated_at'', ' + SqlIso('d.updated_at') + ', ''updated_by'', d.updated_by) AS text) AS j ' +
+    '''key_id'', d.key_id, ''cert_pin'', d.cert_pin, ''updated_at'', ' + SqlIso('d.updated_at') + ', ''updated_by'', d.updated_by) AS text) AS j ' +
     'FROM backup_destinations d ORDER BY lower(d.name)', nil);
-  LRuns := QueryJsonRows('SELECT CAST(' + LRun + ' AS text) AS j FROM backup_runs r ORDER BY r.started_at DESC, r.id DESC LIMIT 30', nil);
+  LRuns := QueryJsonRows('SELECT CAST(' + LRun + ' AS text) AS j FROM backup_runs r ORDER BY r.started_at DESC, r.id DESC LIMIT 200', nil);
   LProtected := QueryScalar('SELECT CASE WHEN protected THEN ''true'' ELSE ''false'' END FROM backup_runs ' +
     'ORDER BY started_at DESC, id DESC LIMIT 1', nil);
   if LProtected = '' then
@@ -97,6 +105,7 @@ begin
   LEmail := QueryScalar('SELECT alert_email FROM backup_settings WHERE id = 1', nil);
   Result := '{"items":' + LItems + ',"destinations":' + LDestinations + ',"runs":' + LRuns +
     ',"alert_email":' + JsonQuote(LEmail) + ',"password_on_server":' + LProtected +
+    ',"host_ready":' + LowerCase(BoolToStr(BackupHostReady, True)) +
     ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
 end;
 
@@ -180,60 +189,123 @@ begin
     raise EAdminHttp.Create(404, 'BACKUP-DESTINATION-NOT-FOUND', Pt('Esse destino n'#$00E3'o existe.'));
 end;
 
-procedure SaveBackupDestination(const AId: Int64; const ABody: TJSONObject; const AUser, AIp: string);
+{ A senha guardada, decifrada; vazia se a chave do servidor mudou e ela nao abre mais. }
+function StoredSecret(const AId: Int64): string;
+begin
+  try
+    Result := QueryScalar('SELECT pgp_sym_decrypt(secret_enc, CAST(:k AS text)) FROM backup_destinations ' +
+      'WHERE id = CAST(:i AS bigint)', [PTxt('k', IntegrationSecretKey), PNum('i', AId)]);
+  except
+    Result := '';
+  end;
+end;
+
+{ Confere o destino que veio da tela. Serve ao teste e a gravacao, entao o que passa num passa no outro. }
+function ReadTarget(const AId: Int64; const ABody: TJSONObject): TBackupTarget;
 var
-  LName, LType, LHost, LUsername, LFolder, LBucket, LKeyId, LSecret, LOldType, LKey: string;
-  LPort: Int64;
+  LStoredType: string;
 begin
   if AId > 0 then
     RequireDestination(AId);
-  LName := Trim(JStr(ABody, 'name'));
-  LType := LowerCase(Trim(JStr(ABody, 'type')));
-  LHost := Trim(JStr(ABody, 'host'));
-  LUsername := Trim(JStr(ABody, 'username'));
-  LFolder := Trim(JStr(ABody, 'folder')).Replace('\', '/');
-  LBucket := Trim(JStr(ABody, 'bucket'));
-  LKeyId := Trim(JStr(ABody, 'key_id'));
-  LSecret := JStr(ABody, 'secret');
-  LPort := ReadInt(ABody, 'port', 'Porta', 0, 65535, 0);
-  if (LType <> 'sftp') and (LType <> 'ftps') and (LType <> 'b2') then
+  Result.Name := Trim(JStr(ABody, 'name'));
+  Result.TypeName := LowerCase(Trim(JStr(ABody, 'type')));
+  Result.Host := Trim(JStr(ABody, 'host'));
+  Result.Username := Trim(JStr(ABody, 'username'));
+  Result.Folder := Trim(JStr(ABody, 'folder')).Replace('\', '/');
+  Result.Bucket := Trim(JStr(ABody, 'bucket'));
+  Result.KeyId := Trim(JStr(ABody, 'key_id'));
+  Result.Secret := JStr(ABody, 'secret');
+  Result.SecretTyped := Result.Secret <> '';
+  Result.CertPin := '';
+  Result.Port := ReadInt(ABody, 'port', 'Porta', 0, 65535, 0);
+  if (Result.TypeName <> 'sftp') and (Result.TypeName <> 'ftps') and (Result.TypeName <> 'b2') then
     Fail(Pt('Escolha o tipo: SFTP, FTPS ou Backblaze B2.'));
-  if LName = '' then
-    Fail(Pt('D'#$00EA' um nome ao destino.'));
 
-  CheckPlain(LName, 'Nome', 60);
-  CheckPlain(LHost, Pt('Endere'#$00E7'o'), 200);
-  CheckPlain(LUsername, Pt('Usu'#$00E1'rio'), 120);
-  CheckPlain(LFolder, 'Pasta', 300);
-  CheckPlain(LBucket, 'Bucket', 100);
-  CheckPlain(LKeyId, 'Key ID', 120);
-  CheckPlain(LSecret, Pt('Senha ou chave'), 300);
-  if Pos('public_html', LowerCase(LFolder)) > 0 then
+  CheckPlain(Result.Name, 'Nome', 60);
+  CheckPlain(Result.Host, Pt('Endere'#$00E7'o'), 200);
+  CheckPlain(Result.Username, Pt('Usu'#$00E1'rio'), 120);
+  CheckPlain(Result.Folder, 'Pasta', 300);
+  CheckPlain(Result.Bucket, 'Bucket', 100);
+  CheckPlain(Result.KeyId, 'Key ID', 120);
+  CheckPlain(Result.Secret, Pt('Senha ou chave'), 300);
+  if Pos('public_html', LowerCase(Result.Folder)) > 0 then
     Fail(Pt('A pasta n'#$00E3'o pode ficar dentro de public_html: o que est'#$00E1' l'#$00E1' pode ser baixado pela internet.'));
-  if Pos('/../', '/' + LFolder + '/') > 0 then
+  if Pos('/../', '/' + Result.Folder + '/') > 0 then
     Fail(Pt('A pasta n'#$00E3'o pode usar "..".'));
-  if (LType = 'sftp') or (LType = 'ftps') then
+  if Result.TypeName <> 'b2' then
   begin
-    if (LHost = '') or (LUsername = '') or (LFolder = '') then
+    if (Result.Host = '') or (Result.Username = '') or (Result.Folder = '') then
       Fail(Pt('Informe o endere'#$00E7'o, o usu'#$00E1'rio e a pasta.'));
-    if (Pos(' ', LHost) > 0) or (Pos('/', LHost) > 0) then
+    if (Pos(' ', Result.Host) > 0) or (Pos('/', Result.Host) > 0) then
       Fail(Pt('No endere'#$00E7'o v'#$00E1' s'#$00F3' o nome do servidor, sem "ftp://" nem pasta.'));
+    { um endereco comecado por "-" seria lido como opcao pelo ssh-keyscan }
+    if Result.Host.StartsWith('-') then
+      Fail(Pt('O endere'#$00E7'o do servidor n'#$00E3'o vale.'));
+    { SFTP e FTP sao protocolos diferentes: na porta do outro, a conexao so ficaria esperando }
+    if (Result.TypeName = 'sftp') and (Result.Port = 21) then
+      Fail(Pt('A porta 21 '#$00E9' de FTP, e n'#$00E3'o de SFTP. Escolha o tipo FTP com TLS (FTPS).'));
+    if (Result.TypeName = 'ftps') and ((Result.Port = 22) or (Result.Port = 65002)) then
+      Fail(Pt('Essa porta '#$00E9' de SFTP, e n'#$00E3'o de FTP. Escolha o tipo SFTP.'));
+    if Result.TypeName = 'ftps' then
+      Result.CertPin := Trim(JStr(ABody, 'cert_pin'));
+    if (Result.CertPin <> '') and not TRegEx.IsMatch(Result.CertPin, '^[A-Za-z0-9+/]{43}=$') then
+      Fail(Pt('O certificado confirmado n'#$00E3'o vale. Teste a conex'#$00E3'o de novo.'));
+    Result.Bucket := '';
+    Result.KeyId := '';
   end
-  else if (LBucket = '') or (LKeyId = '') then
-    Fail(Pt('Informe o bucket e o Key ID do Backblaze B2.'));
+  else
+  begin
+    if (Result.Bucket = '') or (Result.KeyId = '') then
+      Fail(Pt('Informe o bucket e o Key ID do Backblaze B2.'));
+    Result.Host := '';
+    Result.Username := '';
+    Result.Port := 0;
+  end;
 
-  LOldType := '';
-  if AId > 0 then
-    LOldType := QueryScalar('SELECT type FROM backup_destinations WHERE id = CAST(:i AS bigint)', [PNum('i', AId)]);
-  { senha de um tipo de destino nao serve para outro }
-  if (LSecret = '') and ((AId = 0) or (LType <> LOldType)) then
-    Fail(Pt('Informe a senha (ou a chave) deste destino.'));
-  LKey := IntegrationSecretKey;
-  if (LSecret <> '') and (LKey = '') then
+  if IntegrationSecretKey = '' then
     Fail(Pt('O servidor n'#$00E3'o tem a chave que cifra os segredos (BLING_TOKEN_KEY no .env). Sem ela a senha n'#$00E3'o pode ser guardada.'));
+  if Result.SecretTyped then
+    Exit;
+  LStoredType := '';
+  if AId > 0 then
+    LStoredType := QueryScalar('SELECT type FROM backup_destinations WHERE id = CAST(:i AS bigint)', [PNum('i', AId)]);
+  { senha de um tipo de destino nao serve para outro }
+  if Result.TypeName <> LStoredType then
+    Fail(Pt('Informe a senha (ou a chave) deste destino.'));
+  Result.Secret := StoredSecret(AId);
+  if Result.Secret = '' then
+    Fail(Pt('A senha guardada n'#$00E3'o abre mais: a chave do servidor mudou. Digite-a de novo.'));
+end;
+
+function RequestDestinationTest(const ABody: TJSONObject; const AUser, AIp: string): string;
+begin
+  Result := RequestBackupTest(ReadTarget(ReadInt(ABody, 'id', 'Destino', 1, High(Integer), 0), ABody), AUser, AIp);
+end;
+
+{ So o nome mudou? Entao o destino continua o que ja foi testado. }
+function SameTarget(const AId: Int64; const ATarget: TBackupTarget): Boolean;
+begin
+  Result := (AId > 0) and not ATarget.SecretTyped and (QueryScalar('SELECT ''1'' FROM backup_destinations WHERE id = CAST(:i AS bigint) ' +
+    'AND type = :t AND host = :h AND port = CAST(:p AS integer) AND username = :us AND folder = :f AND bucket = :b AND key_id = :k ' +
+    'AND cert_pin = :cp',
+    [PNum('i', AId), PTxt('t', ATarget.TypeName), PTxt('h', ATarget.Host), PNum('p', ATarget.Port), PTxt('us', ATarget.Username),
+     PTxt('f', ATarget.Folder), PTxt('b', ATarget.Bucket), PTxt('k', ATarget.KeyId), PTxt('cp', ATarget.CertPin)]) = '1');
+end;
+
+procedure SaveBackupDestination(const AId: Int64; const ABody: TJSONObject; const AUser, AIp: string);
+var
+  LTarget: TBackupTarget;
+  LKey: string;
+begin
+  LTarget := ReadTarget(AId, ABody);
+  if LTarget.Name = '' then
+    Fail(Pt('D'#$00EA' um nome ao destino.'));
   if QueryScalar('SELECT CAST(id AS text) FROM backup_destinations WHERE lower(name) = lower(:n) AND id <> CAST(:i AS bigint)',
-    [PTxt('n', LName), PNum('i', AId)]) <> '' then
+    [PTxt('n', LTarget.Name), PNum('i', AId)]) <> '' then
     Fail(Pt('J'#$00E1' existe um destino com esse nome.'));
+  if not SameTarget(AId, LTarget) then
+    RequireBackupTested(LTarget);
+  LKey := IntegrationSecretKey;
 
   RunTx(
     procedure(const ATx: IFwkTransaction)
@@ -241,26 +313,26 @@ begin
       LId: string;
     begin
       if AId = 0 then
-        LId := QueryScalar('INSERT INTO backup_destinations (name, type, host, port, username, folder, bucket, key_id, ' +
-          'secret_enc, updated_by) VALUES (:n, :t, :h, CAST(:p AS integer), :us, :f, :b, :k, ' +
+        LId := QueryScalar('INSERT INTO backup_destinations (name, type, host, port, username, folder, bucket, key_id, cert_pin, ' +
+          'secret_enc, updated_by) VALUES (:n, :t, :h, CAST(:p AS integer), :us, :f, :b, :k, :cp, ' +
           'pgp_sym_encrypt(CAST(:s AS text), CAST(:kk AS text)), :u) RETURNING CAST(id AS text)',
-          [PTxt('n', LName), PTxt('t', LType), PTxt('h', LHost), PNum('p', LPort), PTxt('us', LUsername),
-           PTxt('f', LFolder), PTxt('b', LBucket), PTxt('k', LKeyId), PTxt('s', LSecret), PTxt('kk', LKey),
+          [PTxt('n', LTarget.Name), PTxt('t', LTarget.TypeName), PTxt('h', LTarget.Host), PNum('p', LTarget.Port), PTxt('us', LTarget.Username),
+           PTxt('f', LTarget.Folder), PTxt('b', LTarget.Bucket), PTxt('k', LTarget.KeyId), PTxt('cp', LTarget.CertPin), PTxt('s', LTarget.Secret), PTxt('kk', LKey),
            PTxt('u', AUser)], ATx)
       else
       begin
         LId := IntToStr(AId);
         GDb.Execute('UPDATE backup_destinations SET name = :n, type = :t, host = :h, port = CAST(:p AS integer), ' +
-          'username = :us, folder = :f, bucket = :b, key_id = :k, updated_at = now(), updated_by = :u ' +
+          'username = :us, folder = :f, bucket = :b, key_id = :k, cert_pin = :cp, updated_at = now(), updated_by = :u ' +
           'WHERE id = CAST(:i AS bigint)',
-          [PTxt('n', LName), PTxt('t', LType), PTxt('h', LHost), PNum('p', LPort), PTxt('us', LUsername),
-           PTxt('f', LFolder), PTxt('b', LBucket), PTxt('k', LKeyId), PTxt('u', AUser), PNum('i', AId)], ATx);
-        if LSecret <> '' then
+          [PTxt('n', LTarget.Name), PTxt('t', LTarget.TypeName), PTxt('h', LTarget.Host), PNum('p', LTarget.Port), PTxt('us', LTarget.Username),
+           PTxt('f', LTarget.Folder), PTxt('b', LTarget.Bucket), PTxt('k', LTarget.KeyId), PTxt('cp', LTarget.CertPin), PTxt('u', AUser), PNum('i', AId)], ATx);
+        if LTarget.SecretTyped then
           GDb.Execute('UPDATE backup_destinations SET secret_enc = pgp_sym_encrypt(CAST(:s AS text), CAST(:kk AS text)) ' +
-            'WHERE id = CAST(:i AS bigint)', [PTxt('s', LSecret), PTxt('kk', LKey), PNum('i', AId)], ATx);
+            'WHERE id = CAST(:i AS bigint)', [PTxt('s', LTarget.Secret), PTxt('kk', LKey), PNum('i', AId)], ATx);
       end;
-      AuditAdd(ATx, AUser, 'backup.destination', 'backup_destinations', LId, AIp, '{"name":' + JsonQuote(LName) +
-        ',"type":' + JsonQuote(LType) + ',"secret_changed":' + LowerCase(BoolToStr(LSecret <> '', True)) + '}');
+      AuditAdd(ATx, AUser, 'backup.destination', 'backup_destinations', LId, AIp, '{"name":' + JsonQuote(LTarget.Name) +
+        ',"type":' + JsonQuote(LTarget.TypeName) + ',"secret_changed":' + LowerCase(BoolToStr(LTarget.SecretTyped, True)) + ',"own_certificate":' + LowerCase(BoolToStr(LTarget.CertPin <> '', True)) + '}');
     end);
 end;
 
@@ -318,17 +390,12 @@ begin
   finally
     LRows.Free;
   end;
-  LRows := GDb.Query('SELECT id, type, host, port, username, folder, bucket, key_id FROM backup_destinations ORDER BY id', nil);
+  LRows := GDb.Query('SELECT id, type, host, port, username, folder, bucket, key_id, cert_pin FROM backup_destinations ORDER BY id', nil);
   try
     for LRow in LRows do
     begin
-      try
-        LSecret := QueryScalar('SELECT pgp_sym_decrypt(secret_enc, CAST(:k AS text)) FROM backup_destinations ' +
-          'WHERE id = CAST(:i AS bigint)', [PTxt('k', IntegrationSecretKey), PNum('i', Int64(LRow['id']))]);
-      except
-        { a chave do servidor mudou: o segredo nao abre; o script avisa que falta a senha }
-        LSecret := '';
-      end;
+      { vazia, o script avisa que falta a senha }
+      LSecret := StoredSecret(Int64(LRow['id']));
       LPrefix := 'dest.' + VarText(LRow['id']) + '.';
       Add(LPrefix + 'type', VarText(LRow['type']));
       Add(LPrefix + 'host', VarText(LRow['host']));
@@ -337,6 +404,7 @@ begin
       Add(LPrefix + 'folder', VarText(LRow['folder']));
       Add(LPrefix + 'bucket', VarText(LRow['bucket']));
       Add(LPrefix + 'key_id', VarText(LRow['key_id']));
+      Add(LPrefix + 'cert_pin', VarText(LRow['cert_pin']));
       Add(LPrefix + 'secret', LSecret);
     end;
   finally

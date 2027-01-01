@@ -1,6 +1,6 @@
 unit AdminUsageU;
 
-// Uso do sistema, consumo por escritorio e contatos (migration 029, docs/METRICAS.md).
+// Uso do sistema, consumo por escritorio e contatos (migrations 029 e 040, docs/METRICAS.md).
 //
 // De hora em hora (usage.sync_minutes) busca na API do app o retrato de cada escritorio (POST .../integration/metrics,
 // assinado com o mesmo par da licenca) e grava em office_usage. A vista office_overview diz a fase, onde parou, o
@@ -35,6 +35,9 @@ procedure SetContactReply(const AOfficeId, AContactId: string; const ABody: TJSO
 procedure SetContactBlock(const AOfficeId: string; const ABlocked: Boolean; const AUser, AIp: string);
 { Tira da lista de novidades (ou devolve), sem mexer nos e-mails sobre a conta. }
 procedure SetNewsStop(const AOfficeId: string; const AStopped: Boolean; const AUser, AIp: string);
+{ A pagina do app entra ou nao nas listas de mais abertas. Os acessos, as requisicoes e as regras de interesse nao mudam.
+  422 VAL-USAGE se a pagina nunca foi aberta. }
+procedure SetScreenIgnored(const AScreen: string; const AIgnored: Boolean; const AUser, AIp: string);
 { Aviso da tela da assinatura, corpo (seconds, chose, open): quanto tempo o Titular ficou nela e se escolheu algo. O
   escritorio vem da sessao da tela, nunca do corpo. }
 procedure RecordCheckoutVisit(const AOfficeId: string; const ABody: TJSONObject);
@@ -51,6 +54,7 @@ uses
   System.Net.URLClient,
   Fwk.Database,
   AdminClockU,
+  AdminCouponU,
   AdminDbU,
   AdminEmailU,
   AdminGlobalsU,
@@ -135,7 +139,7 @@ begin
       GDb.Execute('INSERT INTO office_usage (office_id, name, owner_name, owner_email, owner_phone, created_at, email_confirmed, ' +
         'contact_consent, contact_consent_at, news_consent, last_seen_at, license_source, effective_status, managed_by, plan_code, plan_name, trial_ends_at, users_total, users_max, ' +
         'users_used_7d, team_size, use_days, projects, clients, tasks, transactions, files, storage_bytes, storage_limit_bytes, ' +
-        'storage, synced_at) ' +
+        'storage, record_counts, synced_at) ' +
         'SELECT CAST(o ->> ''office_id'' AS uuid), coalesce(o ->> ''name'', ''''), coalesce(o ->> ''owner_name'', ''''), ' +
         'coalesce(o ->> ''owner_email'', ''''), coalesce(o ->> ''owner_phone'', ''''), CAST(o ->> ''created_at'' AS timestamptz), ' +
         'CAST(o ->> ''email_confirmed'' AS boolean), CAST(o ->> ''owner_consent'' AS boolean), ' +
@@ -150,7 +154,7 @@ begin
         '(SELECT coalesce(sum(CAST(t.value AS bigint)), 0) FROM jsonb_each_text(o -> ''storage'') t), ' +
         { a API do app ja resolve o limite (o do plano ou, no teste, o definido aqui) }
         'CAST(CAST(o ->> ''storage_limit_gb'' AS numeric) * 1073741824 AS bigint), ' +
-        'o -> ''storage'', now() ' +
+        'o -> ''storage'', coalesce(NULLIF(o -> ''records'', CAST(''null'' AS jsonb)), jsonb_build_object()), now() ' +
         'FROM jsonb_array_elements(CAST(:j AS jsonb) -> ''offices'') o ' +
         'ON CONFLICT (office_id) DO UPDATE SET name = excluded.name, owner_name = excluded.owner_name, ' +
         'owner_email = excluded.owner_email, owner_phone = excluded.owner_phone, created_at = excluded.created_at, ' +
@@ -163,7 +167,8 @@ begin
         'users_used_7d = excluded.users_used_7d, team_size = excluded.team_size, use_days = excluded.use_days, ' +
         'projects = excluded.projects, clients = excluded.clients, tasks = excluded.tasks, ' +
         'transactions = excluded.transactions, files = excluded.files, storage_bytes = excluded.storage_bytes, ' +
-        'storage_limit_bytes = excluded.storage_limit_bytes, storage = excluded.storage, synced_at = excluded.synced_at',
+        'storage_limit_bytes = excluded.storage_limit_bytes, storage = excluded.storage, ' +
+        'record_counts = excluded.record_counts, synced_at = excluded.synced_at',
         [PTxt('j', AData)], ATx);
       { quem mudou o nome do escritorio no app aparece com o nome novo tambem na cobranca }
       GDb.Execute('UPDATE customers c SET name = left(u.name, 160), updated_at = now() FROM office_usage u ' +
@@ -178,6 +183,12 @@ begin
         'SELECT CAST(o ->> ''office_id'' AS uuid), CAST(s ->> ''day'' AS date), s ->> ''screen'', CAST(s ->> ''views'' AS integer) ' +
         'FROM jsonb_array_elements(CAST(:j AS jsonb) -> ''offices'') o, jsonb_array_elements(o -> ''screens'') s ' +
         'ON CONFLICT (office_id, day, screen) DO UPDATE SET views = excluded.views', [PTxt('j', AData)], ATx);
+      GDb.Execute('INSERT INTO office_usage_routes (office_id, day, route, requests, errors) ' +
+        'SELECT CAST(o ->> ''office_id'' AS uuid), CAST(t ->> ''day'' AS date), t ->> ''route'', CAST(t ->> ''requests'' AS integer), ' +
+        'CAST(t ->> ''errors'' AS integer) ' +
+        'FROM jsonb_array_elements(CAST(:j AS jsonb) -> ''offices'') o, jsonb_array_elements(o -> ''routes'') t ' +
+        'ON CONFLICT (office_id, day, route) DO UPDATE SET requests = excluded.requests, errors = excluded.errors', [PTxt('j', AData)], ATx);
+      GDb.Execute('DELETE FROM office_usage_routes WHERE day < current_date - 90', nil, ATx);
       GDb.Execute('INSERT INTO signup_view_days (day, views) SELECT CAST(v ->> ''day'' AS date), CAST(v ->> ''views'' AS integer) ' +
         'FROM jsonb_array_elements(CAST(:j AS jsonb) -> ''signup_views'') v ' +
         'ON CONFLICT (day) DO UPDATE SET views = excluded.views', [PTxt('j', AData)], ATx);
@@ -318,14 +329,15 @@ begin
     'NULLIF(v.plan_name, ''''), v.plan_code), ''subscription_status'', v.subscription_status, ''monthly_cents'', v.monthly_cents, ' +
     '''visits_30'', v.visits_30, ''usage_change'', v.usage_change, ''users_total'', v.users_total, ' +
     '''users_max'', v.users_max, ''users_used_7d'', v.users_used_7d, ''requests_per_day'', v.requests_per_day, ' +
-    '''records'', v.records, ''storage_bytes'', v.storage_bytes, ''storage_limit_bytes'', v.storage_limit_bytes, ' +
+    '''records'', v.records, ''record_counts'', (SELECT r.record_counts FROM office_usage r WHERE r.office_id = v.office_id), ''storage_bytes'', v.storage_bytes, ''storage_limit_bytes'', v.storage_limit_bytes, ' +
     '''last_contact_at'', v.last_contact_at, ''no_contact'', v.no_contact) || ' +
     'usage_checkout(v.office_id, v.had_checkout, v.saw_plans, v.phase)';
 end;
 
 function ContactTemplatesJson: string;
 begin
-  Result := QueryJsonRows('SELECT CAST(jsonb_build_object(''kind'', kind, ''label'', replace(label, ''Contato: '', '''')) AS text) AS j ' +
+  Result := QueryJsonRows('SELECT CAST(jsonb_build_object(''kind'', kind, ''label'', replace(label, ''Contato: '', ''''), ' +
+    '''coupon'', variables @> CAST(''[{"name":"cupom"}]'' AS jsonb)) AS text) AS j ' +
     'FROM email_templates WHERE kind LIKE ''contact_%'' ORDER BY label', nil);
 end;
 
@@ -402,9 +414,10 @@ begin
     '''offices'', count(DISTINCT s.office_id), ' +
     '''trial'', coalesce(sum(s.views) FILTER (WHERE v.phase = ''trial''), 0), ' +
     '''not_converted'', coalesce(sum(s.views) FILTER (WHERE v.phase = ''not_converted''), 0), ' +
-    '''subscriber'', coalesce(sum(s.views) FILTER (WHERE v.phase = ''subscriber''), 0)) AS text) AS j ' +
+    '''subscriber'', coalesce(sum(s.views) FILTER (WHERE v.phase = ''subscriber''), 0), ' +
+    '''ignored'', EXISTS (SELECT 1 FROM usage_ignored_screens g WHERE g.screen = s.screen)) AS text) AS j ' +
     'FROM office_usage_screens s JOIN office_overview v ON v.office_id = s.office_id ' +
-    'WHERE s.day > ' + LToday + ' - ' + LDays + ' AND v.phase <> ''courtesy'' GROUP BY s.screen ORDER BY sum(s.views) DESC LIMIT 100', nil);
+    'WHERE s.day > ' + LToday + ' - ' + LDays + ' AND v.phase <> ''courtesy'' GROUP BY s.screen ORDER BY sum(s.views) DESC, s.screen LIMIT 300', nil);
   Result := '{"period":' + LDays + ',"settings":' + LSettings + ',"funnel":' + LFunnel + ',"overview":' + LOverview +
     ',"retention":' + LRetention + ',"cancellations":' + LCancels + ',"offices":' + LOffices + ',"today":' + LFollow +
     ',"contacts":' + LContacts + ',"screens":' + LScreens + ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
@@ -418,7 +431,7 @@ end;
 
 function UsageOfficeJson(const AOfficeId: string): string;
 var
-  LRow, LDays, LScreens, LContacts, LOffDays: string;
+  LRow, LDays, LScreens, LRoutes, LContacts, LOffDays, LSettings: string;
 begin
   RequireOffice(AOfficeId);
   LRow := QueryJsonText('SELECT CAST(' + RowJson + ' || jsonb_build_object(''storage'', o.storage, ''files'', o.files, ' +
@@ -431,7 +444,13 @@ begin
     'AND day > CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - 60 ORDER BY day', [PTxt('o', AOfficeId)]);
   LScreens := QueryJsonRows('SELECT CAST(jsonb_build_object(''screen'', screen, ''views'', sum(views)) AS text) AS j ' +
     'FROM office_usage_screens WHERE office_id = CAST(:o AS uuid) ' +
-    'AND day > CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - 30 GROUP BY screen ORDER BY sum(views) DESC LIMIT 15',
+    'AND day > CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - 30 ' +
+    'AND NOT EXISTS (SELECT 1 FROM usage_ignored_screens g WHERE g.screen = office_usage_screens.screen) ' +
+    'GROUP BY screen ORDER BY sum(views) DESC, screen LIMIT 15',
+    [PTxt('o', AOfficeId)]);
+  LRoutes := QueryJsonRows('SELECT CAST(jsonb_build_object(''route'', route, ''requests'', sum(requests), ''errors'', sum(errors)) AS text) AS j ' +
+    'FROM office_usage_routes WHERE office_id = CAST(:o AS uuid) ' +
+    'AND day > CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - 30 GROUP BY route ORDER BY sum(requests) DESC, route LIMIT 300',
     [PTxt('o', AOfficeId)]);
   LContacts := QueryJsonRows('SELECT CAST(contact_json(c) AS text) AS j FROM office_contacts c ' +
     'WHERE c.office_id = CAST(:o AS uuid) ORDER BY c.id DESC LIMIT 100', [PTxt('o', AOfficeId)]);
@@ -439,8 +458,10 @@ begin
   LOffDays := QueryJsonRows('SELECT CAST(jsonb_build_object(''day'', x.day, ''holiday'', usage_holiday_name(x.day)) AS text) AS j ' +
     'FROM (SELECT CAST(now() AT TIME ZONE ''America/Sao_Paulo'' AS date) - n AS day FROM generate_series(0, 59) AS n) x ' +
     'WHERE EXTRACT(ISODOW FROM x.day) IN (6, 7) OR usage_holiday_name(x.day) IS NOT NULL ORDER BY x.day', nil);
-  Result := '{"office":' + LRow + ',"days":' + LDays + ',"off_days":' + LOffDays + ',"screens":' + LScreens +
-    ',"contacts":' + LContacts + ',"templates":' + ContactTemplatesJson + ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
+  LSettings := QueryJsonText('SELECT CAST(jsonb_build_object(''synced_at'', synced_at, ''sync_error'', sync_error) AS text) AS j ' +
+    'FROM usage_settings WHERE id = 1', nil);
+  Result := '{"office":' + LRow + ',"settings":' + LSettings + ',"days":' + LDays + ',"off_days":' + LOffDays + ',"screens":' + LScreens +
+    ',"routes":' + LRoutes + ',"contacts":' + LContacts + ',"templates":' + ContactTemplatesJson + ',"email_real":' + LowerCase(BoolToStr(EmailReady, True)) + '}';
 end;
 
 procedure SaveUsageSettings(const ABody: TJSONObject; const AUser, AIp: string);
@@ -670,10 +691,38 @@ begin
   end;
 end;
 
+procedure SetScreenIgnored(const AScreen: string; const AIgnored: Boolean; const AUser, AIp: string);
+var
+  LDetail: TJSONObject;
+  LText: string;
+begin
+  if (AScreen = '') or (Length(AScreen) > 200) or (QueryScalar('SELECT CAST(1 AS text) WHERE EXISTS (SELECT 1 FROM office_usage_screens ' +
+    'WHERE screen = :s) OR EXISTS (SELECT 1 FROM usage_ignored_screens WHERE screen = :s2)', [PTxt('s', AScreen), PTxt('s2', AScreen)]) = '') then
+    raise EAdminHttp.Create(422, 'VAL-USAGE', Pt('Esta p\u00E1gina n\u00E3o est\u00E1 na lista.'));
+  LDetail := TJSONObject.Create;
+  try
+    LDetail.AddPair('screen', AScreen);
+    LDetail.AddPair('ignored', TJSONBool.Create(AIgnored));
+    LText := LDetail.ToJSON;
+  finally
+    LDetail.Free;
+  end;
+  RunTx(
+    procedure(const ATx: IFwkTransaction)
+    begin
+      if AIgnored then
+        GDb.Execute('INSERT INTO usage_ignored_screens (screen, by_user) VALUES (:s, :u) ON CONFLICT (screen) DO NOTHING',
+          [PTxt('s', AScreen), PTxt('u', AUser)], ATx)
+      else
+        GDb.Execute('DELETE FROM usage_ignored_screens WHERE screen = :s', [PTxt('s', AScreen)], ATx);
+      AuditAdd(ATx, AUser, 'usage.screen', 'usage', '1', AIp, LText);
+    end);
+end;
+
 function ContactEmailJson(const AOfficeId: string; const ABody: TJSONObject; const AUser, AIp: string): string;
 var
   LKind, LMessage, LNote, LLabel, LName, LOwner, LTo, LSubject, LHtml, LData: string;
-  LSend, LBlocked, LSent: Boolean;
+  LSend, LBlocked, LSent, LOffer: Boolean;
   LRow: TFwkRow;
   LDataObj, LOut: TJSONObject;
   LFlag: TJSONValue;
@@ -692,7 +741,9 @@ begin
   if LKind.StartsWith('contact_') then
     LLabel := QueryScalar('SELECT replace(label, ''Contato: '', '''') FROM email_templates WHERE kind = :k', [PTxt('k', LKind)]);
   if LLabel = '' then
-    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('Escolha o assunto do contato.'));
+    raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('Escolha o modelo do e-mail.'));
+  LOffer := QueryScalar('SELECT CAST(count(*) AS text) FROM email_templates WHERE kind = :k AND variables @> CAST(''[{"name":"cupom"}]'' AS jsonb)',
+    [PTxt('k', LKind)]) <> '0';
   LName := '';
   LOwner := '';
   LTo := '';
@@ -715,9 +766,14 @@ begin
     LDataObj.AddPair('escritorio', LName);
     LDataObj.AddPair('responsavel', LOwner);
     LDataObj.AddPair('recado', LMessage);
+    if LOffer then
+    begin
+      AddCouponOffer(JStr(ABody, 'coupon'), AOfficeId, LDataObj);
+      LLabel := LLabel + ' ' + JStr(LDataObj, 'cupom');
+    end;
     LData := LDataObj.ToJSON;
     if not RenderEmail(LKind, LDataObj, 0, False, '', '', LSubject, LHtml) then
-      raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('Escolha o assunto do contato.'));
+      raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('Escolha o modelo do e-mail.'));
   finally
     LDataObj.Free;
   end;

@@ -1,17 +1,20 @@
-import { useState, type FormEvent } from 'react';
-import { Eye, MessageSquare, Send, TriangleAlert } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { MessageSquare, Send, TriangleAlert } from 'lucide-react';
 import {
   anotarContato,
   emailDeContato,
   getUsoDoEscritorio,
+  listCoupons,
   marcarSemContato,
   type CanalDoContato,
   type DetalheDeUso,
   type ResultadoDoContato,
 } from '../lib/api';
+import { regraDoCupom } from '../lib/cupons';
 import { data as dia } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
-import { assuntoSugerido, CANAL, haQuanto, primeiroNome, RESULTADO } from '../lib/uso';
+import { CANAL, haQuanto, modeloSugerido, primeiroNome, RESULTADO } from '../lib/uso';
 import { ItemDeContato } from './Contatos';
 import { Paginador, usePaginas } from './Paginas';
 import { Aba, Abas, useAbas } from './Abas';
@@ -33,7 +36,7 @@ interface Props {
 /** O atalho de contato com um escritório: e-mail pronto, anotação do que foi conversado e o histórico. */
 export function Falar({ id, aoFechar, aoMudar }: Props) {
   return (
-    <Dialogo aberto={id !== null} aoFechar={aoFechar} titulo="Falar com o cliente">
+    <Dialogo aberto={id !== null} aoFechar={aoFechar} titulo="Falar com o cliente" largo>
       {id && <Conteudo key={id} id={id} aoMudar={aoMudar} />}
     </Dialogo>
   );
@@ -131,7 +134,7 @@ function Corpo({ d, id, aoMudar, aoEnviar }: { d: DetalheDeUso; id: string; aoMu
         <Historico d={d} aoGravar={aoMudar} porPagina={2} />
       </Aba>
 
-      <div className="mt-5 border-t border-ink-700 pt-4 text-sm">
+      <div className="mt-4 border-t border-ink-700 pt-3 text-sm">
         <Interruptor marcado={e.no_contact} aoMudar={(v) => void bloquear(v)} apoio="Marque quando o cliente pedir. Ninguém envia e-mail a ele por aqui.">
           Não quer ser procurado
         </Interruptor>
@@ -145,101 +148,150 @@ function Corpo({ d, id, aoMudar, aoEnviar }: { d: DetalheDeUso; id: string; aoMu
   );
 }
 
+const comMaiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 function Email({ d, id, aoEnviar }: { d: DetalheDeUso; id: string; aoEnviar: () => void }) {
-  const sugerido = assuntoSugerido(d.office);
+  const sugerido = modeloSugerido(d.office);
   const [kind, setKind] = useState(() => (d.templates.some((t) => t.kind === sugerido) ? sugerido : (d.templates[0]?.kind ?? '')));
+  const [cupom, setCupom] = useState('');
   const [recado, setRecado] = useState('');
   const [nota, setNota] = useState('');
-  const [previa, setPrevia] = useState<{ subject: string; html: string } | null>(null);
-  const [ocupado, setOcupado] = useState<'previa' | 'envio' | null>(null);
+  const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
+  const pedeCupom = d.templates.some((t) => t.kind === kind && t.coupon);
+  const falta = !kind || (pedeCupom && !cupom);
 
-  async function pedir(send: boolean) {
-    setOcupado(send ? 'envio' : 'previa');
+  async function enviar() {
+    setEnviando(true);
     setAviso(null);
     try {
-      const r = await emailDeContato(id, { kind, message: recado.trim(), note: nota.trim(), send });
-      if (send) {
-        setPrevia(null);
-        setRecado('');
-        setNota('');
-        setAviso({ ok: true, texto: d.email_real ? `E-mail enviado para ${r.to}.` : 'Envio simulado: neste ambiente nenhum e-mail sai de verdade. O contato ficou anotado.' });
-        aoEnviar();
-      } else {
-        setPrevia(r);
-      }
+      const r = await emailDeContato(id, { kind, coupon: pedeCupom ? cupom : '', message: recado.trim(), note: nota.trim(), send: true });
+      setRecado('');
+      setNota('');
+      setAviso({ ok: true, texto: d.email_real ? `E-mail enviado para ${r.to}.` : 'Envio simulado: neste ambiente nenhum e-mail sai de verdade. O contato ficou anotado.' });
+      aoEnviar();
     } catch (err) {
-      setAviso({ ok: false, texto: mensagem(err, send ? 'O e-mail não foi enviado.' : 'Não foi possível montar a prévia.') });
+      setAviso({ ok: false, texto: mensagem(err, 'O e-mail não foi enviado.') });
     }
-    setOcupado(null);
+    setEnviando(false);
   }
 
-  const limpar = () => {
-    setPrevia(null);
-    setAviso(null);
-  };
-
   return (
-    <div className="space-y-3">
-      <label className="block">
-        <span className="rotulo block">Assunto</span>
-        <select
-          value={kind}
-          onChange={(x) => {
-            setKind(x.target.value);
-            limpar();
-          }}
-          className="campo mt-2 w-full"
-        >
-          {d.templates.map((t) => (
-            <option key={t.kind} value={t.kind}>
-              {t.label.charAt(0).toUpperCase() + t.label.slice(1)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="block">
-        <span className="rotulo block">Seu recado (opcional)</span>
-        <textarea
-          value={recado}
-          onChange={(x) => {
-            setRecado(x.target.value);
-            limpar();
-          }}
-          maxLength={1000}
-          rows={2}
-          placeholder="Entra no meio do texto pronto."
-          className="campo mt-2 w-full resize-y"
-        />
-      </label>
-      <label className="block">
-        <span className="rotulo block">Observação (só no painel, não vai ao cliente)</span>
-        <input value={nota} onChange={(x) => setNota(x.target.value)} maxLength={1000} className="campo mt-2 w-full" />
-      </label>
-      {previa && (
-        <div>
-          <p className="text-sm text-paper-300">
-            <span className="text-paper-500">Assunto do e-mail:</span> {previa.subject}
+    <div className="grid gap-5 md:grid-cols-2">
+      <div className="space-y-3">
+        <label className="block">
+          <span className="rotulo block">Modelo do e-mail</span>
+          <select
+            value={kind}
+            onChange={(x) => {
+              setKind(x.target.value);
+              setAviso(null);
+            }}
+            className="campo mt-2 w-full"
+          >
+            {d.templates.map((t) => (
+              <option key={t.kind} value={t.kind}>
+                {comMaiuscula(t.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {pedeCupom && <EscolhaDoCupom valor={cupom} aoEscolher={setCupom} />}
+        <label className="block">
+          <span className="rotulo block">Seu recado (opcional)</span>
+          <textarea
+            value={recado}
+            onChange={(x) => {
+              setRecado(x.target.value);
+              setAviso(null);
+            }}
+            maxLength={1000}
+            rows={2}
+            placeholder="Entra no meio do texto do modelo."
+            className="campo mt-2 w-full resize-y"
+          />
+        </label>
+        <label className="block">
+          <span className="rotulo block">Observação (não vai ao cliente)</span>
+          <input value={nota} onChange={(x) => setNota(x.target.value)} maxLength={1000} className="campo mt-2 w-full" />
+        </label>
+        <button type="button" onClick={() => void enviar()} disabled={enviando || falta || d.office.no_contact || !d.office.owner_email} className="botao-primario">
+          <Send aria-hidden className="h-4 w-4" /> {enviando ? 'Enviando…' : 'Enviar e-mail'}
+        </button>
+        {!d.email_real && !aviso && <p className="text-sm text-warn">O envio de e-mail não está configurado neste ambiente: o envio é simulado.</p>}
+        {aviso && (
+          <p role={aviso.ok ? 'status' : 'alert'} className={`text-sm ${aviso.ok ? 'text-ok' : 'text-bad'}`}>
+            {aviso.texto}
           </p>
-          {/* sandbox vazio: o HTML do modelo não roda nada */}
-          <iframe title="Prévia do e-mail" sandbox="" srcDoc={previa.html} className="mt-2 h-56 w-full rounded-lg border border-ink-600 bg-white" />
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void pedir(false)} disabled={ocupado !== null || !kind} className="botao-discreto">
-          <Eye aria-hidden className="h-4 w-4" /> {ocupado === 'previa' ? 'Montando…' : 'Ver antes'}
-        </button>
-        <button type="button" onClick={() => void pedir(true)} disabled={ocupado !== null || !kind || d.office.no_contact || !d.office.owner_email} className="botao-primario">
-          <Send aria-hidden className="h-4 w-4" /> {ocupado === 'envio' ? 'Enviando…' : 'Enviar e-mail'}
-        </button>
+        )}
       </div>
-      {!d.email_real && !aviso && <p className="text-sm text-warn">O envio de e-mail não está configurado neste ambiente: o envio é simulado.</p>}
-      {aviso && (
-        <p role={aviso.ok ? 'status' : 'alert'} className={`text-sm ${aviso.ok ? 'text-ok' : 'text-bad'}`}>
-          {aviso.texto}
+      <div className="min-w-0">
+        <p className="rotulo">O que o cliente vai receber</p>
+        {falta ? <p className="mt-2 text-sm text-paper-500">Escolha o cupom para ver o e-mail.</p> : <Previa id={id} kind={kind} cupom={pedeCupom ? cupom : ''} recado={recado.trim()} />}
+        <p className="mt-2 text-sm text-paper-500">
+          Os textos dos modelos se mudam em{' '}
+          <Link to="/emails" className="text-tramo-300 underline-offset-4 hover:underline">
+            E-mails
+          </Link>
+          .
         </p>
-      )}
+      </div>
     </div>
+  );
+}
+
+/** Só os cupons que valem hoje. O servidor confere de novo, inclusive se o escritório já usou o cupom. */
+function EscolhaDoCupom({ valor, aoEscolher }: { valor: string; aoEscolher: (codigo: string) => void }) {
+  const { data, error } = useAsync((s) => listCoupons(s), 'falar-cupons');
+  const valendo = data?.filter((c) => c.state === 'active') ?? [];
+  if (error) return <p className="text-sm text-bad">{mensagem(error, 'Não foi possível buscar os cupons.')}</p>;
+  if (data && !valendo.length)
+    return (
+      <p className="text-sm text-warn">
+        Nenhum cupom está valendo.{' '}
+        <Link to="/cupons" className="underline underline-offset-4">
+          Criar um cupom
+        </Link>
+      </p>
+    );
+  return (
+    <label className="block">
+      <span className="rotulo block">Cupom</span>
+      <select value={valor} onChange={(x) => aoEscolher(x.target.value)} disabled={!data} className="campo mt-2 w-full">
+        <option value="">{data ? 'Escolha o cupom' : 'Buscando…'}</option>
+        {valendo.map((c) => (
+          <option key={c.id} value={c.code}>
+            {c.code} · {regraDoCupom(c)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** O e-mail pronto, montado pelo servidor. Acompanha o recado com meio segundo de folga, para não pedir a cada letra. */
+function Previa({ id, kind, cupom, recado }: { id: string; kind: string; cupom: string; recado: string }) {
+  const [texto, setTexto] = useState(recado);
+  useEffect(() => {
+    const t = setTimeout(() => setTexto(recado), 500);
+    return () => clearTimeout(t);
+  }, [recado]);
+  const { data, error } = useAsync((s) => emailDeContato(id, { kind, coupon: cupom, message: texto, note: '', send: false }, s), `previa:${id}:${kind}:${cupom}:${texto}`);
+  if (error)
+    return (
+      <p role="alert" className="mt-2 text-sm text-bad">
+        {mensagem(error, 'Não foi possível montar a prévia.')}
+      </p>
+    );
+  if (!data) return <Esqueleto className="mt-2 h-72 w-full" />;
+  return (
+    <>
+      <p className="mt-2 text-sm text-paper-300">
+        <span className="text-paper-500">Assunto:</span> {data.subject}
+      </p>
+      {/* sandbox vazio: o HTML do modelo não roda nada */}
+      <iframe title="Prévia do e-mail" sandbox="" srcDoc={data.html} className="mt-2 h-72 w-full rounded-lg border border-ink-600 bg-white" />
+    </>
   );
 }
 
@@ -311,7 +363,7 @@ function Anotar({ id, aoMudar, aoGravar }: { id: string; aoMudar: (n: DetalheDeU
 }
 
 export function Historico({ d, aoGravar, porPagina }: { d: DetalheDeUso; aoGravar: (n: DetalheDeUso) => void; porPagina: number }) {
-  const pag = usePaginas(`contatos-${d.office.office_id}`, d.contacts, porPagina);
+  const pag = usePaginas(`contatos-${d.office.office_id}`, d.contacts, '', porPagina);
   if (!d.contacts.length) return <p className="text-paper-500">Nenhum contato anotado.</p>;
   return (
     <>

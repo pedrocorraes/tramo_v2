@@ -27,8 +27,9 @@ function check(name, cond, detail) {
   else { failed++; console.log('  FALHA  ' + name + (detail !== undefined ? '  -> ' + JSON.stringify(detail).slice(0, 700) : '')); }
 }
 const section = (t) => console.log('\n== ' + t);
-async function raw(method, p, { body, token } = {}) {
+async function raw(method, p, { body, token, ip } = {}) {
   const h = {};
+  if (ip) h['X-Forwarded-For'] = ip;
   if (body !== undefined) h['Content-Type'] = 'application/json';
   if (token) h.Authorization = 'Bearer ' + token;
   const res = await fetch(BASE + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -59,10 +60,10 @@ const report = (extra = {}, sem = []) => cli('--monitor-report', Object.entries(
   const item = (p, k) => p.checks.find((x) => x.key === k) || {};
   const aberto = (p, k) => p.open.find((x) => x.key === k);
   const emails = () => JSON.parse(psql("SELECT COALESCE(json_agg(json_build_object('to', to_email, 'subject', subject, 'html', html) ORDER BY id), '[]') FROM email_outbox WHERE kind = 'monitor_alert'"));
-  const regras = { enabled: true, alert_email: 'avisos@exemplo.test', min_severity: 'warning', repeat_hours: 6, notify_actions: true, disk_percent: 80, cert_days: 14, login_failures: 10 };
+  const regras = { enabled: true, alert_email: 'avisos@exemplo.test', min_severity: 'warning', repeat_hours: 6, notify_actions: true, disk_percent: 80, cert_days: 14, login_failures: 10, login_block: true, login_block_after: 20, login_block_hours: 24 };
 
   section('acesso e inicio');
-  for (const [m, p] of [['GET', ''], ['PUT', ''], ['GET', '/summary'], ['POST', '/run'], ['POST', '/test'], ['POST', '/alerts/1/ack']]) {
+  for (const [m, p] of [['GET', ''], ['PUT', ''], ['GET', '/summary'], ['POST', '/run'], ['POST', '/test'], ['POST', '/alerts/1/ack'], ['POST', '/blocks/release']]) {
     check(`sem login: 401 (${m} /monitor${p})`, (await raw(m, V1 + '/monitor' + p, m === 'GET' ? {} : { body: {} })).status === 401);
   }
   // o usuario da bateria e criado depois da migration: nao interessa aqui
@@ -70,6 +71,15 @@ const report = (extra = {}, sem = []) => cli('--monitor-report', Object.entries(
   let p = await get();
   check('comeca ligado, sem e-mail, sem alerta', p.settings.enabled && p.settings.alert_email === '' && p.open.length === 0 && p.history.length === 0, p);
   check('nada do que existia na auditoria vira aviso', Number(psql('SELECT count(*) FROM monitor_alerts')) === 0);
+
+  section('passe do medidor');
+  let pm = await raw('GET', V1 + '/monitor/pass', { token: T });
+  if (process.env.MEDIDOR_SECRET) {
+    const [ateq, marca] = ok(pm) ? pm.json.data.pass.split('.') : ['0', ''];
+    check('o passe vale 12 horas e a assinatura e a que o medidor confere', Math.abs(Number(ateq) - Date.now() / 1000 - 43200) < 60 && marca === require('crypto').createHmac('sha256', process.env.MEDIDOR_SECRET).update('medidor.' + ateq).digest('hex') && Date.parse(pm.json.data.expires_at) === Number(ateq) * 1000, pm.json);
+    check('o segredo nao vai junto', !pm.text.includes(process.env.MEDIDOR_SECRET));
+  } else check('sem o segredo no servidor: 503, dizendo que falta instalar', pm.status === 503 && pm.json.code === 'METER-OFF', pm.json);
+  check('sem login, sem passe: 401', (await raw('GET', V1 + '/monitor/pass')).status === 401);
 
   section('leitura boa');
   report();
@@ -95,7 +105,8 @@ const report = (extra = {}, sem = []) => cli('--monitor-report', Object.entries(
   const recusa = async (nome, corpo) => { const r = await put(corpo); check('recusa: ' + nome, r.status === 422 && r.json.code === 'VAL-MONITOR', r.json); };
   await recusa('e-mail torto', { ...regras, alert_email: 'nao-e-email' });
   await recusa('gravidade desconhecida', { ...regras, min_severity: 'info' });
-  await recusa('disco 40', { ...regras, disk_percent: 40 });
+  await recusa('disco 0', { ...regras, disk_percent: 0 });
+  await recusa('disco 96', { ...regras, disk_percent: 96 });
   await recusa('certificado 90', { ...regras, cert_days: 90 });
   await recusa('senhas erradas 1', { ...regras, login_failures: 1 });
   await recusa('lembrete 0', { ...regras, repeat_hours: 0 });
@@ -256,6 +267,61 @@ const report = (extra = {}, sem = []) => cli('--monitor-report', Object.entries(
   check('e-mail simulado: a conta nao vai para o servidor', !/MAIL/.test(report()));
   r = await raw('POST', V1 + '/email-templates/monitor_alert/preview', { token: T, body: {} });
   check('o modelo aparece em E-mails e a previa monta sem aviso', ok(r) && !r.json.data.warning && !/\{\{/.test(r.json.data.html), r.json);
+
+  section('bloqueio automatico do endereco');
+  await recusa('bloquear depois de 4', { ...regras, login_block_after: 4 });
+  await recusa('bloquear por 0 horas', { ...regras, login_block_hours: 0 });
+  await put({ ...regras, notify_actions: false, login_block_after: 8, login_block_hours: 2 });
+  const erra = (ip, username = 'ninguem-' + Math.random().toString(36).slice(2, 8)) => raw('POST', V1 + '/auth/login', { body: { username, password: 'errada' }, ip });
+  const entra = (ip) => raw('POST', V1 + '/auth/login', { body: { username: USER, password: PASS }, ip });
+  const bloqueio = (q, ip) => q.blocks.find((b) => b.ip === ip);
+  const MAU = '203.0.113.66', CASA = '203.0.113.7';
+  for (let i = 0; i < 7; i++) await erra(MAU);
+  check('7 erros: ainda nao bloqueia', !bloqueio(await get(), MAU));
+  await erra(MAU);
+  p = await get();
+  check('no oitavo erro em uma hora o endereco fica bloqueado por 2 horas', bloqueio(p, MAU)?.attempts === 8 && Math.abs(new Date(bloqueio(p, MAU).until_at) - new Date(bloqueio(p, MAU).blocked_at) - 7200000) < 5000, p.blocks);
+  const naAuditoria = Number(psql(`SELECT count(*) FROM admin_audit WHERE ip = '${MAU}'`));
+  r = await entra(MAU);
+  check('bloqueado: nem com a senha certa entra, e a resposta diz quanto falta', r.status === 429 && /(120 minutos|2 horas)/.test(r.json.message || r.text), r.text);
+  check('tentativa de bloqueado e contada, sem encher a auditoria', bloqueio(await get(), MAU).hits === 1 && Number(psql(`SELECT count(*) FROM admin_audit WHERE ip = '${MAU}'`)) === naAuditoria);
+  check('os outros enderecos entram normalmente', (await entra('203.0.113.8')).status === 200);
+  await new Promise((ok) => setTimeout(ok, 3500)); // o monitor so le registros com mais de 3 segundos
+  const antesDoBloqueio = emails().length;
+  p = await run();
+  ev = p.history.filter((x) => x.key === 'event.login_blocked');
+  check('o bloqueio e avisado por e-mail, com o endereco e o prazo, mesmo com as acoes sensiveis desligadas', ev.length === 1 && ev[0].detail.includes(MAU) && /até \d\d\/\d\d às \d\d:\d\d/.test(ev[0].detail) && emails().length > antesDoBloqueio && emails().pop().html.includes(MAU), ev);
+  check('o endereco de onde alguem ja entrou nao e bloqueado', (await entra(CASA)).status === 200 && await (async () => { for (let i = 0; i < 12; i++) await erra(CASA); return !bloqueio(await get(), CASA); })());
+  for (const ip of ['10.0.0.9', '172.18.0.1', 'fd00::9', 'nao-e-ip']) for (let i = 0; i < 9; i++) await erra(ip);
+  check('endereco interno ou torto nunca e bloqueado', (await get()).blocks.length === 1, (await get()).blocks);
+  for (let i = 0; i < 9; i++) await erra('2001:db8::66');
+  check('endereco IPv6 tambem bloqueia', !!bloqueio(await get(), '2001:db8::66'));
+  r = await raw('POST', V1 + '/monitor/blocks/release', { token: T, body: { ip: MAU } });
+  check('liberar: some da lista, entra na hora e fica na auditoria', ok(r) && !bloqueio(r.json.data, MAU) && (await entra(MAU)).status === 200 && psql(`SELECT count(*) FROM admin_audit WHERE action = 'monitor.unblock' AND entity_id = '${MAU}'`) === '1', r.json);
+  r = await raw('POST', V1 + '/monitor/blocks/release', { token: T, body: { ip: MAU } });
+  check('liberar o que nao esta bloqueado: 404', r.status === 404 && r.json.code === 'MONITOR-BLOCK-NOT-FOUND', r.json);
+  const OUTRO = '198.51.100.20';
+  for (let i = 0; i < 8; i++) await erra(OUTRO);
+  await raw('POST', V1 + '/monitor/blocks/release', { token: T, body: { ip: OUTRO } });
+  await erra(OUTRO);
+  check('depois de liberado a conta recomeca do zero', !bloqueio(await get(), OUTRO));
+  for (let i = 0; i < 7; i++) await erra(OUTRO);
+  check('...e se insistir, bloqueia de novo', !!bloqueio(await get(), OUTRO));
+  psql(`UPDATE login_blocks SET until_at = now() - interval '1 second' WHERE ip = '${OUTRO}'`);
+  check('vencido o prazo, sai sozinho', !bloqueio(await get(), OUTRO));
+  await put({ ...regras, login_block: false, login_block_after: 8 });
+  for (let i = 0; i < 9; i++) await erra('198.51.100.30');
+  check('desligado: nao bloqueia ninguem', !bloqueio(await get(), '198.51.100.30'));
+
+  section('limite do disco baixo, para testar o alerta');
+  if ((await get()).environment === 'prd') {
+    await recusa('na producao, disco 40', { ...regras, disk_percent: 40 });
+  } else {
+    // limite baixo de proposito, para provocar o alerta: 5 com 41% em uso e critico; 35, atencao
+    const pequeno = async (n) => { const q = await put({ ...regras, enabled: false, alert_email: '', disk_percent: n }); report({ disk: 41 }); return ok(q) && item(await run(), 'server.disk').status; };
+    check('fora da producao aceita 5% e o alerta aparece critico', await pequeno(5) === 'critical');
+    check('...e 35%: atencao', await pequeno(35) === 'warning');
+  }
 
   console.log(`\n${failed ? 'COM FALHA' : 'TUDO OK'}: ${passed} OK, ${failed} falha(s)`);
   process.exit(failed ? 1 : 0);

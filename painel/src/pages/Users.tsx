@@ -9,6 +9,7 @@ import { Chip } from '../components/Chip';
 import { Dialogo } from '../components/Dialogo';
 import { ErroTela, Esqueleto } from '../components/Estados';
 import { Interruptor } from '../components/Interruptor';
+import { ListaEmPaginas } from '../components/Paginas';
 
 const mensagem = (e: unknown, padrao: string) => {
   const base = e instanceof Error ? e.message : padrao;
@@ -52,8 +53,8 @@ export default function Users() {
           <ErroTela erro={lista.error} aoTentar={lista.recarregar} />
         ) : (
           usuarios && (
-            <ul className="cartao divide-y divide-ink-700">
-              {usuarios.map((u) => (
+            <ListaEmPaginas nome="usuarios" itens={usuarios}>
+              {(u) => (
                 <li key={u.id} className={`grid gap-x-6 gap-y-3 px-5 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center ${u.active ? '' : 'opacity-70'}`}>
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 font-medium text-paper-50">
@@ -101,8 +102,8 @@ export default function Users() {
                       ))}
                   </div>
                 </li>
-              ))}
-            </ul>
+              )}
+            </ListaEmPaginas>
           )
         )}
       </div>

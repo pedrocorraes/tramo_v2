@@ -41,7 +41,8 @@ servicos() {
   local lista s linha estado
   lista="$(docker ps -a --filter "label=com.docker.compose.project=$PROJETO" \
     --format '{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Status}}' 2> /dev/null)"
-  for s in postgres redis sendmail api admin audit web $(case ",$(do_env COMPOSE_PROFILES)," in *,mailpit,*) echo mailpit ;; esac); do
+  for s in postgres redis sendmail api admin audit web $(case ",$(do_env COMPOSE_PROFILES)," in *,mailpit,*) echo mailpit ;; esac) \
+    $(docker image inspect "tramo-medidor:$(do_env VERSAO)" > /dev/null 2>&1 && echo medidor); do
     linha="$(printf '%s\n' "$lista" | grep -m1 "^$s|")"
     case "$linha" in
       '') estado=missing ;;

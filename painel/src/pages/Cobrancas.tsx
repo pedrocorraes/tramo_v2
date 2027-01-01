@@ -28,7 +28,7 @@ export default function Cobrancas() {
   const [termo, setTermo] = useState('');
   const chave = `${grupo}:${mes}:${termo}`;
   const { data, error, recarregar } = useAsync((s) => listCobrancas({ group: grupo, q: termo, month: mes }, s), `cobrancas:${chave}`);
-  const paginas = usePaginas('cobrancas', data?.items ?? [], 8, chave);
+  const paginas = usePaginas('cobrancas', data?.items ?? [], chave);
   const total = Object.values(data?.counts ?? {}).reduce((s, n) => s + n, 0);
 
   return (

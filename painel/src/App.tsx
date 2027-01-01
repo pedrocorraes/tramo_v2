@@ -30,6 +30,9 @@ const Audit = lazy(() => import('./pages/Audit'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Backups = lazy(() => import('./pages/Backups'));
 const Monitor = lazy(() => import('./pages/Monitor'));
+const Versoes = lazy(() => import('./pages/Versoes'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Comunicacoes = lazy(() => import('./pages/Comunicacoes'));
 const Uso = lazy(() => import('./pages/Uso'));
 const Consumo = lazy(() => import('./pages/Consumo'));
 const Escritorio = lazy(() => import('./pages/Escritorio'));
@@ -65,7 +68,8 @@ const roteador = createBrowserRouter([
       {
         element: <RequireAuth />,
         children: [
-          { index: true, element: <Navigate to="/planos" replace /> },
+          { index: true, element: <Dashboard /> },
+          { path: '/comunicacoes', element: <Comunicacoes /> },
           { path: '/assistente', element: <Assistant /> },
           { path: '/uso', element: <Uso /> },
           { path: '/consumo', element: <Consumo /> },
@@ -95,6 +99,7 @@ const roteador = createBrowserRouter([
           { path: '/armazenamento', element: <Backups /> },
           { path: '/monitor', element: <Monitor /> },
           { path: '/configuracoes', element: <Settings /> },
+          { path: '/versoes', element: <Versoes /> },
           { path: '*', element: <NotFound /> },
         ],
       },

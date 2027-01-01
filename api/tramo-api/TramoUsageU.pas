@@ -1,6 +1,6 @@
 unit TramoUsageU;
 
-// Metricas de uso e consumo por escritorio, e o limite de armazenamento (migration 019, docs/METRICAS.md).
+// Metricas de uso e consumo por escritorio, e o limite de armazenamento (migrations 019 e 021, docs/METRICAS.md).
 //
 // - Cada requisicao so soma num contador na memoria; uma thread grava o lote a cada tramo.usage_flush_s (60 s). Nenhuma
 //   requisicao espera o banco por causa disso.
@@ -16,7 +16,8 @@ uses
   System.SysUtils,
   System.JSON;
 
-procedure NoteRequest(const AUserId, AMethod, APath: string; const AStatus: Integer);
+{ ARouted: a requisicao chegou a uma rota que existe (endereco inventado nao entra no detalhe por rota). }
+procedure NoteRequest(const AUserId, AMethod, APath: string; const AStatus: Integer; const ARouted: Boolean);
 procedure NoteScreen(const AUserId, AScreen: string);
 { A tela de cadastro foi aberta por um navegador sem conta. AVisitor e o codigo ao acaso dele: conta uma vez so (no
   banco). O IP so serve de teto contra quem inventa codigos, e nao e gravado. }
@@ -51,15 +52,22 @@ uses
 
 const
   MAX_SCREENS_PER_PERSON = 40;
+  { por pessoa entre duas gravacoes; o que passar disso so entra no total }
+  MAX_ROUTES_PER_PERSON = 120;
   GIB = 1073741824;
   SCAN_EVERY_S = 24 * 60 * 60;
 
 type
+  TRouteUse = record
+    Requests, Errors: Integer;
+  end;
+
   TPersonUse = class
     FirstMs, LastMs: Int64;
     ActFirstMs, ActLastMs: Int64;
     Requests, Errors, Actions: Integer;
     Screens: TDictionary<string, Integer>;
+    Routes: TDictionary<string, TRouteUse>;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -96,10 +104,12 @@ constructor TPersonUse.Create;
 begin
   inherited;
   Screens := TDictionary<string, Integer>.Create;
+  Routes := TDictionary<string, TRouteUse>.Create;
 end;
 
 destructor TPersonUse.Destroy;
 begin
+  Routes.Free;
   Screens.Free;
   inherited;
 end;
@@ -139,13 +149,45 @@ begin
     and not APath.StartsWith('/api/v1/integration/');
 end;
 
-procedure NoteRequest(const AUserId, AMethod, APath: string; const AStatus: Integer);
+// "GET /tasks/:id": o endereco sem o prefixo, com :id no lugar de tudo que nao for nome de rota (so letras minusculas e
+// hifen). Assim nenhum id, codigo ou link de convite vai para a contagem.
+function RouteName(const AMethod, APath: string): string;
+const
+  PREFIX = '/api/v1/';
+var
+  LPart: string;
+  LFixed: Boolean;
+  C: Char;
+begin
+  Result := '';
+  for LPart in Copy(APath, Length(PREFIX) + 1, MaxInt).Split(['/'], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    LFixed := Length(LPart) <= 30;
+    for C in LPart do
+      if not CharInSet(C, ['a'..'z', '-']) then
+        LFixed := False;
+    if LFixed then
+      Result := Result + '/' + LPart
+    else
+      Result := Result + '/:id';
+  end;
+  if (Result = '') or (Length(Result) > 140) then
+    Exit('');
+  Result := UpperCase(AMethod) + ' ' + Result;
+end;
+
+procedure NoteRequest(const AUserId, AMethod, APath: string; const AStatus: Integer; const ARouted: Boolean);
 var
   LPerson: TPersonUse;
   LNow: Int64;
+  LRoute: string;
+  LUse: TRouteUse;
 begin
   if (AUserId = '') or (GPeople = nil) or APath.StartsWith('/api/v1/usage/') then
     Exit;
+  LRoute := '';
+  if ARouted and APath.StartsWith('/api/v1/') then
+    LRoute := RouteName(AMethod, APath);
   LNow := NowMs;
   GLock.Enter;
   try
@@ -153,6 +195,17 @@ begin
     Inc(LPerson.Requests);
     if AStatus >= 500 then
       Inc(LPerson.Errors);
+    if LRoute <> '' then
+    begin
+      LUse := Default(TRouteUse);
+      if LPerson.Routes.TryGetValue(LRoute, LUse) or (LPerson.Routes.Count < MAX_ROUTES_PER_PERSON) then
+      begin
+        Inc(LUse.Requests);
+        if AStatus >= 500 then
+          Inc(LUse.Errors);
+        LPerson.Routes.AddOrSetValue(LRoute, LUse);
+      end;
+    end;
     if IsActionRequest(AMethod, APath, AStatus) then
       CountAction(LPerson, LNow);
   finally
@@ -245,10 +298,11 @@ end;
 
 function PeopleJson(const APeople: TObjectDictionary<string, TPersonUse>): string;
 var
-  LArray: TJSONArray;
+  LArray, LRoutes: TJSONArray;
   LItem, LScreens: TJSONObject;
   LPair: TPair<string, TPersonUse>;
   LScreen: TPair<string, Integer>;
+  LRoute: TPair<string, TRouteUse>;
 begin
   LArray := TJSONArray.Create;
   try
@@ -257,6 +311,10 @@ begin
       LScreens := TJSONObject.Create;
       for LScreen in LPair.Value.Screens do
         LScreens.AddPair(LScreen.Key, TJSONNumber.Create(LScreen.Value));
+      LRoutes := TJSONArray.Create;
+      for LRoute in LPair.Value.Routes do
+        LRoutes.AddElement(TJSONObject.Create.AddPair('route', LRoute.Key)
+          .AddPair('n', TJSONNumber.Create(LRoute.Value.Requests)).AddPair('e', TJSONNumber.Create(LRoute.Value.Errors)));
       LItem := TJSONObject.Create;
       LItem.AddPair('u', LPair.Key);
       LItem.AddPair('first_ms', TJSONNumber.Create(LPair.Value.FirstMs));
@@ -266,6 +324,7 @@ begin
       LItem.AddPair('act_first_ms', TJSONNumber.Create(LPair.Value.ActFirstMs));
       LItem.AddPair('act_last_ms', TJSONNumber.Create(LPair.Value.ActLastMs));
       LItem.AddPair('screens', LScreens);
+      LItem.AddPair('routes', LRoutes);
       LArray.AddElement(LItem);
     end;
     Result := LArray.ToJSON;

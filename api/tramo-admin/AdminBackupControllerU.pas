@@ -1,6 +1,7 @@
 unit AdminBackupControllerU;
 
-// Pagina Armazenamento e backup do painel (migration 018). A regra fica em AdminBackupU.
+// Pagina Armazenamento e backup do painel (migration 018). A regra fica em AdminBackupU e, nos pedidos ao servidor (testar um
+// destino, copiar agora), em AdminBackupRequestU.
 
 interface
 
@@ -31,11 +32,37 @@ type
     [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-BACKUP)', TAdminErrorResponse)]
     procedure SaveRules;
 
+    [MVCPath('/items/($item)/run')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Backup', 'Pede ao servidor a c'#$00F3'pia de um tipo agora, com a regra gravada. O andamento vem em items[].request do GET.', 'runBackupItem')]
+    [MVCSwagParam(plPath, 'item', 'database, files ou redis', ptString, True)]
+    [MVCSwagResponses(202, 'O mesmo do GET')]
+    [MVCSwagResponses(409, 'J'#$00E1' em andamento (BACKUP-BUSY)', TAdminErrorResponse)]
+    [MVCSwagResponses(503, 'O servidor n'#$00E3'o atende pedidos (BACKUP-HOST-OFF)', TAdminErrorResponse)]
+    procedure RunItem;
+
+    [MVCPath('/destinations/test')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCSwagSummary('Backup', 'Pede ao servidor o teste de um destino: os mesmos campos do cadastro e, na edi'#$00E7#$00E3'o, o id (secret vazio usa a guardada).', 'testBackupDestination')]
+    [MVCSwagResponses(202, 'id do pedido, para consultar em /backup/requests/{id}')]
+    [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-BACKUP)', TAdminErrorResponse)]
+    [MVCSwagResponses(503, 'O servidor n'#$00E3'o atende pedidos (BACKUP-HOST-OFF)', TAdminErrorResponse)]
+    procedure TestDestination;
+
+    [MVCPath('/requests/($id)')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCSwagSummary('Backup', 'Situa'#$00E7#$00E3'o de um pedido ao servidor: status (pending, running, ok, failed) e message.', 'getBackupRequest')]
+    [MVCSwagParam(plPath, 'id', 'Identificador do pedido', ptInteger, True)]
+    [MVCSwagResponses(200, 'id, kind, item, status, message, requested_at, started_at, finished_at')]
+    [MVCSwagResponses(404, 'N'#$00E3'o existe (BACKUP-REQUEST-NOT-FOUND)', TAdminErrorResponse)]
+    procedure GetRequest;
+
     [MVCPath('/destinations')]
     [MVCHTTPMethod([httpPOST])]
-    [MVCSwagSummary('Backup', 'Cadastra um destino: name, type (sftp, ftps, b2), host, port, username, folder, bucket, key_id, secret.', 'createBackupDestination')]
+    [MVCSwagSummary('Backup', 'Cadastra um destino: name, type (sftp, ftps, b2), host, port, username, folder, bucket, key_id, secret. ' +
+      'S'#$00F3' grava o que passou no teste nos '#$00FA'ltimos 30 minutos.', 'createBackupDestination')]
     [MVCSwagResponses(201, 'O mesmo do GET')]
-    [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-BACKUP)', TAdminErrorResponse)]
+    [MVCSwagResponses(422, 'Dados inv'#$00E1'lidos (VAL-BACKUP) ou sem teste (BACKUP-TEST-REQUIRED)', TAdminErrorResponse)]
     procedure CreateDestination;
 
     [MVCPath('/destinations/($id)')]
@@ -61,6 +88,7 @@ uses
   System.SysUtils,
   System.JSON,
   AdminAuthU,
+  AdminBackupRequestU,
   AdminBackupU;
 
 procedure TAdminBackupController.GetBackup;
@@ -92,6 +120,51 @@ begin
     end;
   finally
     LBody.Free;
+  end;
+end;
+
+procedure TAdminBackupController.RunItem;
+var
+  LMe: TAdminUser;
+begin
+  try
+    LMe := Authenticate;
+    RequestBackupRun(Context.Request.Params['item'], LMe.Username, ClientIp);
+    RenderDataText(202, BackupPageJson);
+  except
+    on E: Exception do
+      RenderException(E);
+  end;
+end;
+
+procedure TAdminBackupController.TestDestination;
+var
+  LMe: TAdminUser;
+  LBody: TJSONObject;
+begin
+  LBody := nil;
+  try
+    try
+      LMe := Authenticate;
+      LBody := ReadBody;
+      RenderDataText(202, RequestDestinationTest(LBody, LMe.Username, ClientIp));
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminBackupController.GetRequest;
+begin
+  try
+    Authenticate;
+    RenderDataText(200, BackupRequestJson(PathId('id')));
+  except
+    on E: Exception do
+      RenderException(E);
   end;
 end;
 

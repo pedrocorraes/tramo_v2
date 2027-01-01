@@ -10,6 +10,7 @@ import { CamposDoAlcance } from '../components/CamposDoCupom';
 import { Chip } from '../components/Chip';
 import { Dialogo } from '../components/Dialogo';
 import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
+import { ListaEmPaginas } from '../components/Paginas';
 
 const mensagem = (e: unknown, padrao: string) => {
   const base = e instanceof Error ? e.message : padrao;
@@ -51,14 +52,14 @@ export default function Coupons() {
           <Vazio titulo="Nenhum cupom ainda.">Crie o primeiro em “Novo cupom”.</Vazio>
         ) : (
           cupons && (
-            <ul className="cartao divide-y divide-ink-700">
-              {cupons.map((c) => {
+            <ListaEmPaginas nome="cupons" itens={cupons}>
+              {(c) => {
                 const s = SITUACAO_CUPOM[c.state];
                 return (
                   <li key={c.id}>
                     <Link
                       to={`/cupons/${c.id}`}
-                      className="group grid gap-x-6 gap-y-2 p-5 transition-colors hover:bg-ink-800 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center"
+                      className="group grid gap-x-6 gap-y-2 px-5 py-3 transition-colors hover:bg-ink-800 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center"
                     >
                       <div className="min-w-0">
                         <p className="num truncate font-medium text-paper-50">{c.code}</p>
@@ -83,8 +84,8 @@ export default function Coupons() {
                     </Link>
                   </li>
                 );
-              })}
-            </ul>
+              }}
+            </ListaEmPaginas>
           )
         )}
       </div>

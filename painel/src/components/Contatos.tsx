@@ -135,7 +135,7 @@ export function ListaDeContatos({ lista, aoMudar }: { lista: ContatoNaLista[]; a
   const deQuem = quem ? lista.filter((c) => c.by_user === quem) : lista;
   const entra = (c: ContatoNaLista, ids: SituacaoDoContato[] | null) => !ids || ids.includes(situacaoDoContato(c)?.id ?? '');
   const filtrada = deQuem.filter((c) => entra(c, FILTROS.find((f) => f.id === filtro)?.entra ?? null));
-  const pag = usePaginas('uso-contatos', filtrada, 4, `${filtro}:${quem}`);
+  const pag = usePaginas('uso-contatos', filtrada, `${filtro}:${quem}`);
   const usuarios = [...new Map(lista.map((c) => [c.by_user, c.by_name])).entries()];
   if (!lista.length) return <Vazio titulo="Nenhum contato no período.">Use o botão Falar em qualquer lista. Cada e-mail e cada anotação aparecem aqui, com quem registrou.</Vazio>;
   return (

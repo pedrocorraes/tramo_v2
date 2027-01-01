@@ -20,6 +20,7 @@ import { Chip } from '../components/Chip';
 import { PassosDaCobranca } from '../components/PassosDaCobranca';
 import { ErroTela, Esqueleto } from '../components/Estados';
 import { Aba, Abas, useAbas, type ItemDeAba } from '../components/Abas';
+import { ListaEmPaginas } from '../components/Paginas';
 
 function Bloco({ titulo, texto, children }: { titulo: string; texto?: string; children: React.ReactNode }) {
   return (
@@ -325,11 +326,9 @@ export default function SubscriptionDetail() {
         {a.invoices.length === 0 ? (
           <p className="text-paper-500">Nenhuma cobrança ainda.</p>
         ) : (
-          <ul className="cartao divide-y divide-ink-700">
-            {a.invoices.map((c) => (
-              <Cobranca key={c.id} c={c} estado={estado} aoMudar={base.recarregar} />
-            ))}
-          </ul>
+          <ListaEmPaginas nome={`assinatura-cobrancas:${a.id}`} itens={a.invoices}>
+            {(c) => <Cobranca key={c.id} c={c} estado={estado} aoMudar={base.recarregar} />}
+          </ListaEmPaginas>
         )}
       </Bloco>
       </Aba>
@@ -337,16 +336,16 @@ export default function SubscriptionDetail() {
       {a.refunds.length > 0 && (
         <Aba ativa={aba === 'estornos'}>
         <Bloco titulo="Estornos">
-          <ul className="cartao divide-y divide-ink-700">
-            {a.refunds.map((r) => (
+          <ListaEmPaginas nome={`assinatura-estornos:${a.id}`} itens={a.refunds}>
+            {(r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                 <span className="text-paper-100">
                   {reais(r.amount_cents)} · {dataHora(r.created_at)}
                 </span>
                 <Chip tom={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'aviso' : 'mudo'}>{r.status === 'done' ? 'Feito' : r.status === 'failed' ? 'Falhou' : 'Pedido'}</Chip>
               </li>
-            ))}
-          </ul>
+            )}
+          </ListaEmPaginas>
         </Bloco>
         </Aba>
       )}
@@ -354,8 +353,8 @@ export default function SubscriptionDetail() {
       {a.tax_invoices.length > 0 && (
         <Aba ativa={aba === 'notas'}>
         <Bloco titulo="Notas fiscais" texto="Uma nota por pagamento. Para tentar de novo, conferir no Bling ou enviar à prefeitura, use Cobrança, Notas fiscais.">
-          <ul className="cartao divide-y divide-ink-700">
-            {a.tax_invoices.map((n) => (
+          <ListaEmPaginas nome={`assinatura-notas:${a.id}`} itens={a.tax_invoices}>
+            {(n) => (
               <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                 <span className="text-paper-100">
                   {n.number ? `Nota ${n.number}` : 'Nota sem número'} · <span className="num">{reais(n.amount_cents)}</span>
@@ -363,8 +362,8 @@ export default function SubscriptionDetail() {
                 </span>
                 <Chip tom={n.status === 'issued' ? 'ok' : n.status === 'canceled' ? 'mudo' : 'aviso'}>{n.awaiting_command ? 'Aguardando emissão' : n.status === 'issued' && !n.sent_to_city ? 'Falta enviar à prefeitura' : (SITUACAO_NOTA[n.status] ?? n.status)}</Chip>
               </li>
-            ))}
-          </ul>
+            )}
+          </ListaEmPaginas>
         </Bloco>
         </Aba>
       )}
@@ -374,14 +373,14 @@ export default function SubscriptionDetail() {
         {a.events.length === 0 ? (
           <p className="text-paper-500">Nada registrado ainda.</p>
         ) : (
-          <ul className="cartao divide-y divide-ink-700">
-            {a.events.map((e, n) => (
+          <ListaEmPaginas nome={`assinatura-historico:${a.id}`} itens={a.events}>
+            {(e, n) => (
               <li key={`${e.at}-${n}`} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                 <span className="text-paper-100">{EVENTO[e.kind] ?? e.kind}</span>
                 <span className="text-paper-500">{dataHora(e.at)}</span>
               </li>
-            ))}
-          </ul>
+            )}
+          </ListaEmPaginas>
         )}
       </Bloco>
       </Aba>

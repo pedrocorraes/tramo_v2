@@ -407,7 +407,8 @@ begin
           raise EAdminHttp.Create(503, 'CONFIG-NO-KEY', Pt('O servidor n\u00E3o tem a chave de cifra (ADMIN_TOKEN_KEY) e por isso n\u00E3o pode guardar segredos.'));
         if (LText <> '') and (LKind = 'url') and not TRegEx.IsMatch(LText, '^https?://[^\s]+$') then
           raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Format(Pt('%s precisa ser um endere\u00E7o que comece com http:// ou https://.'), [LKey]));
-        if (LText <> '') and (LKind = 'number') and not TRegEx.IsMatch(LText, '^\d{1,12}$') then
+        { money chega em centavos: quem digita em reais e a tela }
+        if (LText <> '') and ((LKind = 'number') or (LKind = 'money')) and not TRegEx.IsMatch(LText, '^\d{1,12}$') then
           raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Format(Pt('%s precisa ser um n\u00FAmero inteiro.'), [LKey]));
         if (LText <> '') and (LKind = 'email') and not IsValidEmail(LText) then
           raise EAdminHttp.Create(422, 'VAL-INTEGRATION', Format(Pt('%s precisa ser um e-mail v\u00E1lido.'), [LKey]));

@@ -1,4 +1,5 @@
-// "Como ler": o que significa cada coluna e cada número das telas de uso, e as regras de cada situação, para quem analisa.
+// "Como ler": o que significa cada coluna e cada número das telas de uso e do monitor, e as regras de cada situação, para
+// quem analisa.
 // Os assuntos repetem as abas da tela; os números são os configurados agora. As regras são decididas no servidor
 // (docs/METRICAS.md): coluna ou regra que mudar tem que mudar aqui.
 
@@ -289,6 +290,20 @@ function daTelaDeUso(p: PrazosDeUso): Assunto[] {
           ],
           'A fase é a de hoje, mesmo que a tela tenha sido aberta antes.',
         ),
+        {
+          id: 'nao-contar',
+          nome: 'Não contar',
+          conteudo: (
+            <Tabela
+              linhas={[
+                ['Não contar', 'Tira a página desta lista e das telas mais abertas de cada escritório. Vale para todos os usuários do painel.'],
+                ['Contar de novo', 'Em Não contabilizadas. A página volta com as aberturas do período inteiro: nada se perde.'],
+                ['O que não muda', 'Acessos, dias de uso, interesse e saúde do escritório continuam iguais.'],
+              ]}
+              nota="Cada mudança fica registrada na Auditoria."
+            />
+          ),
+        },
       ],
     },
   ];
@@ -341,12 +356,28 @@ function daFicha(p: PrazosDeUso): Assunto[] {
       ],
     },
     {
+      id: 'requisicoes',
+      nome: 'Requisições',
+      partes: [
+        colunas(
+          [
+            ['Parte', 'A parte do sistema que atendeu: Projetos, Tarefas, Financeiro e outras. Clique para ver as requisições dela.'],
+            ['Consultas', 'Pedidos que só leram dados, como abrir uma lista.'],
+            ['Gravações', 'Pedidos que incluíram, alteraram ou excluíram algo.'],
+            ['Erros', 'Quantos falharam no servidor.'],
+            ['Requisição', 'O que faz e o endereço técnico. ":id" está no lugar do código do registro, que não é guardado.'],
+          ],
+          'Últimos 30 dias, contados a partir da publicação desta versão. Uma tela faz várias requisições ao abrir: o número mede volume, não cliques.',
+        ),
+      ],
+    },
+    {
       id: 'dados',
-      nome: 'Dados e espaço',
+      nome: 'Registros e espaço',
       partes: [
         colunas([
-          ['Projetos, Clientes, Tarefas', 'Quantos estão guardados.'],
-          ['Lançamentos', 'Lançamentos do financeiro.'],
+          ['Registros', 'Quantos de cada tipo estão guardados: projetos, tarefas, lançamentos financeiros e outros. Só a quantidade; o conteúdo não vem para o painel.'],
+          ['Novos em 30 dias', 'Dos que estão guardados, quantos foram criados nos últimos 30 dias.'],
           ['Arquivos', 'Quantos arquivos foram enviados.'],
           ['Pessoas na equipe', 'Todas as contas do escritório, inclusive as desativadas.'],
           ['Usuários', 'Contas ativas e o limite do plano.'],
@@ -359,6 +390,161 @@ function daFicha(p: PrazosDeUso): Assunto[] {
     { id: 'contatos', nome: 'Contatos', partes: [colunas(colunasDeContato.slice(1)), r.situacoes] },
   ];
 }
+
+/** A tela Comunicações, que não depende dos prazos configurados. */
+function dasComunicacoes(p: PrazosDeUso): Assunto[] {
+  return [
+    {
+      id: 'comunicacoes',
+      nome: 'Comunicações',
+      partes: [
+        {
+          id: 'resumo',
+          nome: 'Resumo',
+          conteudo: (
+            <Tabela
+              linhas={[
+                ['Feitas pela equipe', 'Contatos anotados ou enviados pelo botão Falar, e quantos escritórios receberam.'],
+                ['Responderam', 'Dos feitos pela equipe, quantos têm resposta registrada; embaixo, quantos disseram ter interesse.'],
+                ['Aguardando resposta', 'Enviados, sem resposta registrada. Embaixo, os que não atenderam ou não responderam.'],
+                ['E-mails do sistema', 'Cobranças, avisos e confirmações que o sistema mandou sozinho aos clientes.'],
+                ['Não saíram', 'E-mails que falharam no envio. O motivo aparece no item.'],
+              ]}
+              nota="O resumo é do período escolhido e não muda com os outros filtros. Clique em um número para filtrar a lista por ele."
+            />
+          ),
+        },
+        {
+          id: 'origem',
+          nome: 'Origem',
+          conteudo: (
+            <Tabela
+              linhas={[
+                ['Feita pela equipe', 'Alguém do painel enviou um e-mail ou anotou um contato. Só estas têm resposta.'],
+                ['E-mail do sistema', 'Saiu sozinho para o cliente, como o link de pagamento.'],
+                ['Aviso à equipe', 'Saiu sozinho para a equipe do Tramo, como um alerta do monitor.'],
+              ]}
+              nota="Ver e-mail mostra o texto exatamente como foi enviado."
+            />
+          ),
+        },
+        regras(p).situacoes,
+      ],
+    },
+  ];
+}
+
+/** As abas Desempenho e Redis do monitor. Não depende da API do painel: elas abrem mesmo com ela parada. */
+const DO_MONITOR: Assunto[] = [
+  {
+    id: 'desempenho',
+    nome: 'Desempenho',
+    partes: [
+      {
+        id: 'programas',
+        nome: 'Programas',
+        conteudo: (
+          <Tabela
+            linhas={[
+              ['Servidor VPS', 'O computador onde tudo roda. Os números são a soma de todos os programas.'],
+              ['API do Tramo', 'O sistema dos escritórios. Parada, ninguém usa o app.'],
+              ['API do painel', 'Este painel, com as assinaturas e cobranças. Parada, o app dos escritórios continua.'],
+              ['FrontEnd VPS', 'A porta de entrada: recebe cada pedido da internet e entrega à API certa. Parado, o app e o painel param.'],
+              ['Banco de dados', 'Onde ficam os dados dos escritórios e das assinaturas. Parado, tudo para.'],
+              ['Redis', 'A memória rápida, com quem está conectado. Parado, ninguém entra.'],
+              ['Servidor SMTP', 'Entrega os e-mails do sistema à conta de e-mail que os envia. Parado, o sistema funciona, mas nenhum e-mail sai.'],
+              ['Registros para Auditoria', 'O registro técnico de pedidos e erros, em /auditoria/. Não é a tela Auditoria deste painel. Parado, o cliente não percebe.'],
+              ['MailPit', 'Só na homologação: guarda os e-mails de teste, e nenhum chega a um cliente de verdade.'],
+              ['Medidor de Desempenho', 'Quem coleta os números destas duas abas. Parado, só os gráficos param.'],
+            ]}
+          />
+        ),
+      },
+      colunas(
+        [
+          ['Situação', 'No ar: respondeu. Lento: respondeu, mas demorou. Fora do ar: não respondeu às duas últimas perguntas.'],
+          ['Proc.', 'Quanto do processador do servidor o programa usa agora.'],
+          ['Memória', 'Quanta memória ele ocupa.'],
+          ['Resposta', 'Quanto demorou para responder à última pergunta. 1.000 ms é 1 segundo.'],
+        ],
+        'Clique em um programa para ver os gráficos dele.',
+      ),
+      {
+        id: 'graficos',
+        nome: 'Gráficos',
+        conteudo: (
+          <Tabela
+            linhas={[
+              ['Processador', 'Picos são normais. Acima de 80% por muito tempo, falta servidor.'],
+              ['Memória', 'Sobe e estabiliza. Se só sobe, dia após dia, algo está acumulando.'],
+              ['Espaço em disco', 'Acima de 80%, é hora de liberar espaço ou aumentar o disco.'],
+              ['Movimento do disco', 'Quanto se lê e grava por segundo. Sobe durante o backup.'],
+              ['Pedidos por minuto', 'Na API do Tramo: o movimento dos escritórios.'],
+              ['Tempo dos pedidos', 'Na API do Tramo: a média e o tempo abaixo do qual ficam 95 de cada 100 pedidos.'],
+              ['No ar', 'De cada 100 perguntas, quantas o programa respondeu.'],
+            ]}
+            nota="Passe o mouse sobre um gráfico para ver o valor de cada momento."
+          />
+        ),
+      },
+    ],
+  },
+  {
+    id: 'redis',
+    nome: 'Redis',
+    partes: [
+      {
+        id: 'graficos',
+        nome: 'Gráficos',
+        conteudo: (
+          <Tabela
+            linhas={[
+              ['Memória', 'Quanto ele ocupa do limite. Acima de 75% precisa de atenção: cheio, ele recusa gravações e ninguém entra.'],
+              ['Chaves guardadas', 'Quantas anotações há nele. Cada uma tem prazo e sai sozinha quando vence.'],
+              ['Tempo de resposta', 'Costuma ficar abaixo de 1 ms.'],
+              ['Comandos por segundo', 'O movimento: quantos pedidos ele atende.'],
+              ['Aproveitamento', 'De cada 100 buscas, quantas acharam algo. Queda isolada não é problema; sem buscas, a linha fica vazia.'],
+              ['Conexões', 'Programas ligados a ele. Não são pessoas.'],
+            ]}
+            nota="O Redis é a memória rápida do Tramo. O principal que ele guarda é quem está conectado."
+          />
+        ),
+      },
+      {
+        id: 'guardado',
+        nome: 'O que está guardado',
+        conteudo: (
+          <Tabela
+            linhas={[
+              ['Sessões', 'Quem está conectado. Cada aparelho ocupa uma ou duas, então o número não é o de pessoas.'],
+              ['Senhas erradas', 'Contagens e bloqueios de quem errou a senha. Muitas de uma vez podem ser um ataque.'],
+              ['Limites de uso', 'Quantos pedidos cada endereço fez há pouco, para barrar abusos.'],
+              ['Dados de acesso', 'Perfis de acesso e recuperação de senha em andamento.'],
+              ['Controle', 'Listas que o próprio sistema usa para achar e encerrar as sessões. As vencidas saem aos poucos, conforme há movimento.'],
+              ['Outros', 'O que não é de nenhum dos tipos acima.'],
+            ]}
+            nota="Só a quantidade aparece aqui: nenhum dado de cliente sai do Redis. A contagem é refeita a cada 5 minutos."
+          />
+        ),
+      },
+      {
+        id: 'resto',
+        nome: 'Pedidos e segurança',
+        conteudo: (
+          <Tabela
+            linhas={[
+              ['O que mais pedem a ele', 'Os comandos mais usados desde que ele ligou, com o nome técnico ao lado.'],
+              ['PING e AUTH', 'Lideram a lista porque o servidor pergunta a cada 5 segundos se ele está bem. Não são pessoas entrando.'],
+              ['Grava tudo em disco', 'Se ele reiniciar, ninguém precisa entrar de novo.'],
+              ['Maior uso de memória', 'O pico desde que ele ligou.'],
+              ['Último pedido lento', 'O último que passou de 10 ms. Um ou outro é normal; muitos seguidos, não.'],
+            ]}
+          />
+        ),
+      },
+    ],
+  },
+];
 
 function PartesDoAssunto({ a }: { a: Assunto }) {
   const [parte, setParte] = useAbas(a.partes.map((x) => x.id), { noEndereco: false });
@@ -401,23 +587,23 @@ function Texto({ assuntos, inicial }: { assuntos: Assunto[]; inicial: string }) 
   );
 }
 
-function Conteudo({ tela, inicial }: { tela: 'uso' | 'ficha'; inicial: string }) {
+function Conteudo({ tela, inicial }: { tela: 'uso' | 'ficha' | 'comunicacoes'; inicial: string }) {
   const { data, error, recarregar } = useAsync((s) => getPrazosDeUso(s), 'regras');
   if (error && !data) return <ErroTela erro={error} aoTentar={recarregar} />;
   if (!data) return <Esqueleto className="h-64 w-full" />;
-  return <Texto assuntos={tela === 'uso' ? daTelaDeUso(data) : daFicha(data)} inicial={inicial} />;
+  return <Texto assuntos={(tela === 'uso' ? daTelaDeUso : tela === 'ficha' ? daFicha : dasComunicacoes)(data)} inicial={inicial} />;
 }
 
 /** O botão "Como ler" e a janela, aberta no assunto da aba em que se está. */
-export function ComoLer({ tela = 'uso', inicial }: { tela?: 'uso' | 'ficha'; inicial: string }) {
+export function ComoLer({ tela = 'uso', inicial }: { tela?: 'uso' | 'ficha' | 'comunicacoes' | 'monitor'; inicial: string }) {
   const [aberto, setAberto] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setAberto(true)} className="botao-discreto !py-2">
+      <button type="button" onClick={() => setAberto(true)} className={`botao-discreto ${tela === 'monitor' ? '!py-1 text-sm' : '!py-2'}`}>
         <CircleHelp aria-hidden className="h-4 w-4" /> Como ler
       </button>
-      <Dialogo aberto={aberto} aoFechar={() => setAberto(false)} titulo="O que cada coluna e situação significam" largo>
-        <Conteudo tela={tela} inicial={inicial} />
+      <Dialogo aberto={aberto} aoFechar={() => setAberto(false)} titulo={tela === 'monitor' ? 'O que cada programa e número significam' : 'O que cada coluna e situação significam'} largo>
+        {tela === 'monitor' ? <Texto assuntos={DO_MONITOR} inicial={inicial} /> : <Conteudo tela={tela} inicial={inicial} />}
       </Dialogo>
     </>
   );

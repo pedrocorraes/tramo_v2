@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Activity, Banknote, ChartColumn, FileText, Gauge, HardDrive, KeyRound, Layers, ListChecks, LogOut, Mail, Menu, Plug, Receipt, ScrollText, Settings, ShieldCheck, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Banknote, ChartColumn, FileText, Gauge, HardDrive, KeyRound, Layers, LayoutDashboard, ListChecks, LogOut, Mail, Menu, MessagesSquare, Plug, Receipt, ScrollText, Settings, ShieldCheck, TicketPercent, TriangleAlert, Users, X, type LucideIcon } from 'lucide-react';
 import { getMonitorSummary } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { temVersaoNova } from '../lib/versoes';
 import { Dialogo } from './Dialogo';
 import { DuasEtapas } from './DuasEtapas';
 import { Logo, Simbolo } from './Logo';
@@ -18,13 +19,20 @@ interface Item {
 
 // O menu já mostra o painel inteiro que a API permite, para quem usa saber o que vem.
 const GRUPOS: { grupo: string; itens: Item[] }[] = [
-  { grupo: 'Começar', itens: [{ nome: 'Assistente de configuração', icone: ListChecks, para: '/assistente' }] },
+  {
+    grupo: 'Início',
+    itens: [
+      { nome: 'Dashboard', icone: LayoutDashboard, para: '/' },
+      { nome: 'Assistente de configuração', icone: ListChecks, para: '/assistente' },
+    ],
+  },
   { grupo: 'Catálogo', itens: [{ nome: 'Planos e pacotes', icone: Layers, para: '/planos' }] },
   {
     grupo: 'Clientes',
     itens: [
       { nome: 'Uso do sistema', icone: ChartColumn, para: '/uso' },
       { nome: 'Consumo por escritório', icone: Gauge, para: '/consumo' },
+      { nome: 'Comunicações', icone: MessagesSquare, para: '/comunicacoes' },
     ],
   },
   {
@@ -54,7 +62,8 @@ const GRUPOS: { grupo: string; itens: Item[] }[] = [
 /** Um item do menu. No trilho fechado só o ícone aparece; o nome continua lá para o leitor de tela. */
 function Linha({ i, trilho, soIcone, aoEscolher, alertas = 0 }: { i: Item; trilho?: boolean; soIcone?: boolean; aoEscolher?: () => void; alertas?: number }) {
   const Icone = i.icone;
-  const altura = trilho ? 'h-[30px] text-[14px]' : 'py-2.5';
+  // em janela baixa os itens encolhem, para o menu caber sem barra de rolagem
+  const altura = trilho ? 'h-[30px] text-[14px] [@media(max-height:750px)]:h-[27px]' : 'py-2.5';
   const nome = <span className={soIcone ? 'sr-only' : 'font-medium'}>{i.nome}</span>;
   if (!i.para) {
     return (
@@ -70,6 +79,7 @@ function Linha({ i, trilho, soIcone, aoEscolher, alertas = 0 }: { i: Item; trilh
   return (
     <NavLink
       to={i.para}
+      end={i.para === '/'}
       onClick={aoEscolher}
       title={soIcone ? i.nome : undefined}
       className={({ isActive }) =>
@@ -125,6 +135,9 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
   const [trocou, setTrocou] = useState(false);
   const [duasEtapas, setDuasEtapas] = useState(false);
   const [escolher, setEscolher] = useState(false);
+  // lido a cada troca de tela: abrir "O que mudou" apaga o aviso
+  const { pathname } = useLocation();
+  const novidade = pathname !== '/versoes' && temVersaoNova();
   if (!usuario) return null;
   const iniciais = usuario.nome
     .split(/\s+/)
@@ -138,8 +151,9 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
   return (
     <div className="overflow-hidden border-t border-ink-700 p-4">
       <div className={`flex items-center gap-3 ${trilho ? '' : 'px-1'}`}>
-        <span aria-hidden title={fechado ? usuario.nome : undefined} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-700 font-label text-[15px] font-semibold tracking-wide text-paper-50">
+        <span aria-hidden title={fechado ? usuario.nome : undefined} className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-700 font-label text-[15px] font-semibold tracking-wide text-paper-50">
           {iniciais || '?'}
+          {fechado && novidade && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-ink-900 bg-tramo-400" />}
         </span>
         <div className={fechado ? 'sr-only' : 'min-w-0 flex-1'}>
           <p className="truncate font-medium text-paper-50">{usuario.nome}</p>
@@ -175,7 +189,7 @@ function Pessoa({ trilho }: { trilho?: 'aberto' | 'fechado' }) {
       )}
       {/* sempre montada, só escondida: senão a versão seria perguntada ao servidor a cada vez que o menu abre */}
       <div hidden={fechado} className="mt-3 whitespace-nowrap px-1">
-        <Versao />
+        <Versao novidade={novidade} />
       </div>
       <Dialogo aberto={escolher} aoFechar={() => setEscolher(false)} titulo="A sua entrada no painel">
         <div className="grid gap-3">

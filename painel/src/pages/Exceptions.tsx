@@ -195,7 +195,7 @@ export default function Exceptions() {
   const [filtro, setFiltro] = useState<Filtro>('open');
   const lista = useAsync((s) => listExceptions(filtro, s), `pendencias:${filtro}`);
   const itens = lista.data;
-  const paginas = usePaginas('financeiro', itens ?? [], 4, filtro);
+  const paginas = usePaginas('financeiro', itens ?? [], filtro);
 
   return (
     <>

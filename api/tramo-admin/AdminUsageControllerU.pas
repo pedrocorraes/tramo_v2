@@ -28,7 +28,7 @@ type
 
     [MVCPath('/offices/($id)')]
     [MVCHTTPMethod([httpGET])]
-    [MVCSwagSummary('Uso', 'Um escrit'#$00F3'rio: office, days (60), screens (30), contacts e templates.', 'getUsageOffice')]
+    [MVCSwagSummary('Uso', 'Um escrit'#$00F3'rio: office (com records), days (60), screens e routes (30), contacts e templates.', 'getUsageOffice')]
     [MVCSwagParam(plPath, 'id', 'Identificador do escrit'#$00F3'rio no app', ptString, True)]
     [MVCSwagResponses(200, 'office, days, screens, contacts, templates, email_real')]
     [MVCSwagResponses(404, 'N'#$00E3'o encontrado (USAGE-OFFICE-NOT-FOUND)', TAdminErrorResponse)]
@@ -76,6 +76,13 @@ type
     [MVCSwagParam(plPath, 'id', 'Identificador do escrit'#$00F3'rio no app', ptString, True)]
     [MVCSwagResponses(200, 'O mesmo do GET do escrit'#$00F3'rio')]
     procedure NewsStop;
+
+    [MVCPath('/screens')]
+    [MVCHTTPMethod([httpPUT])]
+    [MVCSwagSummary('Uso', 'ignored=true: a p'#$00E1'gina (screen) sai das listas de mais abertas; a contagem segue guardada.', 'setUsageScreen')]
+    [MVCSwagResponses(200, 'screen, ignored')]
+    [MVCSwagResponses(422, 'P'#$00E1'gina desconhecida (VAL-USAGE)', TAdminErrorResponse)]
+    procedure SetScreen;
 
     [MVCPath('/settings')]
     [MVCHTTPMethod([httpGET])]
@@ -250,6 +257,30 @@ begin
         raise EAdminHttp.Create(422, 'VAL-CONTACT', Pt('Informe se o escrit'#$00F3'rio sai da lista de novidades.'));
       SetNewsStop(LId, TJSONBool(LFlag).AsBoolean, LMe.Username, ClientIp);
       RenderDataText(200, UsageOfficeJson(LId));
+    except
+      on E: Exception do
+        RenderException(E);
+    end;
+  finally
+    LBody.Free;
+  end;
+end;
+
+procedure TAdminUsageController.SetScreen;
+var
+  LMe: TAdminUser;
+  LBody: TJSONObject;
+begin
+  LBody := nil;
+  try
+    try
+      LMe := Authenticate;
+      LBody := ReadBody;
+      if not (LBody.GetValue('ignored') is TJSONBool) then
+        raise EAdminHttp.Create(422, 'VAL-USAGE', Pt('Informe se a p'#$00E1'gina entra na conta.'));
+      SetScreenIgnored(JStr(LBody, 'screen'), TJSONBool(LBody.GetValue('ignored')).AsBoolean, LMe.Username, ClientIp);
+      RenderOk(TJSONObject.Create.AddPair('screen', JStr(LBody, 'screen'))
+        .AddPair('ignored', TJSONBool.Create(TJSONBool(LBody.GetValue('ignored')).AsBoolean)));
     except
       on E: Exception do
         RenderException(E);

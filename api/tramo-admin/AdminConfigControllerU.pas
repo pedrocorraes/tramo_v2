@@ -69,7 +69,7 @@ type
 
     [MVCPath('/audit')]
     [MVCHTTPMethod([httpGET])]
-    [MVCSwagSummary('Auditoria', 'Quem fez o qu'#$00EA' e quando (mais recente primeiro). Filtros: ?username= &action= &entity= &entity_id= &limit=1..200 &before_id= (para a p'#$00E1'gina seguinte, use o menor id recebido).', 'listAudit')]
+    [MVCSwagSummary('Auditoria', 'Quem fez o qu'#$00EA' e quando (mais recente primeiro). Filtros: ?username= &action= &entity= &entity_id= &from= &to= (dias AAAA-MM-DD, hor'#$00E1'rio de Bras'#$00ED'lia, os dois inclu'#$00ED'dos) &limit=1..200 &before_id= (para a p'#$00E1'gina seguinte, use o menor id recebido).', 'listAudit')]
     [MVCSwagParam(plQuery, 'username', 'Usu'#$00E1'rio', ptString, False)]
     [MVCSwagParam(plQuery, 'action', 'A'#$00E7''#$00E3'o (ex.: plan.publish)', ptString, False)]
     [MVCSwagParam(plQuery, 'entity', 'Tipo (ex.: plan)', ptString, False)]
@@ -441,8 +441,18 @@ end;
 
 procedure TAdminConfigController.ListAudit;
 var
-  LUserF, LAction, LEntity, LEntityId: string;
+  LUserF, LAction, LEntity, LEntityId, LFrom, LTo: string;
   LBefore: Int64;
+
+  function Day(const AName: string): string;
+  var
+    LDate: TDateTime;
+  begin
+    Result := Trim(Context.Request.QueryStringParam(AName));
+    if (Result <> '') and not ParseIsoDate(Result, LDate) then
+      raise EAdminHttp.Create(422, 'VAL-PERIOD', 'Informe as datas do per'#$00ED'odo no formato AAAA-MM-DD.');
+  end;
+
 begin
   try
     Authenticate;
@@ -450,6 +460,11 @@ begin
     LAction := CleanFilter(Context.Request.QueryStringParam('action'));
     LEntity := CleanFilter(Context.Request.QueryStringParam('entity'));
     LEntityId := CleanFilter(Context.Request.QueryStringParam('entity_id'));
+    LFrom := Day('from');
+    LTo := Day('to');
+    { AAAA-MM-DD: a ordem do texto e a ordem das datas }
+    if (LFrom <> '') and (LTo <> '') and (LFrom > LTo) then
+      raise EAdminHttp.Create(422, 'VAL-PERIOD', 'A data inicial '#$00E9' depois da final.');
     LBefore := StrToInt64Def(Trim(Context.Request.QueryStringParam('before_id')), 0);
     if LBefore < 0 then
       LBefore := 0;
@@ -458,9 +473,12 @@ begin
       '''action'', a.action, ''entity'', a.entity, ''entity_id'', a.entity_id, ''ip'', a.ip, ''detail'', a.detail) AS text) AS j ' +
       'FROM admin_audit a WHERE (a.username = :u OR :u2 = '''') AND (a.action = :a OR :a2 = '''') ' +
       'AND (a.entity = :e OR :e2 = '''') AND (a.entity_id = :i OR :i2 = '''') ' +
+      'AND (:f = '''' OR a.at >= CAST(NULLIF(:f2, '''') AS timestamp) AT TIME ZONE ''America/Sao_Paulo'') ' +
+      'AND (:t = '''' OR a.at < (CAST(NULLIF(:t2, '''') AS timestamp) + interval ''1 day'') AT TIME ZONE ''America/Sao_Paulo'') ' +
       'AND (CAST(:b AS bigint) = 0 OR a.id < CAST(:b2 AS bigint)) ORDER BY a.id DESC LIMIT CAST(:lim AS integer)',
       [PTxt('u', LUserF), PTxt('u2', LUserF), PTxt('a', LAction), PTxt('a2', LAction), PTxt('e', LEntity),
-       PTxt('e2', LEntity), PTxt('i', LEntityId), PTxt('i2', LEntityId), PNum('b', LBefore), PNum('b2', LBefore),
+       PTxt('e2', LEntity), PTxt('i', LEntityId), PTxt('i2', LEntityId),
+       PTxt('f', LFrom), PTxt('f2', LFrom), PTxt('t', LTo), PTxt('t2', LTo), PNum('b', LBefore), PNum('b2', LBefore),
        PNum('lim', QueryInt('limit', 50, 1, 200))]));
   except
     on E: Exception do

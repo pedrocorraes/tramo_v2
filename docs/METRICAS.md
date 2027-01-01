@@ -1,11 +1,12 @@
 # Métricas de uso e consumo no painel
 
-Pedido em 29 e 30/12/2026. **Programado e testado em 30/12/2026.** Foram acrescentados depois e **ainda não foram publicados**: o que o escritório faz na tela da assinatura (item 1.3, migration 030), o registro de respostas (item 1.6, migration 031), a aba **Contatos** e o botão **Como ler**.
+Pedido em 29 e 30/12/2026. **Programado e testado em 30/12/2026.** Foram acrescentados depois e **ainda não foram publicados**: o que o escritório faz na tela da assinatura (item 1.3, migration 030), o registro de respostas (item 1.6, migration 031), a aba **Contatos** e o botão **Como ler**. Em 01/01/2027 entraram, também **sem publicar**: páginas que não contam, requisições e registros de cada escritório, **Comunicações** e **Dashboard** (`tramo-api` 021 e `tramo-admin` 040).
 
-São dois controles, no menu **Clientes** do painel:
+São três controles, no menu **Clientes** do painel:
 
 1. **Uso do sistema:** quem está em teste, quem testou e não assinou, como vão os assinantes e quem cancelou, com atalho para falar com cada um.
 2. **Consumo por escritório:** requisições, dados e armazenamento, com bloqueio de envio quando o espaço acaba.
+3. **Comunicações:** tudo o que foi enviado e anotado para cada escritório, e quem respondeu (item 5).
 
 A atividade é medida **por escritório:** se qualquer pessoa dele usou, o escritório está ativo. O painel não mostra quem, dentro do escritório, usou ou parou.
 
@@ -36,9 +37,11 @@ Licenças dadas à mão (cortesias) ficam fora das contas.
 | **Assinantes** | Plano, último uso, uso no mês e saúde, com o motivo |
 | **Cancelamentos** | Data, quem encerrou e o motivo informado pelo cliente |
 | **Contatos** | Todos os contatos do período: situação da resposta, quem registrou e observações; filtros por situação e por pessoa |
-| **Páginas** | Telas mais abertas, separadas por fase |
+| **Páginas** | Telas mais abertas, separadas por fase, com o botão **Não contar** |
 
-Clicar no nome do escritório abre a ficha dele: acessos e requisições por dia, telas mais abertas, dados, espaço e o histórico de contatos.
+**Não contar** tira a página desta lista e das telas mais abertas da ficha, para todos os usuários do painel. A contagem continua guardada: em **Não contabilizadas**, **Contar de novo** devolve a página com o período inteiro. Acessos, dias de uso, interesse e saúde **não mudam**. Fica na Auditoria.
+
+Clicar no nome do escritório abre a ficha dele: acessos e requisições por dia, telas mais abertas, **requisições** por parte do sistema, registros, espaço e o histórico de contatos.
 
 ### 1.3 Regras
 
@@ -126,7 +129,7 @@ Cada contato guarda a data, **quem registrou**, o canal, o assunto, o recado que
 
 O sistema **não lê a caixa de e-mail**: a resposta é registrada por quem a recebeu.
 
-Há oito textos (boas-vindas, primeiro projeto, teste acabando, teste encerrado, pagamento pendente, sem acesso há um tempo, espaço quase cheio e depois do cancelamento). São editáveis na tela **E-mails**, como os da cobrança.
+Há onze modelos: boas-vindas, primeiro projeto, teste acabando, teste encerrado, pagamento pendente, sem acesso há um tempo, espaço quase cheio, depois do cancelamento e três para **concluir a assinatura** (oferecer ajuda, oferecer um cupom e fazer uma pergunta). A janela **Falar** já abre no modelo que combina com a situação (quem começou ou analisou a assinatura recebe a ajuda para concluir), mostra ao lado o e-mail que vai sair e deixa trocar. No modelo de cupom, escolhe-se um cupom que esteja valendo; o servidor recusa o que venceu, esgotou ou já foi usado pelo escritório. A resposta do cliente vai para o e-mail de suporte dos **Dados da empresa** (sem ele, vai para o remetente). São editáveis na tela **E-mails**, como os da cobrança.
 
 #### Caixinhas do cadastro
 
@@ -149,7 +152,10 @@ Aba **Novidades** em Uso do sistema. Entra quem marcou a caixinha, **confirmou o
 
 ## 2. Consumo por escritório
 
-Lista com busca e ordenação: plano, usuários, requisições por dia, registros e barra de armazenamento.
+Lista com busca e ordenação: plano, usuários, requisições por dia, projetos, tarefas, lançamentos, total de registros e barra de armazenamento. Na ficha do escritório:
+
+- **Requisições** (30 dias): por parte do sistema (Projetos, Tarefas, Financeiro...), com consultas, gravações e erros; clicar em uma parte mostra as requisições dela. A API guarda só o método e o formato do endereço (`GET /tasks/:id`), **nunca o código do registro**, por 90 dias. As partes estão em `painel/src/lib/rotas.ts`: **rota nova na API que não se encaixe aparece em "Outros"**.
+- **Registros e espaço:** projetos, tarefas, lançamentos financeiros, clientes, briefings, propostas, orçamentos, fornecedores, reuniões, apontamentos de horas e comentários, com o total e os criados nos últimos 30 dias. Só quantidades.
 
 ### Bloqueio de espaço
 
@@ -188,7 +194,7 @@ Exemplo no teste grátis: o plano Premium dá 20 GB, mas o teste dá 1 GB. A tel
 
 Os totais por dia ficam guardados por 25 meses e entram no backup dos bancos.
 
-**Histórico:** cadastros, fases, dados e armazenamento aparecem com o que já existe. Dias de uso, telas e requisições só contam **a partir da publicação**.
+**Histórico:** cadastros, fases, dados e armazenamento aparecem com o que já existe. Dias de uso, telas e requisições só contam **a partir da publicação**; o detalhe por requisição, a partir da publicação da 021.
 
 **Publicar:** API, painel e app juntos. As migrations rodam na subida e não há variável de ambiente nova.
 
@@ -212,7 +218,21 @@ Um site **não consegue saber quem está usando o computador** (nem a conta do G
 - O aceite dos **Termos** no cadastro continua sem ser registrado, e os links dos termos não abrem. Precisa ser corrigido.
 - **O advogado deve confirmar** o texto do consentimento e da Política de Privacidade antes da produção.
 
-## 5. Para outra versão
+## 5. Comunicações e Dashboard
+
+**Comunicações** (`/comunicacoes`, vista `communications` da migration 040) junta os contatos feitos pela equipe e os e-mails que o sistema mandou:
+
+| Origem | O que é | Situações |
+|---|---|---|
+| **Feita pela equipe** | E-mail enviado ou contato anotado em **Falar** | Aguardando resposta, Responderam, Sem resposta, Outro |
+| **E-mail do sistema** | Saiu sozinho para o cliente (link de pagamento, nota...) | Enviado, Na fila, Não saiu |
+| **Aviso à equipe** | Alerta do monitor ou falha de backup | As mesmas do envio |
+
+Filtros: período (ou datas), origem, situação, canal, quem registrou e busca. Ficam no endereço da página. A resposta se registra ali mesmo e **Ver e-mail** mostra o texto enviado. O resumo do alto é do período e não muda com os outros filtros.
+
+**Dashboard** (`/`, a primeira tela) reúne os alertas do monitor, backup, financeiro, clientes, comunicações e configurações, do mais grave para o menos, cada um com o link da tela onde se resolve. Cada parte é lida à parte: se uma falhar, as outras aparecem (`GET /dashboard` devolve `null` nela).
+
+## 6. Para outra versão
 
 - **WhatsApp** (botão no contato e envio automático).
 - **Telefone no cadastro**, com o aceite de contato por WhatsApp. Hoje o telefone só é informado em Perfil.

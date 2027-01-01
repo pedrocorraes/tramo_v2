@@ -158,7 +158,7 @@ begin
       LStatus := AResponseInfo.ResponseNo;
     try
       LogAccess(LCtx, LStatus);
-      NoteRequest(LCtx.UserId, LCtx.Method, LCtx.Path, LStatus);
+      NoteRequest(LCtx.UserId, LCtx.Method, LCtx.Path, LStatus, LCtx.Route <> '');
     except
       { o log e a contagem nunca derrubam a resposta }
     end;

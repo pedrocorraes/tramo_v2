@@ -41,7 +41,7 @@ for s in postgres redis; do
   [ ! -f "$ESTADO/$s.fora" ] || { rm -f "$ESTADO/$s.fora"; diz "$s voltou"; }
 done
 
-for s in api admin audit sendmail web; do
+for s in api admin audit sendmail web medidor; do
   c="$(container "$s")"
   if [ "$(saude "$c")" != unhealthy ]; then
     rm -f "$ESTADO/$s.suspeito" "$ESTADO/$s.desistiu"

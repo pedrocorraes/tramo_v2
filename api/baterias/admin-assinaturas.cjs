@@ -605,6 +605,7 @@ scenario('integracoes: ambiente por integracao, credenciais separadas e cifradas
   // a trava da nota fiscal em homologacao: acima do maximo, nao sai (e nem chama o Bling)
   r = await call('PUT', '/integrations/nfse/values/homologacao', { values: { max_cents: '100' } });
   r = await call('PUT', '/integrations/nfse/environment', { environment: 'homologacao' });
+  check('o maximo da nota e dinheiro: guardado em centavos, a tela mostra em reais', r.json.data.fields.find((f) => f.key === 'max_cents').kind === 'money' && r.json.data.values.homologacao.max_cents.value === '100' && !JSON.stringify(r.json.data.fields).includes('(centavos)'), r.json.data.fields);
   check('nota fiscal em homologacao com maximo de R$ 1,00', ok(r) && r.json.data.environment === 'homologacao', r.json);
   const off = await paidOffice();
   await tick();

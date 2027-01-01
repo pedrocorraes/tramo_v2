@@ -755,6 +755,21 @@ const byKey = (arr, k) => (arr || []).find((x) => x.key === k);
   check('o registro de falha de login nao guarda o que foi digitado como usuario (so "unknown")', audit2.some((a) => a.action === 'login_failed') && !audit2.some((a) => a.detail && JSON.stringify(a.detail).includes('ninguem-' + RUN)) && !audit2.some((a) => a.username === 'ninguem-' + RUN));
   check('nenhuma senha (a original nem a temporaria) aparece na trilha', !JSON.stringify(audit2).includes(PASS) && !JSON.stringify(audit2).includes(NOVA));
   check('a ordem e a mais recente primeiro', audit2.length > 1 && audit2.every((a, i) => i === 0 || audit2[i - 1].id > a.id), audit2.slice(0, 3).map((a) => a.id));
+  // periodo: dias inteiros no horario de Brasilia (UTC-3), os dois incluidos
+  const dia = (n = 0) => new Date(Date.now() - 3 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+  const noDia = (a) => new Date(new Date(a.at).getTime() - 3 * 3600000).toISOString().slice(0, 10);
+  r = await call('GET', `/audit?limit=200&from=${dia(-1)}&to=${dia()}`);
+  check('periodo que inclui hoje: traz os registros', ok(r) && r.json.data.length > 0 && r.json.data.every((a) => noDia(a) >= dia(-1) && noDia(a) <= dia()), r.status);
+  check('so a data final de ontem, ou so a inicial de amanha: nada de hoje', (await call('GET', '/audit?to=' + dia(-1))).json.data.length === 0 && (await call('GET', '/audit?from=' + dia(1))).json.data.length === 0);
+  r = await call('GET', `/audit?limit=200&from=${dia(-1)}&action=plan.create`);
+  check('o periodo soma com os outros filtros', ok(r) && r.json.data.length > 0 && r.json.data.every((a) => a.action === 'plan.create'));
+  for (const q of ['from=31/12/2026', 'to=2026-02-30', 'from=x', `from=${dia()}&to=${dia(-1)}`]) { r = await call('GET', '/audit?' + q); check('periodo invalido: 422 (' + q.slice(0, 20) + ')', r.status === 422 && r.json.code === 'VAL-PERIOD', r.json); }
+  if (process.env.SEM_BANCO !== '1') {
+    // as duas pontas do dia, em Brasilia: 00:00 e 23:59:59 de 10/03/2020
+    psql("insert into admin_audit (at, username, action, entity, entity_id, ip, detail) values ('2020-03-10 03:00:00+00', 'p', 'borda.inicio', '', '', '', '{}'), ('2020-03-11 02:59:59+00', 'p', 'borda.fim', '', '', '', '{}'), ('2020-03-10 02:59:59+00', 'p', 'borda.antes', '', '', '', '{}'), ('2020-03-11 03:00:00+00', 'p', 'borda.depois', '', '', '', '{}')");
+    r = await call('GET', '/audit?from=2020-03-10&to=2020-03-10');
+    check('um dia so: da meia-noite a 23:59:59 de Brasilia', ok(r) && r.json.data.map((a) => a.action).sort().join() === 'borda.fim,borda.inicio', r.json);
+  }
   r = await call('GET', '/audit?limit=0');
   check('limit invalido nao quebra (200 ou 400, nunca 500)', r.status === 200 || r.status === 400, r.status);
 

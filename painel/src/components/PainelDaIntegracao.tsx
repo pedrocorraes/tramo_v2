@@ -13,6 +13,7 @@ import {
   type Integracao,
   type PreviaDaNota,
 } from '../lib/api';
+import { lerReais, paraCampo } from '../lib/format';
 import { EXPLICA_AMBIENTE, NOME_DO_AMBIENTE } from '../lib/integracoes';
 import { Aba, Abas, useAbas, type ItemDeAba } from './Abas';
 import { BlingConexao } from './BlingConexao';
@@ -28,6 +29,9 @@ const mensagem = (e: unknown, padrao: string) => {
 
 type AmbienteComCredencial = 'homologacao' | 'producao';
 
+/** O que está gravado, como se escreve no campo (dinheiro: de centavos para reais). */
+const noCampo = (c: CampoDeIntegracao, valor: string | undefined) => (c.kind === 'money' && valor && /^\d+$/.test(valor) ? paraCampo(Number(valor)) : valor ?? '');
+
 /** As credenciais de UM ambiente: o que já está preenchido e o que se digita agora. Segredo nunca volta do servidor. */
 function CartaoDeCredenciais({ integ, ambiente, aoMudar, titulo, recolhidos = [] }: { integ: Integracao; ambiente: AmbienteComCredencial; aoMudar: (i: Integracao) => void; titulo?: string; /** campos que já vêm preenchidos: ficam fechados */ recolhidos?: string[] }) {
   const [digitado, setDigitado] = useState<Record<string, string>>({});
@@ -42,13 +46,22 @@ function CartaoDeCredenciais({ integ, ambiente, aoMudar, titulo, recolhidos = []
   const campos = integ.fields.filter((c) => !c.only_environment || c.only_environment === ambiente);
 
   const mudancas: Record<string, string | null> = {};
+  const errados: string[] = [];
   for (const c of campos) {
     if (apagar[c.key]) mudancas[c.key] = null;
-    else if (digitado[c.key] !== undefined && digitado[c.key] !== (c.secret ? '' : valores[c.key]?.value ?? '')) mudancas[c.key] = digitado[c.key].trim();
+    else if (digitado[c.key] !== undefined && digitado[c.key] !== (c.secret ? '' : noCampo(c, valores[c.key]?.value))) {
+      const centavos = c.kind === 'money' ? lerReais(digitado[c.key]) : null;
+      if (centavos === undefined) errados.push(c.label);
+      mudancas[c.key] = typeof centavos === 'number' ? String(centavos) : digitado[c.key].trim();
+    }
   }
   const total = Object.keys(mudancas).length;
 
   async function salvar() {
+    if (errados.length > 0) {
+      setErro(`${errados[0]}: digite o valor em reais, por exemplo 5,00.`);
+      return;
+    }
     setEnviando(true);
     setErro(null);
     setOk(false);
@@ -180,10 +193,10 @@ function Campo({
           type={c.secret ? 'password' : 'text'}
           autoComplete="off"
           spellCheck={false}
-          inputMode={c.kind === 'number' ? 'numeric' : c.kind === 'email' ? 'email' : undefined}
-          value={digitado ?? (c.secret ? '' : atual?.value ?? '')}
+          inputMode={c.kind === 'number' ? 'numeric' : c.kind === 'money' ? 'decimal' : c.kind === 'email' ? 'email' : undefined}
+          value={digitado ?? (c.secret ? '' : noCampo(c, atual?.value))}
           onChange={(e) => aoDigitar(e.target.value)}
-          placeholder={c.secret ? (preenchido ? 'Digite para trocar' : 'Cole aqui') : c.default ? `Padrão: ${c.default}` : ''}
+          placeholder={c.secret ? (preenchido ? 'Digite para trocar' : 'Cole aqui') : c.default ? `Padrão: ${noCampo(c, c.default)}` : ''}
           className="campo num mt-2 w-full"
         />
       )}

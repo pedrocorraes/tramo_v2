@@ -6,6 +6,8 @@
 #
 # Uso: /opt/tramo/<hml|prd>/backup.sh                    o que esta ligado e na vez (cron)
 #      /opt/tramo/<hml|prd>/backup.sh --tudo             tudo o que esta ligado, agora (TramoServices)
+#      /opt/tramo/<hml|prd>/backup.sh --agora <tipo>     so esse tipo (database, files ou redis), agora, mesmo desligado (botao
+#                                                        "Fazer agora" do painel, pelo pedidos.sh)
 #      /opt/tramo/<hml|prd>/backup.sh --antes-do-deploy  como o primeiro, e o banco e copiado no servidor mesmo desligado
 # Na producao, o aplicar.sh agenda este script no cron (todo dia, 03:30 UTC) e o roda antes de cada deploy.
 #
@@ -19,11 +21,17 @@
 set -Eeuo pipefail
 
 MODO=agendado
+SO_ESTE=""
 case "${1:-}" in
   "") ;;
   --tudo) MODO=tudo ;;
   --antes-do-deploy) MODO=deploy ;;
-  *) echo "uso: backup.sh [--tudo | --antes-do-deploy]" >&2; exit 2 ;;
+  --agora)
+    MODO=agora
+    SO_ESTE="${2:-}"
+    case "$SO_ESTE" in database | files | redis) ;; *) echo "uso: backup.sh --agora database|files|redis" >&2; exit 2 ;; esac
+    ;;
+  *) echo "uso: backup.sh [--tudo | --agora <tipo> | --antes-do-deploy]" >&2; exit 2 ;;
 esac
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -78,7 +86,9 @@ for t in "${TIPOS[@]}"; do
   FAZ[$t]=0 SO_LOCAL[$t]=0 FALHOU[$t]=0 MOTIVO[$t]="" ENVIADO[$t]=0 ARQUIVO[$t]="" TAMANHO[$t]=0
   DIAS[$t]="$(cfg "$t" keep_local_days "$MANTER")"
   [[ "${DIAS[$t]}" =~ ^[0-9]+$ ]] || DIAS[$t]=14
-  if [ "$(cfg "$t" enabled 1)" = 1 ] && { [ "$MODO" = tudo ] || [ "$(cfg "$t" due 1)" = 1 ]; }; then
+  if [ "$MODO" = agora ]; then
+    [ "$t" != "$SO_ESTE" ] || FAZ[$t]=1
+  elif [ "$(cfg "$t" enabled 1)" = 1 ] && { [ "$MODO" = tudo ] || [ "$(cfg "$t" due 1)" = 1 ]; }; then
     FAZ[$t]=1
   fi
 done
@@ -208,8 +218,9 @@ if [ "${FAZ[redis]}" = 1 ]; then
   fi
 fi
 
-# 4) Copia unica com senha com tudo o que foi copiado agora (o app TramoServices grava a senha e a busca).
-if [ "$PROTEGIDO" = 1 ] && [ -f "$DIR/backup-cifrar.sh" ]; then
+# 4) Copia unica com senha com tudo o que foi copiado agora (o app TramoServices grava a senha e a busca). No "Fazer agora" de
+#    um tipo nao: o TramoServices buscaria a mais nova achando que ela tem tudo.
+if [ "$PROTEGIDO" = 1 ] && [ "$MODO" != agora ] && [ -f "$DIR/backup-cifrar.sh" ]; then
   if bash "$DIR/backup-cifrar.sh" "$CARIMBO"; then
     COPIA="$DEST/tramo-copia-$AMB-$CARIMBO.zip"
   else
@@ -234,7 +245,7 @@ for t in "${TIPOS[@]}"; do
   id="$(cfg "$t" destination '')"
   [ -n "$id" ] || continue
   if [ "$PROTEGIDO" = 0 ]; then
-    MOTIVO[$t]="nada foi enviado: defina a senha dos backups no TramoServices"
+    MOTIVO[$t]="nada foi enviado: falta a senha das cópias no servidor. No TramoServices, tela Backups, clique em Fazer o backup agora: ele cria a senha"
   elif [ -z "${CFG[dest.$id.secret]:-}" ]; then
     MOTIVO[$t]="nada foi enviado: grave de novo a senha do destino no painel"
   elif ! bash "$DIR/backup-cifrar.sh" "$CARIMBO" "${NOME[$t]}" > /dev/null; then
@@ -245,6 +256,7 @@ for t in "${TIPOS[@]}"; do
     export DESTINO="${CFG[dest.$id.type]:-}" DESTINO_HOST="${CFG[dest.$id.host]:-}" DESTINO_PORTA="${CFG[dest.$id.port]:-0}" \
       DESTINO_USUARIO="${CFG[dest.$id.username]:-}" DESTINO_PASTA="${CFG[dest.$id.folder]:-}" \
       DESTINO_BUCKET="${CFG[dest.$id.bucket]:-}" DESTINO_KEY_ID="${CFG[dest.$id.key_id]:-}" \
+      DESTINO_CERT="${CFG[dest.$id.cert_pin]:-}" \
       DESTINO_SEGREDO="${CFG[dest.$id.secret]}" DESTINO_DIAS="$(cfg "$t" keep_remote_days 30)"
     if motivo="$(bash "$DIR/backup-enviar.sh" "$zip")"; then
       ENVIADO[$t]=1

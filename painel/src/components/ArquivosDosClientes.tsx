@@ -16,6 +16,7 @@ import { dataHora } from '../lib/format';
 import { Chip } from './Chip';
 import { Dialogo } from './Dialogo';
 import { ErroTela, Esqueleto } from './Estados';
+import { ListaEmPaginas } from './Paginas';
 
 const BUCKETS: Record<Bucket, string> = {
   'project-files': 'Arquivos de projetos',
@@ -344,8 +345,8 @@ function Transferencias({ p, aoMudar }: { p: PaginaDosArquivos; aoMudar: (n: Pag
       )}
 
       {passadas.length > 0 && (
-        <ul className="mt-6 divide-y divide-ink-700 border-t border-ink-700">
-          {passadas.map((t) => (
+        <ListaEmPaginas nome="arquivos-copias" itens={passadas} className="mt-6 divide-y divide-ink-700 border-t border-ink-700">
+          {(t) => (
             <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
               <Chip tom={t.status === 'done' ? 'ok' : 'aviso'}>{SITUACAO[t.status]}</Chip>
               <span className="text-paper-100">{PEDIDOS[t.direction].feito}</span>
@@ -355,8 +356,8 @@ function Transferencias({ p, aoMudar }: { p: PaginaDosArquivos; aoMudar: (n: Pag
               </span>
               {t.error && <span className="w-full text-bad">{t.error}</span>}
             </li>
-          ))}
-        </ul>
+          )}
+        </ListaEmPaginas>
       )}
 
       <Dialogo aberto={confirmar !== null} aoFechar={() => setConfirmar(null)} titulo={confirmar ? PEDIDOS[confirmar].titulo : ''} ocupado={enviando}>

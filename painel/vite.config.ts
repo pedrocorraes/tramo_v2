@@ -15,6 +15,7 @@ function montadoEm(): string {
 export default defineConfig(({ command, mode }) => {
   // lê o .env.local e o ambiente; só variáveis VITE_*
   const alvo = loadEnv(mode, '.', 'VITE_').VITE_ADMIN_PROXY_TARGET || 'http://127.0.0.1:9300';
+  const medidor = loadEnv(mode, '.', 'VITE_').VITE_MEDIDOR_PROXY_TARGET || 'http://127.0.0.1:9500';
   return {
     // na VPS (build --mode vps) o painel mora em https://<dominio>/painel/, no mesmo nginx do app (deploy/imagens/web)
     base: mode === 'vps' ? '/painel/' : '/',
@@ -28,6 +29,7 @@ export default defineConfig(({ command, mode }) => {
       strictPort: true,
       hmr: { overlay: false },
       proxy: {
+        '/medidor': { target: medidor, changeOrigin: true },
         '/admin-api': {
           target: alvo,
           changeOrigin: true,

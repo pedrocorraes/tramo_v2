@@ -210,11 +210,47 @@ services:
       APP_BLING__CLIENT_SECRET: ${BLING_CLIENT_SECRET:-}
       APP_BLING__TOKEN_KEY: ${BLING_TOKEN_KEY:-}
       APP_BLING__LOOKUP: ${BLING_LOOKUP:-sim}
+      # Assina o passe com que o painel consulta o medidor (servico "medidor", abaixo).
+      APP_MEDIDOR__SECRET: ${MEDIDOR_SECRET:-}
+      # Onde o painel avisa o servidor de que ha um pedido (testar destino, copiar agora); o pedidos.sh atende.
+      APP_BACKUP__REQUESTS_DIR: /pedidos
       # E-mail: a chave do servico de envio e a conta do .env (homologacao: a caixa de testes, sem cadastrar nada).
       APP_MAIL__API_KEY: ${SENDMAIL_API_KEY:-}
       APP_MAIL__SMTP: ${MAIL_SMTP:-}
       APP_MAIL__FROM: ${MAIL_FROM:-}
       APP_MANAGEMENT__FRONT_URL: ${MANAGEMENT_FRONT_URL:-https://${FRONT_DOMINIO:-${DOMINIO}}/assinatura}
+    volumes:
+      - ./pedidos:/pedidos
+
+  # Medidor de desempenho (https://<dominio>/medidor/): as abas Desempenho e Redis do painel. Separado da tramo-admin, sem
+  # o banco e sem depends_on: continua medindo e respondendo com qualquer outro programa fora do ar. Com teto de memoria e
+  # de processador, para medir sem pesar. So leitura em tudo o que enxerga, e sem acesso ao Docker (ver medidor.sh).
+  medidor:
+    image: tramo-medidor:${VERSAO:?defina VERSAO no .env}
+    restart: unless-stopped
+    mem_limit: ${MEM_MEDIDOR:-128m}
+    cpus: 0.5
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+      - audit
+    environment:
+      MEDIDOR_SECRET: ${MEDIDOR_SECRET:-}
+      MEDIDOR_CORS_ORIGINS: ${ADMIN_CORS_ORIGINS:-${FRONT_DOMINIO:+https://${FRONT_DOMINIO}}}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+    volumes:
+      - /sys/fs/cgroup:/host/cgroup:ro
+      - ./medidor:/host/medidor:ro
+      - tramo_api_logs:/var/log/tramo:ro
+      - tramo_medidor_data:/data
 
   # O front (build do Vite) num nginx, que tambem repassa /api/ para a API, /auditoria/ para o painel e /admin-api/ para
   # a API administrativa. A CSP vem daqui, junto com o build.
@@ -264,3 +300,5 @@ volumes:
   tramo_api_logs:
   # Banco do painel (SQLite). Descartavel: fica fora do backup.sh.
   tramo_audit_data:
+  # Historico do medidor (7 dias, menos de 10 MB). Descartavel: fica fora do backup.sh.
+  tramo_medidor_data:

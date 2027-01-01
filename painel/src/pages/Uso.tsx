@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
-import { getUso, type EscritorioEmUso, type PaginaDeUso, type ParouEm } from '../lib/api';
+import { EyeOff, MessagesSquare, RefreshCw, RotateCcw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
+import { ApiError, contarPagina, getUso, type EscritorioEmUso, type PaginaDeUso, type ParouEm } from '../lib/api';
 import { data as dia, dataHora, diaCivil, numero, reais } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
@@ -33,10 +33,8 @@ import { DialogoDePrazos } from '../components/PrazosDeUso';
 import { Novidades, recebeNovidades } from '../components/Novidades';
 
 const PERIODOS = [7, 30, 90, 365];
-const POR_PAGINA = 8;
 
 type AoFalar = (id: string) => void;
-
 
 /** O nome do escritório (abre o detalhe) com o Titular e o último contato embaixo. */
 function Nome({ e, abaixo }: { e: EscritorioEmUso; abaixo?: ReactNode }) {
@@ -106,7 +104,7 @@ function VisaoGeral({ p, aoFalar }: { p: PaginaDeUso; aoFalar: AoFalar }) {
   const o = p.overview;
   const conversao = o.trials_ended ? `${Math.round((o.trials_converted / o.trials_ended) * 100)}%` : '—';
   const maior = Math.max(1, ...ETAPAS.map((e) => p.funnel[e.k]));
-  const hoje = usePaginas('uso-hoje', p.today, 4);
+  const hoje = usePaginas('uso-hoje', p.today, '', 4);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -168,7 +166,7 @@ function VisaoGeral({ p, aoFalar }: { p: PaginaDeUso; aoFalar: AoFalar }) {
 const GRADE_TESTE = 'md:grid-cols-[minmax(0,1.6fr)_80px_90px_60px_60px_96px_150px_96px]';
 
 function EmTeste({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: AoFalar }) {
-  const pag = usePaginas('uso-teste', lista, POR_PAGINA - 1);
+  const pag = usePaginas('uso-teste', lista);
   if (!lista.length) return <Vazio titulo="Ninguém em teste agora.">Os cadastros novos aparecem aqui.</Vazio>;
   return (
     <>
@@ -204,7 +202,7 @@ const GRADE_NAO = 'md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_90px_70px_150px
 function NaoConverteu({ lista, aoFalar }: { lista: EscritorioEmUso[]; aoFalar: AoFalar }) {
   const [onde, setOnde] = useState<ParouEm>('');
   const filtrada = onde ? lista.filter((e) => e.stopped_at === onde) : lista;
-  const pag = usePaginas('uso-nao', filtrada, POR_PAGINA - 1, onde);
+  const pag = usePaginas('uso-nao', filtrada, onde);
   if (!lista.length) return <Vazio titulo="Ninguém ficou pelo caminho.">Quem terminar o teste sem assinar aparece aqui, com o ponto em que parou.</Vazio>;
   const opcoes = [{ id: '' as ParouEm, nome: 'Todos', n: lista.length }].concat(
     ORDEM_DE_PAROU.filter((k): k is Exclude<ParouEm, ''> => k !== '')
@@ -251,7 +249,7 @@ const GRADE_ASS = 'md:grid-cols-[minmax(0,1.3fr)_90px_80px_130px_minmax(0,1.2fr)
 const PESO = { risk: 0, attention: 1, healthy: 2, '': 3 } as const;
 
 function Assinantes({ p, lista, aoFalar }: { p: PaginaDeUso; lista: EscritorioEmUso[]; aoFalar: AoFalar }) {
-  const pag = usePaginas('uso-assinantes', lista, POR_PAGINA - 1);
+  const pag = usePaginas('uso-assinantes', lista);
   return (
     <>
       <dl className="cartao mb-3 flex flex-wrap items-baseline gap-x-8 gap-y-2 px-4 py-3">
@@ -297,7 +295,7 @@ function Assinantes({ p, lista, aoFalar }: { p: PaginaDeUso; lista: EscritorioEm
 const GRADE_CANC = 'md:grid-cols-[minmax(0,1.2fr)_110px_minmax(0,0.9fr)_minmax(0,1.4fr)_96px]';
 
 function Cancelados({ p, aoFalar }: { p: PaginaDeUso; aoFalar: AoFalar }) {
-  const pag = usePaginas('uso-cancelados', p.cancellations, POR_PAGINA);
+  const pag = usePaginas('uso-cancelados', p.cancellations);
   if (!p.cancellations.length) return <Vazio titulo="Nenhum cancelamento no período.">Aumente o período para ver os mais antigos.</Vazio>;
   return (
     <>
@@ -325,28 +323,89 @@ function Cancelados({ p, aoFalar }: { p: PaginaDeUso; aoFalar: AoFalar }) {
 
 /* ------------------------------------------------------------------ páginas */
 
-const GRADE_PAG = 'md:grid-cols-[minmax(0,1.6fr)_90px_90px_90px_110px_90px]';
+const GRADE_PAG = 'md:grid-cols-[minmax(0,1.6fr)_90px_90px_80px_110px_90px_136px]';
 
-function PaginasMaisAbertas({ p }: { p: PaginaDeUso }) {
-  const pag = usePaginas('uso-telas', p.screens, POR_PAGINA);
+function PaginasMaisAbertas({ p, aoMudar }: { p: PaginaDeUso; aoMudar: () => void }) {
+  const [fora, setFora] = useState(false);
+  const [gravando, setGravando] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const contadas = p.screens.filter((s) => !s.ignored);
+  const naoContadas = p.screens.filter((s) => s.ignored);
+  const lista = fora ? naoContadas : contadas;
+  const pag = usePaginas('uso-telas', lista, String(fora));
   if (!p.screens.length) return <Vazio titulo="Nenhuma tela aberta no período.">As telas começam a ser contadas a partir da publicação desta versão do app.</Vazio>;
+
+  async function marcar(tela: string, ignorar: boolean) {
+    setGravando(tela);
+    setErro(null);
+    try {
+      await contarPagina(tela, ignorar);
+      aoMudar();
+    } catch (e) {
+      setErro(e instanceof ApiError || e instanceof Error ? e.message : 'Não foi possível gravar.');
+    }
+    setGravando(null);
+  }
+
   return (
     <>
-      <Lista grade={GRADE_PAG} colunas={['Página', 'Aberturas', 'Escritórios', 'Em teste', 'Não converteu', 'Assinantes']}>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div role="group" aria-label="Quais páginas mostrar" className="flex gap-2">
+          {[
+            { v: false, nome: 'Contabilizadas', n: contadas.length },
+            { v: true, nome: 'Não contabilizadas', n: naoContadas.length },
+          ].map((x) => (
+            <button
+              key={x.nome}
+              type="button"
+              aria-pressed={fora === x.v}
+              onClick={() => setFora(x.v)}
+              className={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${fora === x.v ? 'border-tramo-400 bg-ink-800 text-paper-50' : 'border-ink-700 text-paper-300 hover:border-ink-600 hover:text-paper-50'}`}
+            >
+              {x.nome} <span className="num ml-1 text-paper-500">{x.n}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-paper-500">
+          {fora ? 'Estas saem das listas de páginas. Os acessos e os dias de uso do escritório continuam contando.' : 'Use Não contar nas páginas que não interessam à análise.'}
+        </p>
+      </div>
+      {erro && (
+        <p role="alert" className="mb-2 text-sm text-bad">
+          {erro}
+        </p>
+      )}
+      {!lista.length ? (
+        <Vazio titulo={fora ? 'Todas as páginas são contabilizadas.' : 'Nenhuma página contabilizada no período.'}>{fora ? 'As que você marcar com Não contar aparecem aqui.' : 'Abra Não contabilizadas para voltar a contar alguma.'}</Vazio>
+      ) : (
+      <Lista grade={GRADE_PAG} colunas={['Página', 'Aberturas', 'Escritórios', 'Em teste', 'Não converteu', 'Assinantes', '']}>
         {pag.visiveis.map((s) => (
-          <li key={s.screen} className={`${linha} ${GRADE_PAG}`}>
-            <span className="min-w-0">
-              <span className="block truncate font-medium text-paper-50">{nomeDaTela(s.screen)}</span>
-              <span className="num block truncate text-[12px] text-paper-500">{s.screen}</span>
+          <li key={s.screen} className={`${linha} md:!py-1.5 ${GRADE_PAG}`}>
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 md:flex-nowrap" title={s.screen}>
+              <span className="shrink-0 font-medium text-paper-50">{nomeDaTela(s.screen)}</span>
+              {nomeDaTela(s.screen) !== s.screen && <span className="num min-w-0 truncate text-[12px] text-paper-500">{s.screen}</span>}
             </span>
             <Cel rotulo="Aberturas" className="num !text-paper-100">{numero(s.views)}</Cel>
             <Cel rotulo="Escritórios" className="num">{numero(s.offices)}</Cel>
             <Cel rotulo="Em teste" className="num">{numero(s.trial)}</Cel>
             <Cel rotulo="Não converteu" className="num">{numero(s.not_converted)}</Cel>
             <Cel rotulo="Assinantes" className="num">{numero(s.subscriber)}</Cel>
+            <span className="md:text-right">
+              <button
+                type="button"
+                onClick={() => void marcar(s.screen, !s.ignored)}
+                disabled={gravando !== null}
+                aria-label={`${s.ignored ? 'Contar de novo' : 'Não contar'} a página ${nomeDaTela(s.screen)}`}
+                className="botao-discreto whitespace-nowrap !px-2.5 !py-0.5 !text-sm"
+              >
+                {s.ignored ? <RotateCcw aria-hidden className="h-3.5 w-3.5" /> : <EyeOff aria-hidden className="h-3.5 w-3.5" />}
+                {gravando === s.screen ? 'Gravando…' : s.ignored ? 'Contar de novo' : 'Não contar'}
+              </button>
+            </span>
           </li>
         ))}
       </Lista>
+      )}
       <Paginador p={pag} />
     </>
   );
@@ -445,12 +504,15 @@ export default function Uso() {
           </Aba>
           <Aba ativa={aba === 'contatos'} className="mt-3">
             <ListaDeContatos lista={p.contacts} aoMudar={recarregar} />
+            <Link to="/comunicacoes" className="mt-3 inline-flex items-center gap-2 text-sm text-tramo-300 underline-offset-4 hover:underline">
+              <MessagesSquare aria-hidden className="h-4 w-4" /> Ver todas as comunicações, com os e-mails do sistema e mais filtros
+            </Link>
           </Aba>
           <Aba ativa={aba === 'novidades'} className="mt-3">
             <Novidades escritorios={todos} aoMudar={recarregar} />
           </Aba>
           <Aba ativa={aba === 'paginas'} className="mt-3">
-            <PaginasMaisAbertas p={p} />
+            <PaginasMaisAbertas p={p} aoMudar={recarregar} />
           </Aba>
           <DialogoDePrazos aberto={prazos} atual={p.settings} aoFechar={() => setPrazos(false)} aoGravar={recarregar} />
         </>

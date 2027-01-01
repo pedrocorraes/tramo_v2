@@ -1,6 +1,6 @@
 # Monta o pacote de uma versao do Tramo para a VPS: compila a API, o painel de auditoria e a API administrativa (Linux64),
-# faz o build do front, monta as cinco imagens (tramo-api, tramo-sendmail, tramo-web, tramo-audit, tramo-admin) e grava
-# tudo em <Saida>\<Versao>\:
+# faz o build do front, monta as seis imagens (tramo-api, tramo-sendmail, tramo-web, tramo-audit, tramo-admin,
+# tramo-medidor) e grava tudo em <Saida>\<Versao>\:
 #   tramo-<Versao>.tar.gz   as imagens (docker save, comprimido; o "docker load" da VPS le direto)
 #   servidor\               compose.yml, scripts, nginx, init e seed, com fim de linha LF
 #   MANIFESTO.txt           versao, data e sha256 do pacote
@@ -83,11 +83,12 @@ try {
   Run 'docker' @('build', '--load', '--progress=plain', '-t', "tramo-web:$Versao", $web)
   Run 'docker' @('build', '--load', '--progress=plain', '-f', (Join-Path $api 'tramo-audit\docker\Dockerfile'), '-t', "tramo-audit:$Versao", $api)
   Run 'docker' @('build', '--load', '--progress=plain', '-f', (Join-Path $api 'tramo-admin\docker\Dockerfile'), '-t', "tramo-admin:$Versao", $api)
+  Run 'docker' @('build', '--load', '--progress=plain', '-t', "tramo-medidor:$Versao", (Join-Path $api 'medidor'))
 
   Passo '6/7 pacote das imagens'
   New-Item -ItemType Directory -Force $out | Out-Null
   $tar = Join-Path $tmp 'imagens.tar'
-  Run 'docker' @('save', '-o', $tar, "tramo-api:$Versao", "tramo-sendmail:$Versao", "tramo-web:$Versao", "tramo-audit:$Versao", "tramo-admin:$Versao")
+  Run 'docker' @('save', '-o', $tar, "tramo-api:$Versao", "tramo-sendmail:$Versao", "tramo-web:$Versao", "tramo-audit:$Versao", "tramo-admin:$Versao", "tramo-medidor:$Versao")
   $gz = Join-Path $out "tramo-$Versao.tar.gz"
   $in = [IO.File]::OpenRead($tar)
   $fs = [IO.File]::Create($gz)
@@ -99,7 +100,7 @@ try {
   $srv = Join-Path $out 'servidor'
   foreach ($d in @($srv, (Join-Path $srv 'init'), (Join-Path $srv 'seed'))) { New-Item -ItemType Directory -Force $d | Out-Null }
   $copias = @{}
-  foreach ($f in @('compose.yml', 'aplicar.sh', 'backup.sh', 'backup-cifrar.sh', 'backup-enviar.sh', 'backup-testar.sh', 'vigia.sh', 'monitor.sh', 'configurar-nginx.sh', 'preparar-vps.sh', 'nginx-host.conf.modelo', 'nginx-limites.conf', 'env.modelo', 'admin-banco.sql')) {
+  foreach ($f in @('compose.yml', 'aplicar.sh', 'backup.sh', 'backup-cifrar.sh', 'backup-enviar.sh', 'backup-testar.sh', 'vigia.sh', 'monitor.sh', 'medidor.sh', 'pedidos.sh', 'configurar-nginx.sh', 'preparar-vps.sh', 'nginx-host.conf.modelo', 'nginx-limites.conf', 'env.modelo', 'admin-banco.sql')) {
     $copias[(Join-Path $dep "servidor\$f")] = (Join-Path $srv $f)
   }
   $copias[(Join-Path $api 'db\init\00_bootstrap.sql')] = (Join-Path $srv 'init\00_bootstrap.sql')

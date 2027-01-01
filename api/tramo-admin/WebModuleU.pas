@@ -41,6 +41,7 @@ uses
   AdminBackupControllerU,
   AdminMonitorControllerU,
   AdminUsageControllerU,
+  AdminDashboardControllerU,
   AdminStorageControllerU,
   AdminIntegrationsControllerU,
   AdminAuthControllerU,
@@ -145,6 +146,7 @@ begin
   FMVC.AddController(TAdminBackupController);
   FMVC.AddController(TAdminMonitorController);
   FMVC.AddController(TAdminUsageController);
+  FMVC.AddController(TAdminDashboardController);
   FMVC.AddController(TAdminStorageController);
   FMVC.AddController(TAdminIntegrationsController);
 

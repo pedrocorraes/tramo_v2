@@ -99,6 +99,7 @@ uses
   Fwk.Auth.Crypto,
   AdminGlobalsU,
   AdminDbU,
+  AdminLoginBlockU,
   AdminUtilU;
 
 const
@@ -284,15 +285,20 @@ begin
   ARetryAfterS := 0;
   AUserRec := Default(TAdminUser);
   LName := LowerCase(Trim(Copy(AUser, 1, 60)));
+  ARetryAfterS := LoginBlockedSeconds(AIp);
+  if ARetryAfterS > 0 then
+    Exit(lrThrottled);
   if not AllowAttempt('ip:' + AIp, IP_MAX, IP_WINDOW_MS, ARetryAfterS) then
   begin
     AuditAdd(nil, '-', 'login_throttled', 'session', '', AIp, '{"by":"ip"}');
+    BlockIfInsisting(AIp);
     Exit(lrThrottled);
   end;
   if not AllowAttempt('user:' + LName, USER_MAX, USER_WINDOW_MS, LRetryUser) then
   begin
     ARetryAfterS := LRetryUser;
     AuditAdd(nil, '-', 'login_throttled', 'session', '', AIp, '{"by":"user"}');
+    BlockIfInsisting(AIp);
     Exit(lrThrottled);
   end;
   LKnown := False;
@@ -324,6 +330,7 @@ begin
       AuditAdd(nil, LName, 'login_failed', 'session', '', AIp, '{}')
     else
       AuditAdd(nil, '-', 'login_failed', 'session', '', AIp, '{"user":"unknown"}');
+    BlockIfInsisting(AIp);
     Exit(lrInvalid);
   end;
   { senha certa nao gasta o limite do computador; o do usuario recomeca do zero }

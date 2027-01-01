@@ -164,8 +164,11 @@ Todas exigem `Authorization: Bearer` (exceto o login e `/admin-api/health`). Cor
 | `GET /v1/company` · `PUT /v1/company` | dados da empresa (abaixo) |
 | `GET /v1/backup` · `PUT /v1/backup` | regras de backup por tipo e as últimas execuções (abaixo) |
 | `POST/PUT/DELETE /v1/backup/destinations[/{id}]` | destinos dos backups |
-| `GET/PUT /v1/monitor`, `GET /v1/monitor/summary`, `POST /v1/monitor/run`, `/test` e `/alerts/{id}/ack` | monitor com alertas (abaixo) |
+| `GET/PUT /v1/monitor`, `GET /v1/monitor/summary`, `POST /v1/monitor/run`, `/test`, `/alerts/{id}/ack` e `/blocks/release` | monitor com alertas e endereços bloqueados (abaixo) |
 | `GET /v1/usage`, `GET /v1/usage/offices/{id}`, `POST .../contacts` e `.../email`, `PUT .../contacts/{contato}/reply` (o que se soube depois: `{reply, on, note, next_at}`), `PUT .../no-contact`, `PUT .../news` (sair da lista de novidades), `GET/PUT /v1/usage/settings` (prazos, peso de fim de semana e feriado, espaço do teste, margem e feriados), `POST /v1/usage/sync` | uso do sistema, consumo por escritório e contatos (abaixo) |
+| `PUT /v1/usage/screens` (`{screen, ignored}`) | página que não entra nas listas de uso (migration 040); auditada |
+| `GET /v1/communications` (`from`, `to`, `source`, `situation`, `channel`, `user`, `q`, `page`), `GET /v1/communications/emails/{id}` | contatos da equipe e e-mails do sistema, 10 por página, e o texto de um e-mail (`AdminCommsU`, vista `communications`) |
+| `GET /v1/dashboard` | tráfego, financeiro, comunicações e monitor em uma resposta; a parte que falhar vem `null` (`AdminDashboardU`) |
 | `GET/PUT /v1/storage`, `POST /v1/storage/check`, `POST /v1/storage/transfers[/{id}/cancel]` | onde ficam os arquivos dos clientes (abaixo) |
 | `GET /v1/audit` | trilha de auditoria (`?username=`, `?action=`, `?entity=`, `?entity_id=`, `?limit=` até 200, `?before_id=` para paginar) |
 | `POST /v1/simulacoes/...` | as contas, sem gravar nada (abaixo) |
@@ -339,7 +342,7 @@ Erros desta área: `404 EXCEPTION-NOT-FOUND` (não existe; no `resolve`, também
 | `POST /v1/integrations/{provider}/test` | confere o ambiente em uso falando com o provedor (Mercado Pago: a conta do token; e-mail: servidor, usuário e senha, pelo `/v1/verify` do serviço, sem enviar; Bling: a conexão). Não cobra nem envia nada |
 | `POST /v1/integrations/{provider}/values/{env}/{key}/reveal` | mostra um segredo que **pode** ser lido: só as senhas dos usuários de teste do Mercado Pago (`revealable`, só em homologação; migration 010). Grava `integration.reveal` na auditoria (só o nome do campo). Tokens e chaves: `403 FIELD-NOT-REVEALABLE` |
 | `GET /v1/integrations/nfse/preview` | o corpo que seria enviado ao Bling para a nota mais recente (ou um exemplo), **sem enviar**; diz se a nota passaria do máximo do ambiente |
-| `GET /v1/email-templates`, `GET /v1/email-templates/{kind}` | os modelos dos 11 e-mails da cobrança (mais o de falha no backup, o alerta do monitor e os 8 de contato): nome, quando sai, assunto, `is_default` (false = alguém editou), `variables` (as que valem em cada tipo) e, no de um tipo, o `html` e os dados de exemplo |
+| `GET /v1/email-templates`, `GET /v1/email-templates/{kind}` | os modelos dos 11 e-mails da cobrança (mais o de falha no backup, o alerta do monitor e os 11 de contato): nome, quando sai, assunto, `is_default` (false = alguém editou), `variables` (as que valem em cada tipo) e, no de um tipo, o `html` e os dados de exemplo |
 | `PUT /v1/email-templates/{kind}` | grava `{subject, html}`. Marcadores `{{nome}}` e blocos `{{#if nome}}…{{/if}}` (sem um dentro do outro); só valem as variáveis daquele tipo. `422 VAL-EMAIL` recusa: assunto vazio, longo ou com quebra de linha, corpo vazio ou com mais de 100.000 caracteres, variável que não existe, bloco aberto, e o que executa (script, iframe, object, embed, link, form, base, meta http-equiv, eventos como onclick, links javascript:) |
 | `POST /v1/email-templates/{kind}/reset` | volta ao modelo de fábrica |
 | `POST /v1/email-templates/{kind}/preview` | monta o e-mail com os dados de exemplo, pelo mesmo código do envio; `{subject?, html?}` mostra o que ainda se edita (sem gravar). Devolve `subject`, `html` e `warning` (o motivo, se o modelo tem problema) |
@@ -465,7 +468,7 @@ Bateria: `api/baterias/segundo-fator.cjs`.
 
 Vai a versão publicada (ou o rascunho, se nunca foi publicada) e chega como **rascunho**: publicar é feito na produção. Nome, ordem, SKU e planos do pacote valem na hora. SKU de simulação (`SIM-`) e SKU já usado por outro plano não vão, com aviso. Não vão: cupons, parcelamento, configurações, integrações, a escolha do teste grátis e o "à venda" de plano que já existe. Os dois servidores precisam estar na mesma versão (senão `TRANSFER-VERSION` ou `TRANSFER-REFUSED`). Homologação só envia e produção só recebe.
 
-## Armazenamento e backup (`/v1/backup`, migrations 018 e 019)
+## Armazenamento e backup (`/v1/backup`, migrations 018, 019, 037 e 039)
 
 Cada **tipo de dado** (`database`, `files`, `redis`) tem a sua regra: ligado ou não, frequência (`daily`, `weekly`, `monthly`), destino (ou só no servidor) e dias de retenção no servidor e no destino. Os **destinos** (`sftp`, `ftps`, `b2`) são cadastrados à parte, em `/v1/backup/destinations`, e reaproveitados entre os tipos. A senha de cada um vai cifrada com a `BLING_TOKEN_KEY` e nunca volta pela API.
 
@@ -473,6 +476,14 @@ O `deploy/servidor/backup.sh` usa dois modos de linha de comando, só de dentro 
 
 - `TramoAdmin --backup-config`: linhas `CFG chave=valor`, **com os segredos decifrados**. `item.<tipo>.due` diz se a frequência pede uma cópia agora (só conta a que deu certo);
 - `TramoAdmin --backup-report`: lê o resultado de um tipo da entrada padrão e grava em `backup_runs`. Com destino escolhido, cópia que não saiu do servidor conta como falha. A falha manda o e-mail `backup_failed` na hora (sem passar pela fila, porque o agendador não roda com a cobrança desligada).
+
+**Pedidos ao servidor** (migration 037, `AdminBackupRequestU`): o painel não tem acesso ao Docker. Ele grava o pedido em `backup_requests` e cria um arquivo vazio na pasta dividida com o servidor (`[backup] requests_dir`); o `deploy/servidor/pedidos.sh` o atende em poucos segundos e devolve o resultado.
+
+- `POST /backup/destinations/test`: testa o destino como está na tela (grava e apaga um arquivo pequeno). Devolve o `id` do pedido; a situação sai em `GET /backup/requests/{id}`. **Um destino só se grava se os mesmos dados, com a mesma senha, passaram no teste nos últimos 30 minutos** (`BACKUP-TEST-REQUIRED`); mudar só o nome não pede teste. A senha do pedido é apagada quando o teste termina.
+- **FTP com TLS e certificado próprio** (migration 039): muita hospedagem usa certificado que nenhuma autoridade reconhece. O teste para nele e o pedido traz `certificate` (`pin`, `sha256`, `name`, `until`); a pessoa compara, confirma e testa de novo com `cert_pin`, que fica gravado no destino. Só esse certificado é aceito depois (`curl --pinnedpubkey`, no `backup-enviar.sh`); se o servidor o trocar, o envio falha e pede nova confirmação. O tipo `ftps` usa o `curl` do servidor; SFTP e B2, o `rclone`.
+- `POST /backup/items/{item}/run`: copia um tipo agora, com a regra gravada, mesmo que esteja desligado. O andamento vem em `items[].request`. Pedido não atendido em 3 minutos vira falha.
+- `TramoAdmin --backup-request` (linhas `REQ chave=valor`, **com o segredo** no teste) e `--backup-request-done`: só para o `pedidos.sh`.
+- Sem a pasta (fora do servidor ou publicação antiga): `BACKUP-HOST-OFF`, e o painel desliga os botões.
 
 A senha do zip continua sendo definida no TramoServices (arquivo `.backup-senha` no servidor). Sem ela nada é enviado para fora.
 
@@ -487,6 +498,9 @@ Confere a saúde e a segurança do ambiente e avisa por e-mail. Não depende da 
 
 - **Leitura e alerta:** cada item é uma linha em `monitor_checks`. O que sai do normal abre **um** alerta em `monitor_alerts`, que fecha sozinho quando o item volta. Os itens que oscilam (programas, memória, portas) só alertam na segunda leitura ruim seguida. O que o servidor não deixa conferir fica como `unknown`, sem alerta.
 - **E-mail** (modelo `monitor_alert`): na abertura, quando piora para crítico, a cada `repeat_hours` enquanto um crítico continuar aberto e na volta ao normal. "Estou ciente" (`/ack`) para os lembretes. Se o envio falha, tenta de novo em 10 minutos; o motivo aparece no painel.
+- **Bloqueio automático do endereço** (migration 036, `AdminLoginBlockU`): o IP que soma `login_block_after` tentativas recusadas (20) em uma hora não entra no painel por `login_block_hours` (24). Aviso `event.login_blocked`, mesmo com as ações sensíveis desligadas. Nunca bloqueia endereço interno nem um de onde alguém entrou nos últimos 30 dias (`login_ip_blockable`). Vale só para entrar: quem já está dentro continua, e o app tem os limites dele. As tentativas durante o bloqueio contam em `hits`, sem ir para a auditoria. `POST /blocks/release` com `{ip}` libera e recomeça a conta.
+- **Abas Desempenho e Redis:** vêm de outro programa, o `api/medidor`. Daqui sai só o passe (`GET /monitor/pass`, 12 horas, assinado com `[medidor] secret`).
+- **Limite do disco:** de 50% a 95% em produção; nos outros ambientes, a partir de 1%, para testar o alerta (migration 035).
 - **Código do celular errado várias vezes:** alerta crítico, porque quem chegou até ali acertou a senha. No máximo um por hora.
 - **Ações sensíveis:** usuário criado, reativado ou com a senha redefinida, confirmação em duas etapas desligada ou com a regra alterada, código de reserva usado, credencial exibida ou alterada, destino de backup ou armazenamento trocado, e entrada depois de 5 ou mais senhas erradas. Vão para o histórico e são avisadas uma vez.
 - **`--monitor-report`** devolve linhas `MAIL chave=valor` com a conta de envio, **com a senha**. O `monitor.sh` a guarda em `.monitor/conta` (só o dono lê) para avisar quando esta API estiver fora do ar.

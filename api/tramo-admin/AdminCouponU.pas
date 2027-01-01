@@ -73,6 +73,10 @@ function SubCouponJsonSql(const ASubAlias: string): string;
   da assinatura teve: coupon_ended_code (o desconto terminou e o valor volta ao preco do plano). }
 function CouponEmailFields(const ATx: IFwkTransaction; const AInvoiceId: Int64): string;
 
+{ Para o e-mail que oferece um cupom: confere se ele esta valendo e se o escritorio ainda nao o usou, e poe em AData os textos
+  cupom, desconto, condicoes e validade. 422 COUPON-... com a explicacao para quem envia. }
+procedure AddCouponOffer(const ACode, AOfficeId: string; const AData: TJSONObject);
+
 { ---- cadastro (painel) ---- }
 
 function CouponsListJson: string;
@@ -86,6 +90,7 @@ implementation
 
 uses
   System.Variants,
+  AdminCatalogU,
   System.StrUtils,
   System.RegularExpressions,
   AdminClockU,
@@ -366,6 +371,68 @@ begin
     'FROM coupons c WHERE c.id = CAST(:id AS bigint)', [TodayParam, PNum('id', AId)]);
   if Result = '' then
     raise EAdminHttp.Create(404, 'COUPON-NOT-FOUND', Pt('Cupom n'#$00E3'o encontrado.'));
+end;
+
+procedure AddCouponOffer(const ACode, AOfficeId: string; const AData: TJSONObject);
+var
+  LText, LState, LOff, LRule, LNames: string;
+  LCoupon: TJSONObject;
+  LPlans: TJSONArray;
+  I: Integer;
+  LFormat: TFormatSettings;
+begin
+  LText := QueryJsonText('SELECT CAST(jsonb_build_object(' + COUPON_COLS + SqlIso('c.created_at') + ', ''percent_bps'', c.percent_bps, ' +
+    '''used'', EXISTS (SELECT 1 FROM coupon_redemptions r JOIN customers u ON u.id = r.customer_id WHERE r.coupon_id = c.id ' +
+    'AND r.released_at IS NULL AND u.office_id = CAST(:o AS uuid))) AS text) AS j FROM coupons c WHERE c.code = :c',
+    [TodayParam, PTxt('o', AOfficeId), PTxt('c', NormalizeCouponCode(ACode))]);
+  if LText = '' then
+    raise EAdminHttp.Create(422, 'COUPON-NOT-FOUND', Pt('Escolha o cupom que vai no e-mail.'));
+  LCoupon := TJSONObject.ParseJSONValue(LText) as TJSONObject;
+  try
+    LState := JStr(LCoupon, 'state');
+    if LState <> 'active' then
+      raise EAdminHttp.Create(422, 'COUPON-INACTIVE', Pt('Este cupom n'#$00E3'o est'#$00E1' valendo. Escolha outro.'));
+    if LCoupon.GetValue<Boolean>('used', False) then
+      raise EAdminHttp.Create(422, 'COUPON-ALREADY-USED', Pt('Este escrit'#$00F3'rio j'#$00E1' usou este cupom. Escolha outro.'));
+    if JStr(LCoupon, 'kind') = 'percent' then
+    begin
+      LFormat := TFormatSettings.Invariant;
+      LFormat.DecimalSeparator := ',';
+      LOff := FormatFloat('0.##', StrToIntDef(JStr(LCoupon, 'percent_bps'), 0) / 100, LFormat) + '%';
+    end
+    else
+      LOff := MoneyBr(StrToInt64Def(JStr(LCoupon, 'amount_cents'), 0));
+    LOff := LOff + ' de desconto ';
+    if JStr(LCoupon, 'duration') = 'once' then
+      LOff := LOff + Pt('na primeira cobran'#$00E7'a')
+    else if JStr(LCoupon, 'duration') = 'repeating' then
+      LOff := LOff + 'nas ' + JStr(LCoupon, 'duration_charges') + Pt(' primeiras cobran'#$00E7'as')
+    else
+      LOff := LOff + Pt('em todas as cobran'#$00E7'as');
+    LRule := '';
+    if not LCoupon.GetValue<Boolean>('for_monthly', True) then
+      LRule := ' no pagamento anual'
+    else if not LCoupon.GetValue<Boolean>('for_annual', True) then
+      LRule := ' no pagamento mensal';
+    LPlans := LCoupon.GetValue('plans') as TJSONArray;
+    LNames := '';
+    for I := 0 to LPlans.Count - 1 do
+    begin
+      if I > 0 then
+        LNames := LNames + IfThen(I = LPlans.Count - 1, ' e ', ', ');
+      LNames := LNames + JStr(LPlans.Items[I] as TJSONObject, 'name');
+    end;
+    if LNames <> '' then
+      LRule := LRule + IfThen(LRule <> '', ' e', '') + IfThen(LPlans.Count = 1, ' no plano ', ' nos planos ') + LNames;
+    if LRule <> '' then
+      LRule := Pt('Vale s'#$00F3'') + LRule + '.';
+    AData.AddPair('cupom', JStr(LCoupon, 'code'));
+    AData.AddPair('desconto', LOff);
+    AData.AddPair('condicoes', LRule);
+    AData.AddPair('validade', JStr(LCoupon, 'valid_until'));
+  finally
+    LCoupon.Free;
+  end;
 end;
 
 function Bad(const AMsg: string): EAdminHttp;

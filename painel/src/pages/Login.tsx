@@ -72,7 +72,7 @@ export default function Login() {
   const { usuario, expirou, entrar, entrarComCodigo } = useAuth();
   const navegar = useNavigate();
   const local = useLocation();
-  const de = (local.state as { de?: string } | null)?.de || '/planos';
+  const de = (local.state as { de?: string } | null)?.de || '/';
 
   const [user, setUser] = useState('');
   const [senha, setSenha] = useState('');

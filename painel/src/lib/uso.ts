@@ -1,7 +1,7 @@
 // Os textos e as contas pequenas das telas de uso e consumo (docs/METRICAS.md). As regras (fase, saúde, onde parou) são
 // decididas no servidor; aqui só se diz em português.
 
-import type { CanalDoContato, ContatoFeito, EscritorioEmUso, FaseDoEscritorio, Interesse, MotivoDeSaude, NivelDaAssinatura, ParouEm, RespostaDoContato, ResultadoDoContato, Saude } from './api';
+import type { TipoDeRegistro, CanalDoContato, ContatoFeito, EscritorioEmUso, FaseDoEscritorio, Interesse, MotivoDeSaude, NivelDaAssinatura, ParouEm, RespostaDoContato, ResultadoDoContato, Saude } from './api';
 import { numero } from './format';
 
 type Tom = 'ok' | 'aviso' | 'marca' | 'mudo';
@@ -157,6 +157,29 @@ const TELAS: Record<string, string> = {
 
 export const nomeDaTela = (rota: string): string => TELAS[rota] ?? rota;
 
+export const REGISTRO: Record<TipoDeRegistro, string> = {
+  projects: 'Projetos',
+  tasks: 'Tarefas',
+  transactions: 'Lançamentos financeiros',
+  clients: 'Clientes',
+  briefings: 'Briefings',
+  proposals: 'Propostas de projeto',
+  quotes: 'Orçamentos',
+  suppliers: 'Fornecedores',
+  meetings: 'Reuniões',
+  hours: 'Apontamentos de horas',
+  comments: 'Comentários em tarefas',
+};
+
+/** Quantos registros de um tipo; null enquanto a API do app não manda o detalhe. */
+export const quantosRegistros = (e: Pick<EscritorioEmUso, 'record_counts'>, tipo: TipoDeRegistro): number | null => e.record_counts?.[tipo]?.total ?? null;
+
+/** Todos os tipos somados; sem o detalhe por tipo, a soma que já existia (projetos, clientes, tarefas e lançamentos). */
+export function totalDeRegistros(e: Pick<EscritorioEmUso, 'records' | 'record_counts'>): number {
+  const tipos = Object.values(e.record_counts ?? {});
+  return tipos.length ? tipos.reduce((n, t) => n + t.total, 0) : e.records;
+}
+
 const PASTAS: Record<string, string> = {
   'project-files': 'Arquivos dos projetos',
   construction_media: 'Fotos e vídeos de obra',
@@ -206,8 +229,8 @@ export function diasSemExpediente(dias: { day: string; holiday: string | null }[
   );
 }
 
-/** O texto de contato que combina com a situação do escritório; a pessoa troca se quiser. */
-export function assuntoSugerido(e: EscritorioEmUso): string {
+/** O modelo de e-mail que combina com a situação do escritório; a pessoa troca se quiser. */
+export function modeloSugerido(e: EscritorioEmUso): string {
   if (e.phase === 'canceled') return 'contact_after_cancel';
   if (e.phase === 'not_converted') {
     if (e.stopped_at === 'payment_generated') return 'contact_payment_pending';
@@ -220,6 +243,9 @@ export function assuntoSugerido(e: EscritorioEmUso): string {
     if (e.reasons.includes('storage')) return 'contact_storage';
     return 'contact_welcome';
   }
+  // em teste: quem chegou perto de assinar vem antes do prazo e do uso
+  if (e.checkout === 'unpaid') return 'contact_payment_pending';
+  if (e.checkout === 'started' || e.checkout === 'analyzed') return 'contact_finish_help';
   if (e.days_left <= 7) return 'contact_trial_ending';
   if (e.activity === 'never') return 'contact_welcome';
   if (e.activity === 'inactive') return 'contact_miss_you';

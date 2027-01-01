@@ -6,7 +6,7 @@ import { dataHora, numero } from '../lib/format';
 import { useAsync } from '../lib/useAsync';
 import { useTitulo } from '../lib/titulo';
 import { useUsoAtual } from '../lib/useUsoAtual';
-import { FASE, situacaoDoEspaco, tamanho } from '../lib/uso';
+import { FASE, situacaoDoEspaco, quantosRegistros, tamanho, totalDeRegistros } from '../lib/uso';
 import { ErroTela, Esqueleto, Vazio } from '../components/Estados';
 import { Barra } from '../components/Grafico';
 import { Paginador, usePaginas } from '../components/Paginas';
@@ -15,11 +15,27 @@ import { DialogoDePrazos } from '../components/PrazosDeUso';
 const ORDENS: { id: string; nome: string; de: (e: EscritorioEmUso) => number }[] = [
   { id: 'storage', nome: 'Armazenamento', de: (e) => e.storage_bytes },
   { id: 'requests', nome: 'Requisições por dia', de: (e) => e.requests_per_day },
-  { id: 'records', nome: 'Registros', de: (e) => e.records },
+  { id: 'records', nome: 'Registros', de: totalDeRegistros },
+  { id: 'projects', nome: 'Projetos', de: (e) => e.projects },
+  { id: 'tasks', nome: 'Tarefas', de: (e) => quantosRegistros(e, 'tasks') ?? 0 },
+  { id: 'transactions', nome: 'Lançamentos', de: (e) => quantosRegistros(e, 'transactions') ?? 0 },
   { id: 'users', nome: 'Usuários', de: (e) => e.users_total },
 ];
 
-const GRADE = 'md:grid-cols-[minmax(0,1.4fr)_90px_100px_90px_minmax(0,1.3fr)_28px]';
+const GRADE = 'md:grid-cols-[minmax(0,1.5fr)_70px_92px_66px_66px_92px_76px_minmax(0,1.2fr)_20px]';
+const oTipo = (e: EscritorioEmUso, t: 'tasks' | 'transactions') => {
+  const n = quantosRegistros(e, t);
+  return n === null ? '—' : numero(n);
+};
+/** As colunas que são só um número, na ordem da tela. */
+const NUMEROS: { nome: string; de: (e: EscritorioEmUso) => string }[] = [
+  { nome: 'Usuários', de: (e) => `${numero(e.users_total)}${e.users_max ? ` de ${numero(e.users_max)}` : ''}` },
+  { nome: 'Requisições por dia', de: (e) => numero(e.requests_per_day) },
+  { nome: 'Projetos', de: (e) => numero(e.projects) },
+  { nome: 'Tarefas', de: (e) => oTipo(e, 'tasks') },
+  { nome: 'Lançamentos', de: (e) => oTipo(e, 'transactions') },
+  { nome: 'Registros', de: (e) => numero(totalDeRegistros(e)) },
+];
 
 export default function Consumo() {
   useTitulo('Consumo por escritório');
@@ -33,7 +49,7 @@ export default function Consumo() {
   const lista = (p?.offices ?? [])
     .filter((e) => !termo || `${e.name} ${e.owner_name} ${e.owner_email}`.toLowerCase().includes(termo))
     .sort((a, b) => de(b) - de(a) || a.name.localeCompare(b.name, 'pt-BR'));
-  const pag = usePaginas('consumo', lista, 8, `${termo}:${ordem}`);
+  const pag = usePaginas('consumo', lista, `${termo}:${ordem}`);
   const margem = p?.settings.storage_margin_percent ?? 5;
   const semLimite = (p?.offices ?? []).filter((e) => e.storage_limit_bytes === null).length;
 
@@ -43,7 +59,7 @@ export default function Consumo() {
         <div>
           <h1 className="text-[26px] leading-tight">Consumo por escritório</h1>
           <p className="mt-1 text-paper-300">
-            Quanto cada um usa de requisições, dados e espaço.
+            Clique em um escritório para ver quais requisições ele faz e os registros de cada tipo.
             {p && <span className="text-paper-500"> {atualizando ? 'Buscando os dados de agora…' : p.settings.synced_at ? `Dados de ${dataHora(p.settings.synced_at)}.` : ''}</span>}
           </p>
         </div>
@@ -82,7 +98,7 @@ export default function Consumo() {
           <>
             <div className="cartao">
               <div aria-hidden className={`hidden gap-x-4 border-b border-ink-700 px-4 py-2 md:grid ${GRADE}`}>
-                {['Escritório', 'Usuários', 'Requisições por dia', 'Registros', 'Armazenamento'].map((c) => (
+                {['Escritório', ...NUMEROS.map((n) => n.nome), 'Armazenamento'].map((c) => (
                   <span key={c} className="rotulo">
                     {c}
                   </span>
@@ -93,26 +109,19 @@ export default function Consumo() {
                   const s = situacaoDoEspaco(e.storage_bytes, e.storage_limit_bytes, margem);
                   return (
                     <li key={e.office_id}>
-                      <Link to={`/escritorios/${e.office_id}`} className={`group grid gap-x-4 gap-y-1 px-4 py-2 transition-colors hover:bg-ink-800 md:items-center ${GRADE}`}>
+                      <Link to={`/escritorios/${e.office_id}`} className={`group grid gap-x-4 gap-y-1 px-4 py-1.5 transition-colors hover:bg-ink-800 md:items-center ${GRADE}`}>
                         <span className="min-w-0">
                           <span className="block truncate font-medium text-paper-50">{e.name || 'Sem nome'}</span>
                           <span className="block truncate text-[13px] text-paper-500">
                             {e.owner_name} · {e.plan || 'sem plano'} · {FASE[e.phase].texto.toLowerCase()}
                           </span>
                         </span>
-                        <span className="num text-sm text-paper-300">
-                          <span className="font-sans text-paper-500 md:hidden">Usuários: </span>
-                          {numero(e.users_total)}
-                          {e.users_max ? ` de ${numero(e.users_max)}` : ''}
-                        </span>
-                        <span className="num text-sm text-paper-300">
-                          <span className="font-sans text-paper-500 md:hidden">Requisições por dia: </span>
-                          {numero(e.requests_per_day)}
-                        </span>
-                        <span className="num text-sm text-paper-300">
-                          <span className="font-sans text-paper-500 md:hidden">Registros: </span>
-                          {numero(e.records)}
-                        </span>
+                        {NUMEROS.map((n) => (
+                          <span key={n.nome} className="num text-sm text-paper-300">
+                            <span className="font-sans text-paper-500 md:hidden">{n.nome}: </span>
+                            {n.de(e)}
+                          </span>
+                        ))}
                         <span className="min-w-0">
                           <span className="num flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-paper-100">
                             <span>

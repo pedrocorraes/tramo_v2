@@ -15,6 +15,8 @@ program TramoAdmin;
     TramoAdmin --reset-two-factor nome      desliga a confirmacao em duas etapas de quem perdeu o celular e derruba as sessoes
     TramoAdmin --backup-config              (so para o backup.sh, no servidor) destino dos backups, COM o segredo
     TramoAdmin --backup-report              (so para o backup.sh) registra o resultado lido da entrada padrao
+    TramoAdmin --backup-request             (so para o pedidos.sh) o proximo pedido do painel ao servidor, COM o segredo
+    TramoAdmin --backup-request-done        (so para o pedidos.sh) registra o resultado do pedido, lido da entrada padrao
     TramoAdmin --monitor-report             (so para o monitor.sh) registra a leitura do servidor, lida da entrada padrao, e
                                             devolve a conta de e-mail dos alertas, COM o segredo
   A senha nunca vai por argumento, variavel de ambiente nem arquivo.
@@ -50,12 +52,17 @@ uses
   AdminTransferControllerU in 'AdminTransferControllerU.pas',
   AdminTaxControllerU in 'AdminTaxControllerU.pas',
   AdminUsersControllerU in 'AdminUsersControllerU.pas',
+  AdminBackupRequestU in 'AdminBackupRequestU.pas',
   AdminBackupU in 'AdminBackupU.pas',
   AdminBackupControllerU in 'AdminBackupControllerU.pas',
+  AdminLoginBlockU in 'AdminLoginBlockU.pas',
   AdminMonitorU in 'AdminMonitorU.pas',
   AdminMonitorControllerU in 'AdminMonitorControllerU.pas',
   AdminUsageU in 'AdminUsageU.pas',
   AdminUsageControllerU in 'AdminUsageControllerU.pas',
+  AdminCommsU in 'AdminCommsU.pas',
+  AdminDashboardU in 'AdminDashboardU.pas',
+  AdminDashboardControllerU in 'AdminDashboardControllerU.pas',
   AdminStorageU in 'AdminStorageU.pas',
   AdminStorageControllerU in 'AdminStorageControllerU.pas',
   AdminNotifyU in 'AdminNotifyU.pas',
@@ -176,6 +183,15 @@ begin
     Writeln(LLine);
 end;
 
+procedure BackupRequestMode;
+var
+  LLine: string;
+begin
+  SetTextCodePage(Output, CP_UTF8);
+  for LLine in NextBackupRequestLines do
+    Writeln(LLine);
+end;
+
 function ReadInputLines: TArray<string>;
 var
   LLine: string;
@@ -273,6 +289,16 @@ begin
       if ArgIndex('backup-report') > 0 then
       begin
         RegisterBackupRun(ReadInputLines);
+        Exit;
+      end;
+      if ArgIndex('backup-request') > 0 then
+      begin
+        BackupRequestMode;
+        Exit;
+      end;
+      if ArgIndex('backup-request-done') > 0 then
+      begin
+        FinishBackupRequest(ReadInputLines);
         Exit;
       end;
       if ArgIndex('monitor-report') > 0 then

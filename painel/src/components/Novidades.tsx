@@ -43,7 +43,7 @@ export function Novidades({ escritorios, aoMudar }: { escritorios: EscritorioEmU
   const sairam = marcaram.filter((e) => e.news_stopped).sort(porNome);
   const semConfirmar = marcaram.filter((e) => !e.news_stopped && !e.no_contact && !e.email_confirmed).length;
   const bloqueados = marcaram.filter((e) => !e.news_stopped && e.no_contact).length;
-  const pag = usePaginas(saidas ? 'uso-novidades-sairam' : 'uso-novidades', saidas ? sairam : lista, 6);
+  const pag = usePaginas(saidas ? 'uso-novidades-sairam' : 'uso-novidades', saidas ? sairam : lista);
 
   async function mudar(id: string, parar: boolean) {
     setOcupado(id);
